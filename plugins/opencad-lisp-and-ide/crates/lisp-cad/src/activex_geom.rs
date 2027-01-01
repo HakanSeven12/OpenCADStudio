@@ -109,6 +109,8 @@ pub(crate) fn invoke_space_method(
             }
             br.ent_make(&[
                 (0, DxfValue::Str("ELLIPSE".into())),
+                (100, DxfValue::Str("AcDbEntity".into())),
+                (100, DxfValue::Str("AcDbEllipse".into())),
                 (10, DxfValue::Point(center)),
                 (11, DxfValue::Point(major)),
                 (40, DxfValue::Real(ratio)),
@@ -637,25 +639,297 @@ pub(crate) fn is_entity_method(method_upper: &str) -> bool {
 const MAX_ARRAY_COPIES: usize = 100_000;
 
 /// Whether `mat` can be applied to the object. One that lies in a plane (a
-/// circle, a text, a block) has its plane given apart from its points, and only
-/// a turn about Z or a mirror across an upright plane leaves that as it is.
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// DXF Arbitrary Axis Algorithm: returns orthonormal `(ax, ay, az)` for `normal`.
+fn ocs_axes(normal: [f64; 3]) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let az = normalize_vec3(normal).unwrap_or([0.0, 0.0, 1.0]);
+    let ref_axis = if az[0].abs() < (1.0 / 64.0) && az[1].abs() < (1.0 / 64.0) {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let ax = normalize_vec3(cross3(ref_axis, az)).unwrap_or([1.0, 0.0, 0.0]);
+    let ay = normalize_vec3(cross3(az, ax)).unwrap_or([0.0, 1.0, 0.0]);
+    (ax, ay, az)
+}
+
+fn ocs_to_wcs(pt: [f64; 3], axes: ([f64; 3], [f64; 3], [f64; 3])) -> [f64; 3] {
+    let (ax, ay, az) = axes;
+    [
+        pt[0] * ax[0] + pt[1] * ay[0] + pt[2] * az[0],
+        pt[0] * ax[1] + pt[1] * ay[1] + pt[2] * az[1],
+        pt[0] * ax[2] + pt[1] * ay[2] + pt[2] * az[2],
+    ]
+}
+
+fn wcs_to_ocs(pt: [f64; 3], axes: ([f64; 3], [f64; 3], [f64; 3])) -> [f64; 3] {
+    let (ax, ay, az) = axes;
+    [dot3(pt, ax), dot3(pt, ay), dot3(pt, az)]
+}
+
+fn is_planar_3d_supported(etype: &str) -> bool {
+    matches!(
+        etype,
+        "CIRCLE"
+            | "ARC"
+            | "LWPOLYLINE"
+            | "POLYLINE"
+            | "TEXT"
+            | "ATTDEF"
+            | "ATTRIB"
+            | "INSERT"
+            | "SOLID"
+            | "TRACE"
+            | "ELLIPSE"
+            | "MTEXT"
+    )
+}
+
+fn has_default_normal(records: &[(i16, DxfValue)]) -> bool {
+    match dxf_pt(records, 210) {
+        None => true,
+        Some(n) => n[0].abs() < 1e-9 && n[1].abs() < 1e-9 && n[2] > 0.0,
+    }
+}
+
+fn stays_in_xy_plane(mat: &[[f64; 4]; 4]) -> bool {
+    [mat[0][2], mat[1][2], mat[2][0], mat[2][1]]
+        .iter()
+        .all(|v| v.abs() < 1e-9)
+        && mat[2][2] > 0.0
+}
+
+fn is_pure_3d_point_entity(records: &[(i16, DxfValue)], etype: &str) -> bool {
+    match etype {
+        "LINE" | "POINT" | "RAY" | "XLINE" | "3DFACE" | "SPLINE" => true,
+        "POLYLINE" => dxf_i64(records, 70).unwrap_or(0) & 8 != 0,
+        _ => false,
+    }
+}
+
+/// Checks whether `mat` can be applied to `etype`. Pure 3D point entities, in-plane
+/// transforms, and planar entities with full OCS `210` support are allowed.
 fn check_plane(
     records: &[(i16, DxfValue)],
     etype: &str,
     method: &str,
     mat: &[[f64; 4]; 4],
 ) -> Result<(), LispError> {
-    let of_points = match etype {
-        "LINE" | "POINT" | "RAY" | "XLINE" | "3DFACE" | "SPLINE" => true,
-        "POLYLINE" => dxf_i64(records, 70).unwrap_or(0) & 8 != 0,
-        _ => false,
-    };
-    let stays_level = [mat[0][2], mat[1][2], mat[2][0], mat[2][1]].iter().all(|v| v.abs() < 1e-9);
-    if of_points || (stays_level && mat[2][2] > 0.0) {
+    if is_pure_3d_point_entity(records, etype)
+        || stays_in_xy_plane(mat)
+        || is_planar_3d_supported(etype)
+    {
         Ok(())
     } else {
-        Err(LispError::Cad(format!("{method}: turning {etype} out of its plane is not supported")))
+        Err(LispError::Cad(format!(
+            "{method}: turning {etype} out of its plane is not supported"
+        )))
     }
+}
+
+/// Applies a rigid 3D rotation or reflection `mat` to a planar entity (or a
+/// 2D `POLYLINE` `VERTEX` using `parent_normal`), converting between old and new
+/// DXF OCS frames via group `210`.
+fn transform_planar_3d(
+    etype: &str,
+    mut records: Vec<(i16, DxfValue)>,
+    mat: &[[f64; 4]; 4],
+    parent_normal: Option<[f64; 3]>,
+) -> Vec<(i16, DxfValue)> {
+    let apply_pt = |pt: [f64; 3]| -> [f64; 3] {
+        [
+            mat[0][0] * pt[0] + mat[0][1] * pt[1] + mat[0][2] * pt[2] + mat[0][3],
+            mat[1][0] * pt[0] + mat[1][1] * pt[1] + mat[1][2] * pt[2] + mat[1][3],
+            mat[2][0] * pt[0] + mat[2][1] * pt[1] + mat[2][2] * pt[2] + mat[2][3],
+        ]
+    };
+    let apply_vec = |v: [f64; 3]| -> [f64; 3] {
+        [
+            mat[0][0] * v[0] + mat[0][1] * v[1] + mat[0][2] * v[2],
+            mat[1][0] * v[0] + mat[1][1] * v[1] + mat[1][2] * v[2],
+            mat[2][0] * v[0] + mat[2][1] * v[1] + mat[2][2] * v[2],
+        ]
+    };
+    let det = dot3(
+        apply_vec([1.0, 0.0, 0.0]),
+        cross3(apply_vec([0.0, 1.0, 0.0]), apply_vec([0.0, 0.0, 1.0])),
+    );
+    let is_reflected = det < 0.0;
+
+    // ELLIPSE and MTEXT store points and direction vectors directly in WCS.
+    if etype == "ELLIPSE" {
+        let n_old = dxf_pt(&records, 210).unwrap_or([0.0, 0.0, 1.0]);
+        let n_new = normalize_vec3(apply_vec(n_old)).unwrap_or([0.0, 0.0, 1.0]);
+        let mut old_s = None;
+        let mut old_e = None;
+        for (c, v) in &mut records {
+            match (*c, v) {
+                (10, DxfValue::Point(p)) => *p = apply_pt(*p),
+                (11, DxfValue::Point(vec)) => *vec = apply_vec(*vec),
+                (41, DxfValue::Real(a)) => old_s = Some(*a),
+                (42, DxfValue::Real(a)) => old_e = Some(*a),
+                _ => {}
+            }
+        }
+        set_dxf_code(&mut records, 210, DxfValue::Point(n_new));
+        if is_reflected {
+            if let (Some(sa), Some(ea)) = (old_s, old_e) {
+                let full = (ea - sa).abs() >= TAU - 1e-9;
+                if !full {
+                    set_dxf_code(&mut records, 41, DxfValue::Real((-ea).rem_euclid(TAU)));
+                    set_dxf_code(&mut records, 42, DxfValue::Real((-sa).rem_euclid(TAU)));
+                }
+            }
+        }
+        return records;
+    }
+    if etype == "MTEXT" {
+        let n_old = dxf_pt(&records, 210).unwrap_or([0.0, 0.0, 1.0]);
+        let axes_old = ocs_axes(n_old);
+        let n_new = normalize_vec3(apply_vec(axes_old.2)).unwrap_or([0.0, 0.0, 1.0]);
+        let axes_new = ocs_axes(n_new);
+        let mut dir_new_vec: Option<[f64; 3]> = None;
+        let rot50 = dxf_f64(&records, 50).unwrap_or(0.0);
+        for (c, v) in &mut records {
+            match (*c, v) {
+                (10, DxfValue::Point(p)) => *p = apply_pt(*p),
+                (11, DxfValue::Point(d)) => {
+                    if let Some(nd) = normalize_vec3(apply_vec(*d)) {
+                        *d = nd;
+                        dir_new_vec = Some(nd);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if dir_new_vec.is_none() {
+            let (s, c) = rot50.sin_cos();
+            let dir_old = [
+                c * axes_old.0[0] + s * axes_old.1[0],
+                c * axes_old.0[1] + s * axes_old.1[1],
+                c * axes_old.0[2] + s * axes_old.1[2],
+            ];
+            if let Some(nd) = normalize_vec3(apply_vec(dir_old)) {
+                set_dxf_code(&mut records, 11, DxfValue::Point(nd));
+                dir_new_vec = Some(nd);
+            }
+        }
+        if let Some(nd) = dir_new_vec {
+            let new_rot = dot3(nd, axes_new.1)
+                .atan2(dot3(nd, axes_new.0))
+                .rem_euclid(TAU);
+            set_dxf_code(&mut records, 50, DxfValue::Real(new_rot));
+        }
+        set_dxf_code(&mut records, 210, DxfValue::Point(n_new));
+        return records;
+    }
+
+    // Standard DXF OCS entities: CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE/VERTEX,
+    // TEXT, ATTDEF, ATTRIB, INSERT, SOLID, TRACE.
+    let n_old = parent_normal.unwrap_or_else(|| dxf_pt(&records, 210).unwrap_or([0.0, 0.0, 1.0]));
+    let axes_old = ocs_axes(n_old);
+    let n_new = normalize_vec3(apply_vec(axes_old.2)).unwrap_or([0.0, 0.0, 1.0]);
+    let axes_new = ocs_axes(n_new);
+
+    let map_ocs_pt = |p_ocs: [f64; 3]| -> [f64; 3] {
+        let p_wcs = ocs_to_wcs(p_ocs, axes_old);
+        let p_wcs_new = apply_pt(p_wcs);
+        wcs_to_ocs(p_wcs_new, axes_new)
+    };
+    let map_ocs_angle = |ang: f64| -> f64 {
+        let (s, c) = ang.sin_cos();
+        let dir_old = [
+            c * axes_old.0[0] + s * axes_old.1[0],
+            c * axes_old.0[1] + s * axes_old.1[1],
+            c * axes_old.0[2] + s * axes_old.1[2],
+        ];
+        let dir_new = apply_vec(dir_old);
+        dot3(dir_new, axes_new.1)
+            .atan2(dot3(dir_new, axes_new.0))
+            .rem_euclid(TAU)
+    };
+
+    if etype == "LWPOLYLINE" {
+        let old_elev = dxf_f64(&records, 38).unwrap_or(0.0);
+        let mut new_elev: Option<f64> = None;
+        for (c, v) in &mut records {
+            match (*c, v) {
+                (10, DxfValue::Point(pt)) => {
+                    let mapped = map_ocs_pt([pt[0], pt[1], old_elev]);
+                    *pt = [mapped[0], mapped[1], 0.0];
+                    if new_elev.is_none() {
+                        new_elev = Some(mapped[2]);
+                    }
+                }
+                (42, DxfValue::Real(b)) if is_reflected => *b = -*b,
+                _ => {}
+            }
+        }
+        if let Some(z) = new_elev {
+            set_dxf_code(&mut records, 38, DxfValue::Real(z));
+        }
+        set_dxf_code(&mut records, 210, DxfValue::Point(n_new));
+        return records;
+    }
+
+    let mut old_sa = None;
+    let mut old_ea = None;
+    let mut has_rot50 = false;
+    let mut has_sy42 = false;
+    for (c, v) in &mut records {
+        match (*c, v) {
+            (10 | 11 | 12 | 13, DxfValue::Point(pt)) => *pt = map_ocs_pt(*pt),
+            (42, DxfValue::Real(b)) if etype == "VERTEX" && is_reflected => *b = -*b,
+            (42, DxfValue::Real(sy)) if etype == "INSERT" => {
+                if is_reflected {
+                    *sy = -*sy;
+                }
+                has_sy42 = true;
+            }
+            (50, DxfValue::Real(a)) => {
+                if etype == "ARC" {
+                    old_sa = Some(*a);
+                } else {
+                    *a = map_ocs_angle(*a);
+                    has_rot50 = true;
+                }
+            }
+            (51, DxfValue::Real(a)) if etype == "ARC" => old_ea = Some(*a),
+            _ => {}
+        }
+    }
+    if etype == "ARC" {
+        if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+            let new_sa = map_ocs_angle(if is_reflected { ea } else { sa });
+            let new_ea = map_ocs_angle(if is_reflected { sa } else { ea });
+            set_dxf_code(&mut records, 50, DxfValue::Real(new_sa));
+            set_dxf_code(&mut records, 51, DxfValue::Real(new_ea));
+        }
+    }
+    if !has_rot50 && matches!(etype, "TEXT" | "ATTDEF" | "ATTRIB" | "INSERT") {
+        let new_rot = map_ocs_angle(0.0);
+        if new_rot > 1e-12 {
+            set_dxf_code(&mut records, 50, DxfValue::Real(new_rot));
+        }
+    }
+    if etype == "INSERT" && is_reflected && !has_sy42 {
+        set_dxf_code(&mut records, 42, DxfValue::Real(-1.0));
+    }
+    if etype != "VERTEX" {
+        set_dxf_code(&mut records, 210, DxfValue::Point(n_new));
+    }
+    records
 }
 
 fn translation_matrix(dx: f64, dy: f64, dz: f64) -> [[f64; 4]; 4] {
@@ -855,7 +1129,22 @@ fn invoke_rotate3d(
     };
     let mat = axis_rotation_matrix(p1, axis, angle);
     check_plane(records, etype, "Rotate3D", &mat)?;
-    transform_entity(br, handle, etype, &mat)?;
+    if is_pure_3d_point_entity(records, etype)
+        || (stays_in_xy_plane(&mat) && has_default_normal(records))
+    {
+        transform_entity(br, handle, etype, &mat)?;
+    } else {
+        let parent_n = (etype == "POLYLINE")
+            .then(|| dxf_pt(records, 210).unwrap_or([0.0, 0.0, 1.0]));
+        let children = crate::activex::sub_entities(br, handle, etype);
+        for h in std::iter::once(handle).chain(children) {
+            let recs = br.ent_get(h, None).map_err(LispError::Cad)?;
+            let kind = dxf_str(&recs, 0).unwrap_or("").to_ascii_uppercase();
+            let pn = if kind == "VERTEX" { parent_n } else { None };
+            let updated = transform_planar_3d(&kind, recs, &mat, pn);
+            br.ent_mod(&updated).map_err(LispError::Cad)?;
+        }
+    }
     Ok(Value::Nil)
 }
 
@@ -877,11 +1166,7 @@ fn invoke_mirror3d(
     let p3 = val_to_point(&extra[2])?;
     let u = [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]];
     let v = [p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]];
-    let cross = [
-        u[1] * v[2] - u[2] * v[1],
-        u[2] * v[0] - u[0] * v[2],
-        u[0] * v[1] - u[1] * v[0],
-    ];
+    let cross = cross3(u, v);
     let Some(normal) = normalize_vec3(cross) else {
         return Err(LispError::Cad(
             "Mirror3D: plane points must not be collinear".into(),
@@ -889,7 +1174,18 @@ fn invoke_mirror3d(
     };
     let mat = plane_reflection_matrix(p1, normal);
     check_plane(records, etype, "Mirror3D", &mat)?;
-    copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))
+    if is_pure_3d_point_entity(records, etype)
+        || (stays_in_xy_plane(&mat) && has_default_normal(records))
+    {
+        copy_entity(br, handle, etype, &|kind, recs| transform_records(kind, recs, &mat))
+    } else {
+        let parent_n = (etype == "POLYLINE")
+            .then(|| dxf_pt(records, 210).unwrap_or([0.0, 0.0, 1.0]));
+        copy_entity(br, handle, etype, &|kind, recs| {
+            let pn = if kind == "VERTEX" { parent_n } else { None };
+            transform_planar_3d(kind, recs, &mat, pn)
+        })
+    }
 }
 
 fn invoke_offset(
@@ -939,35 +1235,83 @@ fn invoke_offset(
             set_dxf_code(&mut copy, 40, DxfValue::Real(new_r));
         }
         "LWPOLYLINE" => {
-            if records
-                .iter()
-                .any(|(c, v)| *c == 42 && matches!(v, DxfValue::Real(b) if b.abs() > 1e-9))
-            {
-                return Err(LispError::Cad(
-                    "Offset: LWPOLYLINE with arc bulges is not yet supported".into(),
-                ));
+            let mut verts: Vec<[f64; 3]> = Vec::new();
+            let mut bulges: Vec<f64> = Vec::new();
+            let mut widths: Vec<(Option<f64>, Option<f64>)> = Vec::new();
+            for (c, v) in records {
+                match (*c, v) {
+                    (10, DxfValue::Point(p)) => {
+                        verts.push(*p);
+                        bulges.push(0.0);
+                        widths.push((None, None));
+                    }
+                    (40, DxfValue::Real(w)) if !widths.is_empty() => {
+                        if let Some(last) = widths.last_mut() {
+                            last.0 = Some(*w);
+                        }
+                    }
+                    (40, DxfValue::Int(w)) if !widths.is_empty() => {
+                        if let Some(last) = widths.last_mut() {
+                            last.0 = Some(*w as f64);
+                        }
+                    }
+                    (41, DxfValue::Real(w)) if !widths.is_empty() => {
+                        if let Some(last) = widths.last_mut() {
+                            last.1 = Some(*w);
+                        }
+                    }
+                    (41, DxfValue::Int(w)) if !widths.is_empty() => {
+                        if let Some(last) = widths.last_mut() {
+                            last.1 = Some(*w as f64);
+                        }
+                    }
+                    (42, DxfValue::Real(b)) if !bulges.is_empty() => {
+                        if let Some(last) = bulges.last_mut() {
+                            *last = *b;
+                        }
+                    }
+                    (42, DxfValue::Int(b)) if !bulges.is_empty() => {
+                        if let Some(last) = bulges.last_mut() {
+                            *last = *b as f64;
+                        }
+                    }
+                    _ => {}
+                }
             }
-            let verts: Vec<[f64; 3]> = records
-                .iter()
-                .filter_map(|(c, v)| match (*c, v) {
-                    (10, DxfValue::Point(p)) => Some(*p),
-                    _ => None,
-                })
-                .collect();
             if verts.len() < 2 {
                 return Err(LispError::Cad("Offset: polyline needs at least 2 vertices".into()));
             }
             let closed = (dxf_i64(records, 70).unwrap_or(0) & 1) != 0;
-            let offset_verts = offset_polyline_vertices(&verts, closed, dist)?;
-            let mut v_idx = 0;
-            for (c, v) in &mut copy {
-                if *c == 10 {
-                    if let Some(&pt) = offset_verts.get(v_idx) {
-                        *v = DxfValue::Point(pt);
-                        v_idx += 1;
-                    }
+            let (offset_verts, offset_bulges) =
+                offset_lwpolyline_with_bulges(&verts, &bulges, closed, dist)?;
+            let first_vtx = copy.iter().position(|(c, _)| *c == 10).unwrap_or(copy.len());
+            let mut prefix = Vec::with_capacity(copy.len());
+            let mut suffix = Vec::new();
+            for (idx, (c, v)) in copy.into_iter().enumerate() {
+                if idx < first_vtx {
+                    prefix.push((c, v));
+                } else if !matches!(c, 10 | 40 | 41 | 42) {
+                    suffix.push((c, v));
                 }
             }
+            for ((pt, b), (sw, ew)) in offset_verts
+                .into_iter()
+                .zip(offset_bulges)
+                .zip(widths)
+            {
+                prefix.push((10, DxfValue::Point(pt)));
+                if let Some(w) = sw {
+                    prefix.push((40, DxfValue::Real(w)));
+                }
+                if let Some(w) = ew {
+                    prefix.push((41, DxfValue::Real(w)));
+                }
+                if b.abs() > 1e-12 {
+                    prefix.push((42, DxfValue::Real(b)));
+                }
+            }
+            prefix.extend(suffix);
+            copy = prefix;
         }
         _ => {
             return Err(LispError::Cad(format!(
@@ -980,16 +1324,117 @@ fn invoke_offset(
     Ok(SafeArray::from_items(9, vec![Value::VlaObject(h)]))
 }
 
-/// The vertices moved `dist` to the right of the direction they are drawn in, so
-/// a counterclockwise polygon gets larger.
-fn offset_polyline_vertices(
+#[derive(Clone, Copy)]
+enum OffsetSeg {
+    Line {
+        from: [f64; 2],
+        to: [f64; 2],
+    },
+    Arc {
+        center: [f64; 2],
+        radius: f64,
+        orig_a0: f64,
+        orig_a1: f64,
+        orig_sweep: f64,
+        start: [f64; 2],
+        end: [f64; 2],
+    },
+}
+
+impl OffsetSeg {
+    fn start_pt(self) -> [f64; 2] {
+        match self {
+            Self::Line { from, .. } => from,
+            Self::Arc { start, .. } => start,
+        }
+    }
+
+    fn end_pt(self) -> [f64; 2] {
+        match self {
+            Self::Line { to, .. } => to,
+            Self::Arc { end, .. } => end,
+        }
+    }
+}
+
+fn intersect_line_circle_2d(
+    a1: [f64; 2],
+    a2: [f64; 2],
+    center: [f64; 2],
+    radius: f64,
+) -> Vec<[f64; 2]> {
+    let dx = a2[0] - a1[0];
+    let dy = a2[1] - a1[1];
+    let fx = a1[0] - center[0];
+    let fy = a1[1] - center[1];
+    let qa = dx * dx + dy * dy;
+    if qa <= 1e-18 {
+        return Vec::new();
+    }
+    let qb = 2.0 * (fx * dx + fy * dy);
+    let qc = fx * fx + fy * fy - radius * radius;
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc < -1e-7 * qa {
+        return Vec::new();
+    }
+    let sdisc = disc.max(0.0).sqrt();
+    if sdisc <= 1e-12 {
+        let t = -qb / (2.0 * qa);
+        vec![[a1[0] + t * dx, a1[1] + t * dy]]
+    } else {
+        let t1 = (-qb - sdisc) / (2.0 * qa);
+        let t2 = (-qb + sdisc) / (2.0 * qa);
+        vec![
+            [a1[0] + t1 * dx, a1[1] + t1 * dy],
+            [a1[0] + t2 * dx, a1[1] + t2 * dy],
+        ]
+    }
+}
+
+fn intersect_circles_2d(
+    c1: [f64; 2],
+    r1: f64,
+    c2: [f64; 2],
+    r2: f64,
+) -> Vec<[f64; 2]> {
+    let dx = c2[0] - c1[0];
+    let dy = c2[1] - c1[1];
+    let d = dx.hypot(dy);
+    if d <= 1e-12 || d > r1 + r2 + 1e-7 || d < (r1 - r2).abs() - 1e-7 {
+        return Vec::new();
+    }
+    let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+    let h = (r1 * r1 - a * a).max(0.0).sqrt();
+    let xm = c1[0] + a * dx / d;
+    let ym = c1[1] + a * dy / d;
+    if h <= 1e-12 {
+        vec![[xm, ym]]
+    } else {
+        let rx = -dy * (h / d);
+        let ry = dx * (h / d);
+        vec![[xm + rx, ym + ry], [xm - rx, ym - ry]]
+    }
+}
+
+fn closest_candidate(cands: &[[f64; 2]], target: [f64; 2]) -> Option<[f64; 2]> {
+    cands.iter().copied().min_by(|a, b| {
+        let da = (a[0] - target[0]).hypot(a[1] - target[1]);
+        let db = (b[0] - target[0]).hypot(b[1] - target[1]);
+        da.total_cmp(&db)
+    })
+}
+
+/// Offsets an `LWPOLYLINE` (straight and/or arc segments) `dist` to the right of
+/// the direction drawn, so a counterclockwise polygon or arc gets larger.
+fn offset_lwpolyline_with_bulges(
     verts: &[[f64; 3]],
+    bulges: &[f64],
     closed: bool,
     dist: f64,
-) -> Result<Vec<[f64; 3]>, LispError> {
+) -> Result<(Vec<[f64; 3]>, Vec<f64>), LispError> {
     let n = verts.len();
     let seg_count = if closed { n } else { n - 1 };
-    let mut seg_lines: Vec<([f64; 2], [f64; 2])> = Vec::with_capacity(seg_count);
+    let mut segs: Vec<OffsetSeg> = Vec::with_capacity(seg_count);
     for i in 0..seg_count {
         let a = verts[i];
         let b = verts[(i + 1) % n];
@@ -999,43 +1444,143 @@ fn offset_polyline_vertices(
         if len <= 1e-12 {
             return Err(LispError::Cad("Offset: zero-length polyline segment".into()));
         }
-        let nx = dy / len * dist;
-        let ny = -dx / len * dist;
-        seg_lines.push(([a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny]));
+        let bulge = bulges.get(i).copied().unwrap_or(0.0);
+        if bulge.abs() <= 1e-12 {
+            let nx = dy / len * dist;
+            let ny = -dx / len * dist;
+            segs.push(OffsetSeg::Line {
+                from: [a[0] + nx, a[1] + ny],
+                to: [b[0] + nx, b[1] + ny],
+            });
+        } else {
+            let sweep = 4.0 * bulge.atan();
+            let half_chord = len * 0.5;
+            let r = half_chord / (sweep.abs() * 0.5).sin();
+            let d_center = half_chord * (1.0 - bulge * bulge) / (2.0 * bulge);
+            let mx = (a[0] + b[0]) * 0.5;
+            let my = (a[1] + b[1]) * 0.5;
+            let cx = mx + (-dy / len) * d_center;
+            let cy = my + (dx / len) * d_center;
+            let ccw = bulge > 0.0;
+            let r_new = if ccw { r + dist } else { r - dist };
+            if r_new <= 1e-9 {
+                return Err(LispError::Cad(
+                    "Offset: the distance is too large for an arc segment of the polyline".into(),
+                ));
+            }
+            let a0 = (a[1] - cy).atan2(a[0] - cx);
+            let a1 = a0 + sweep;
+            segs.push(OffsetSeg::Arc {
+                center: [cx, cy],
+                radius: r_new,
+                orig_a0: a0,
+                orig_a1: a1,
+                orig_sweep: sweep,
+                start: [cx + r_new * a0.cos(), cy + r_new * a0.sin()],
+                end: [cx + r_new * a1.cos(), cy + r_new * a1.sin()],
+            });
+        }
     }
-    let mut out = Vec::with_capacity(n);
+
+    let mut out_verts = Vec::with_capacity(n);
     for i in 0..n {
         let z = verts[i][2];
         if !closed && i == 0 {
-            out.push([seg_lines[0].0[0], seg_lines[0].0[1], z]);
+            let p = segs[0].start_pt();
+            out_verts.push([p[0], p[1], z]);
         } else if !closed && i == n - 1 {
-            out.push([seg_lines[seg_count - 1].1[0], seg_lines[seg_count - 1].1[1], z]);
+            let p = segs[seg_count - 1].end_pt();
+            out_verts.push([p[0], p[1], z]);
         } else {
-            let prev = seg_lines[(i + seg_count - 1) % seg_count];
-            let curr = seg_lines[i % seg_count];
-            let back = (prev.1[0] - prev.0[0]) * (curr.1[0] - curr.0[0])
-                + (prev.1[1] - prev.0[1]) * (curr.1[1] - curr.0[1])
-                < 0.0;
-            let crossing = intersect_infinite_lines_2d(prev.0, prev.1, curr.0, curr.1);
-            if back && crossing.is_none() {
-                return Err(LispError::Cad("Offset: a polyline that runs back over itself is not supported".into()));
-            }
-            if let Some(p) = crossing {
-                out.push([p[0], p[1], z]);
+            let prev = segs[(i + seg_count - 1) % seg_count];
+            let curr = segs[i % seg_count];
+            let p_end = prev.end_pt();
+            let c_start = curr.start_pt();
+            let mid = [(p_end[0] + c_start[0]) * 0.5, (p_end[1] + c_start[1]) * 0.5];
+            let joined = if (p_end[0] - c_start[0]).hypot(p_end[1] - c_start[1]) <= 1e-7 {
+                mid
             } else {
-                out.push([curr.0[0], curr.0[1], z]);
+                match (prev, curr) {
+                    (OffsetSeg::Line { from: a1, to: a2 }, OffsetSeg::Line { from: b1, to: b2 }) => {
+                        let back = (a2[0] - a1[0]) * (b2[0] - b1[0])
+                            + (a2[1] - a1[1]) * (b2[1] - b1[1])
+                            < 0.0;
+                        let crossing = intersect_infinite_lines_2d(a1, a2, b1, b2);
+                        if back && crossing.is_none() {
+                            return Err(LispError::Cad(
+                                "Offset: a polyline that runs back over itself is not supported".into(),
+                            ));
+                        }
+                        crossing.unwrap_or(c_start)
+                    }
+                    (OffsetSeg::Line { from, to }, OffsetSeg::Arc { center, radius, .. })
+                    | (OffsetSeg::Arc { center, radius, .. }, OffsetSeg::Line { from, to }) => {
+                        let cands = intersect_line_circle_2d(from, to, center, radius);
+                        closest_candidate(&cands, mid).ok_or_else(|| {
+                            LispError::Cad(
+                                "Offset: adjacent line and arc segments do not meet at this offset distance".into(),
+                            )
+                        })?
+                    }
+                    (
+                        OffsetSeg::Arc { center: c1, radius: r1, .. },
+                        OffsetSeg::Arc { center: c2, radius: r2, .. },
+                    ) => {
+                        let cands = intersect_circles_2d(c1, r1, c2, r2);
+                        closest_candidate(&cands, mid).ok_or_else(|| {
+                            LispError::Cad(
+                                "Offset: adjacent arc segments do not meet at this offset distance".into(),
+                            )
+                        })?
+                    }
+                }
+            };
+            out_verts.push([joined[0], joined[1], z]);
+        }
+    }
+
+    let mut out_bulges = vec![0.0; n];
+    for (i, seg) in segs.iter().enumerate() {
+        let a = out_verts[i];
+        let b = out_verts[(i + 1) % n];
+        match *seg {
+            OffsetSeg::Line { from, to } => {
+                if (b[0] - a[0]) * (to[0] - from[0]) + (b[1] - a[1]) * (to[1] - from[1]) <= 0.0 {
+                    return Err(LispError::Cad(
+                        "Offset: the distance is too large for a segment of the polyline".into(),
+                    ));
+                }
+            }
+            OffsetSeg::Arc {
+                center,
+                orig_a0,
+                orig_a1,
+                orig_sweep,
+                ..
+            } => {
+                let a0 = (a[1] - center[1]).atan2(a[0] - center[0]);
+                let a1 = (b[1] - center[1]).atan2(b[0] - center[0]);
+                let signed_diff = |ang: f64, base: f64| -> f64 {
+                    let mut d = (ang - base).rem_euclid(TAU);
+                    if d > std::f64::consts::PI {
+                        d -= TAU;
+                    }
+                    d
+                };
+                let sweep = orig_sweep + signed_diff(a1, orig_a1) - signed_diff(a0, orig_a0);
+                if sweep * orig_sweep <= 0.0
+                    || sweep.abs() <= 1e-9
+                    || sweep.abs() >= TAU - 1e-9
+                {
+                    return Err(LispError::Cad(
+                        "Offset: the distance is too large for an arc segment of the polyline".into(),
+                    ));
+                }
+                out_bulges[i] = (sweep * 0.25).tan();
             }
         }
     }
-    // A segment that vanishes or turns round would have to be cut out.
-    for i in 0..seg_count {
-        let (a, b) = (out[i], out[(i + 1) % n]);
-        let (from, to) = seg_lines[i];
-        if (b[0] - a[0]) * (to[0] - from[0]) + (b[1] - a[1]) * (to[1] - from[1]) <= 0.0 {
-            return Err(LispError::Cad("Offset: the distance is too large for a segment of the polyline".into()));
-        }
-    }
-    Ok(out)
+    Ok((out_verts, out_bulges))
 }
 
 // ---------------------------------------------------------------------------

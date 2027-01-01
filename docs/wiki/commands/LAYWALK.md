@@ -22,5 +22,6 @@ ribbon: Home tab › Layers panel
 Right-click the list for more: **Hold Selection** and **Release Selection** keep layers shown while you click others, **Select Unreferenced** selects unused layers, **Save Layer State...** saves the current view of layers, **Copy as Filter** and **Save Current Filter** keep the filter pattern, **Zoom to Layer Extents** zooms to the objects on the selected layers, and **Select Objects on Layer** selects them.
 
 ## Notes
+- After a click in the list, Up and Down select the layer above or below, among the layers listed, and the drawing shows it. They stop at the first and the last layer. A click in the drawing, typing in the filter box or a typed command gives the keys back.
 - While you walk, the layer settings in the drawing do not change. The drawing is not marked as changed and nothing goes to the undo list, unless you keep the result.
 - **Purge** can be undone.

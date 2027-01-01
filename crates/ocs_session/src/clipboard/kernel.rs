@@ -596,9 +596,19 @@ pub fn merge_block_defs(
         }
         import_block_def_graph(doc, def, &records);
     }
-    let pairs: Vec<Copy> = created.iter().flat_map(|def| def_copies(doc, def)).collect();
-    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
+    settle_block_defs(doc, &created, toolset);
     created.len()
+}
+
+/// Settle the architectural objects (walls, their openings and tags) among the
+/// members of `defs`, the definitions just brought in here.
+pub fn settle_block_defs(
+    doc: &mut document::Document,
+    defs: &[&super::BlockDef],
+    toolset: &ocs_model::entities::arch::Carried,
+) {
+    let pairs: Vec<Copy> = defs.iter().flat_map(|def| def_copies(doc, def)).collect();
+    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
 }
 
 /// The members of `def` with the ones made from them here.

@@ -490,6 +490,35 @@ pub fn export_graph(
     document.export_block_graph(definition)
 }
 
+/// Take the dynamic parameters, actions and states off `definition`: they name
+/// members that a redefinition replaced.
+pub fn detach_graph(document: &mut Document, definition: Handle) {
+    let Some(root) = document.extension_dictionary_handle(definition) else {
+        return;
+    };
+    let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) else {
+        return;
+    };
+    let Some(at) = dictionary
+        .entries
+        .iter()
+        .position(|(key, _)| key == "ACAD_ENHANCEDBLOCK")
+    else {
+        return;
+    };
+    let (_, graph) = dictionary.entries.remove(at);
+    let gone: Vec<Handle> = document
+        .objects
+        .keys()
+        .copied()
+        .filter(|handle| document.owner_chain_reaches(*handle, graph))
+        .collect();
+    for handle in gone {
+        document.objects.remove(&handle);
+        document.block_visibility_params.remove(&handle);
+    }
+}
+
 pub fn members(document: &Document, definition: Handle) -> Vec<Handle> {
     document
         .block_records

@@ -806,6 +806,17 @@ impl OpenCADStudio {
         name: &str,
         redefine: bool,
     ) -> Result<(), String> {
+        self.import_block_definition_as("INSERT", source, name, redefine)
+    }
+
+    /// [`Self::import_block_definition`], with `label` naming its undo step.
+    pub(in crate::app) fn import_block_definition_as(
+        &mut self,
+        label: &str,
+        source: &document::Document,
+        name: &str,
+        redefine: bool,
+    ) -> Result<(), String> {
         if source.block_records.get(name).is_none() {
             return Err(crate::tf!("Block \"{}\" not found.", name).into_owned());
         }
@@ -820,8 +831,10 @@ impl OpenCADStudio {
             &mut deps,
             &mut [],
         );
-        self.push_undo_snapshot(i, "INSERT");
-        self.merge_dependencies(i, &deps);
+        self.push_undo_snapshot(i, label.to_string());
+        let document = &mut self.tabs[i].scene.session.document;
+        let added_dim_styles =
+            crate::app::command_driver::clipboard::merge_table_records(document, &deps);
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
@@ -850,16 +863,37 @@ impl OpenCADStudio {
         }
         // A dynamic definition keeps its parameters and states.
         use crate::app::command_driver::clipboard::{
-            block_record_map, import_block_def_fields, import_block_def_graph,
+            block_record_map, import_block_def_graph, merge_mleader_styles,
+            remap_insert_attributes, remap_mleader, remap_table_cell_blocks,
+            repoint_added_dim_style_blocks, settle_block_defs,
         };
+        use crate::scene::block_authoring::{detach_graph, members};
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
-        for def in &created {
+        if let Some(&record) = redefined.and_then(|def| records.get(&def.source)) {
+            detach_graph(document, record);
+        }
+        // The members still name the source's blocks and styles.
+        let named_here = merge_mleader_styles(document, &deps);
+        let brought: Vec<_> = created.iter().copied().chain(redefined).collect();
+        for def in &brought {
+            let Some(&record) = records.get(&def.source) else {
+                continue;
+            };
+            for member in members(document, record) {
+                let Some(entity) = document.get_entity_mut(member) else {
+                    continue;
+                };
+                remap_mleader(entity, &named_here);
+                remap_insert_attributes(entity, &named_here);
+                if let document::EntityType::Table(table) = entity {
+                    remap_table_cell_blocks(table, &records);
+                }
+            }
             import_block_def_graph(document, def, &records);
         }
-        if let Some(def) = redefined {
-            import_block_def_fields(document, def, &records);
-        }
+        settle_block_defs(document, &brought, &deps.toolset);
+        repoint_added_dim_style_blocks(document, &deps, &added_dim_styles);
         let named = created.iter().map(|def| (def.source, def.name.as_str()));
         self.adopt_visibility_parameters(i, source, named);
         self.tabs[i].scene.populate_meshes_from_document();

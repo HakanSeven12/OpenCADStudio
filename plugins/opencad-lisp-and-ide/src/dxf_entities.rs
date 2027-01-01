@@ -1360,10 +1360,10 @@ mod tests {
     }
 
     #[test]
-    fn plugin_version_bumped_to_0_6_0() {
-        assert_eq!(crate::MANIFEST.version, "0.6.0");
+    fn plugin_version_bumped_to_0_6_1() {
+        assert_eq!(crate::MANIFEST.version, "0.6.1");
         let manifest_toml = include_str!("../plugin.toml");
-        assert!(manifest_toml.contains("version = \"0.6.0\""));
+        assert!(manifest_toml.contains("version = \"0.6.1\""));
     }
 
     #[test]

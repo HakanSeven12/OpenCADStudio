@@ -117,6 +117,7 @@ pub fn settle(doc: &mut Document, carried: &Carried, file: &Path) {
     let Some((_, base)) = place(file) else {
         return;
     };
+    let drawing = crate::entities::point_cloud::OfDrawing::of(doc);
     for Folder { record, from, to, .. } in &carried.folders {
         let Ok(to) = to else {
             name(doc, *record, from.to_string_lossy().into_owned());
@@ -135,7 +136,7 @@ pub fn settle(doc: &mut Document, carried: &Carried, file: &Path) {
                 Held::Drawing | Held::File(_) => format!("{folder}/{rest}"),
             };
             if matches!(held, Held::File(HeldFile::PointCloud)) {
-                crate::entities::point_cloud::register_source(path, to.join(&rest));
+                crate::entities::point_cloud::register_source(&drawing, path, to.join(&rest));
             }
         });
         name(doc, *record, folder.clone());

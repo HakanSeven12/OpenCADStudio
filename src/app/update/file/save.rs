@@ -640,7 +640,10 @@ impl OpenCADStudio {
     /// re-raised so the displayed text follows the new name.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn adopt_saved_path(&mut self, i: usize, path: &std::path::Path) {
-        self.tabs[i].scene.session.document.source_path = Some(path.to_string_lossy().into_owned());
+        let document = &mut self.tabs[i].scene.session.document;
+        let before = crate::scene::model::point_cloud::OfDrawing::of(document);
+        document.source_path = Some(path.to_string_lossy().into_owned());
+        crate::scene::model::point_cloud::keep_sources(&before, document);
         self.tabs[i].scene.update_fields(2, None);
     }
 

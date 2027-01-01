@@ -15,7 +15,7 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 ## Selecting several layouts
 
-To copy or delete several layouts in one step, select their tabs:
+To copy, delete or plot several layouts in one step, select their tabs:
 
 - **Ctrl+click** (**Cmd+click** on macOS) a tab to add it to the selection or take it out. The open layout is part of the selection from the start.
 - **Shift+click** a tab to select all the tabs from the open layout, or from the last tab you Ctrl+clicked, to this one.
@@ -26,6 +26,7 @@ The selected tabs are filled, and the open layout stays open. Its tab always has
 |---|---|
 | **Copy Selected Layouts** | Copies each layout. The copies get the next free names. |
 | **Delete Selected Layouts** | Deletes them all. One undo brings them all back. A drawing always keeps one layout, so if you delete all of them, a new empty one takes their place. |
+| **Plot Selected Layouts** | Opens [Print All](PRINTALL-Command) with only these layouts ticked. |
 
 A click on a tab, a right-click on a tab that is not selected, or **Esc** ends the selection. The **Model** tab cannot be selected.
 

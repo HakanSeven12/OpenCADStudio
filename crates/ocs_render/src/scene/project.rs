@@ -1547,9 +1547,9 @@ pub struct PlotImage {
     /// Fade of a picture or an underlay toward the paper, independent of
     /// entity plot transparency.
     pub raster_fade: u8,
-    /// Brightness and contrast of an image with a region decoder, which the
+    /// Pixel adjustments of an image with a region decoder, which the
     /// plot applies to the source pixels it reads again.
-    pub region_adjustments: Option<[u8; 2]>,
+    pub region_adjustments: Option<ocs_model::media::image_source::RasterAdjust>,
     /// The page of a PDF underlay the picture is a raster of, when it is
     /// shown in its own colours: a PDF takes the page itself.
     pub underlay_page: Option<UnderlayPage>,

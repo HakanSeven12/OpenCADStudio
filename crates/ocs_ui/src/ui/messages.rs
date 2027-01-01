@@ -1244,6 +1244,10 @@ pub enum LayoutMsg {
     Settled,
     /// Switch to a named layout ("Model" or paper space layout name).
     Switch(String),
+    /// A click on a layout's tab: opens it, or with Ctrl or Shift selects.
+    TabPress(String),
+    /// A right click on a layout's tab, whose menu opens.
+    TabRightPress(String),
     /// Move a paper layout before/after another paper layout.
     Reorder {
         from: String,
@@ -1262,6 +1266,8 @@ pub enum LayoutMsg {
     Export(String),
     /// Delete the named paper space layout (Model cannot be deleted).
     Delete(String),
+    /// Delete these paper space layouts in one step.
+    DeleteMany(Vec<String>),
     /// Begin inline rename for the given layout tab.
     RenameStart(String),
     /// Live-update the rename text input buffer.

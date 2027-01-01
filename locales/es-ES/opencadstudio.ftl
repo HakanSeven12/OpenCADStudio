@@ -18496,3 +18496,7 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Eliminar presentaciones seleccionadas (__ocs_fmt_0__)
+    .deleted = Presentaciones eliminadas: __ocs_fmt_0__

@@ -18480,3 +18480,7 @@ area-by-point =
 main-window =
     .remember = 記住主視窗大小
     .remember-off = 關閉，程式一律以最大化開啟
+
+layout-tab-selection =
+    .delete = 刪除所選配置 (__ocs_fmt_0__)
+    .deleted = 已刪除配置：__ocs_fmt_0__

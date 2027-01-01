@@ -517,6 +517,8 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
     /// The layout that was current last, which Model goes back to.
     pub(super) last_layout: Option<String>,
+    /// The layout tabs selected with Ctrl+click and Shift+click.
+    pub(super) layout_selection: crate::ui::statusbar::layout_selection::LayoutSelection,
 }
 
 /// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
@@ -1348,6 +1350,7 @@ impl DocumentTab {
             recent_colors: Vec::new(),
             vpmax_state: None,
             last_layout: None,
+            layout_selection: Default::default(),
             layer_walk: None,
             layer_walk_rows: Vec::new(),
             layer_walk_picking: false,

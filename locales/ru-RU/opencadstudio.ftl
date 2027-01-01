@@ -18507,3 +18507,7 @@ area-by-point =
 main-window =
     .remember = Запоминать размер главного окна
     .remember-off = Выкл. При запуске окно всегда развёрнуто
+
+layout-tab-selection =
+    .delete = Удалить выбранные листы (__ocs_fmt_0__)
+    .deleted = Удалённые листы: __ocs_fmt_0__

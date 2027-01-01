@@ -5353,6 +5353,8 @@ catalog! {
         "Layout \"{source}\" copied as \"{name}\"" => Some(("common", "layout-copied")),
         "No layout in {} matches \"{}\"" => Some(("common", "layout-template-none")),
         "Layouts inserted: {}" => Some(("common", "layouts-inserted")),
+        "Delete Selected Layouts ({count})" => Some(("layout-tab-selection", "delete")),
+        "Layouts deleted: {}" => Some(("layout-tab-selection", "deleted")),
         "Layout \"{new_name}\" created — use MVIEW to add a viewport" => Some(("common", "layout-new-name-created-use-mview-to-add-a-vie")),
         "Layout \"{orig}\" → \"{new_name}\"" => Some(("common", "layout-orig-new-name")),
         "Layout '{name}' created." => Some(("common", "layout-name-created")),

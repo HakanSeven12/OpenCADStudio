@@ -18493,3 +18493,7 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Xóa các bố cục đã chọn (__ocs_fmt_0__)
+    .deleted = Các bố cục đã xóa: __ocs_fmt_0__

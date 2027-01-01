@@ -18407,3 +18407,7 @@ area-by-point =
 main-window =
     .remember = Ana pencerenin boyutunu hatırla
     .remember-off = Kapalıyken program hep tam ekran kaplayarak açılır
+
+layout-tab-selection =
+    .delete = Seçili yerleşimleri sil (__ocs_fmt_0__)
+    .deleted = Silinen yerleşimler: __ocs_fmt_0__

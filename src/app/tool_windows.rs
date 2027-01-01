@@ -421,6 +421,7 @@ impl OpenCADStudio {
             _ => Task::none(),
         };
         self.note_last_layout();
+        self.drop_gone_layout_tabs();
         let shown_layout = match self.layout_tab_in_row() {
             Some(key) if layout_before.as_ref() != Some(&key) => {
                 iced::advanced::widget::operate(crate::ui::statusbar::show_layout_tab(key.1))

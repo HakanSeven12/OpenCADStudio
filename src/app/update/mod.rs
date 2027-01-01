@@ -214,6 +214,7 @@ mod grip_arc_dims;
 mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
+mod layout_selection;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod panel_list_keys;

@@ -538,6 +538,12 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert_eq!(eval_str("(c:AUTOTEST)", &mut env).unwrap(), Value::Int(42));
     // Subsequent call runs the loaded definition directly.
     assert_eq!(eval_str("(c:AUTOTEST)", &mut env).unwrap(), Value::Int(42));
+    // A file without the command: an error each time, and the stub stays.
+    eval_str(&format!(r#"(autoload "{escaped}" '("AUTOMISSING"))"#), &mut env).unwrap();
+    for _ in 0..2 {
+        let err = eval_str("(c:AUTOMISSING)", &mut env).unwrap_err();
+        assert!(err.to_string().contains("did not define"), "{err}");
+    }
     let _ = std::fs::remove_file(&tmp);
 
     // autoarxload errors explicitly because native ARX modules are unsupported.
@@ -555,7 +561,7 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert!(eval_str("(boole -1 5 3)", &mut env).is_err());
     assert!(eval_str("(boole 16 5 3)", &mut env).is_err());
 
-    // boundp accepts symbols, T, nil, and returns nil for non-symbols (matching real AutoCAD).
+    // boundp accepts symbols, T, nil, and returns nil for non-symbols.
     assert_eq!(eval_str("(boundp nil)", &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(boundp 'T)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(boundp 123)", &mut env).unwrap(), Value::Nil);
@@ -585,6 +591,8 @@ fn autoload_autoarxload_arx_boole_and_boundp_parity() {
     assert!(eval_str("(getdist 123)", &mut env).is_err());
     assert!(eval_str("(getpoint 123)", &mut env).is_err());
     assert!(eval_str("(getcorner '(0 0) 123)", &mut env).is_err());
+    assert!(eval_str("(getstring 1.5)", &mut env).is_err());
+    assert!(eval_str("(getstring 'spaces \"Text: \")", &mut env).is_ok());
     assert!(eval_str(r#"(grtext "bad" "hi")"#, &mut env).is_err());
     assert!(eval_str("(initget '(1 2))", &mut env).is_err());
     assert_eq!(eval_str(r#"(regapp "")"#, &mut env).unwrap(), Value::Nil);

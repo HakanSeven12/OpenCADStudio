@@ -583,11 +583,21 @@ pub fn register(env: &mut Env) {
                     Some(func) if !func.is_nil() => {
                         crate::eval::apply(&func, call_args, call_env)
                     }
-                    _ => Err(LispError::Eval(format!(
-                        "autoload: '{file_for_stub}' did not define {sym_name_for_stub}"
-                    ))),
+                    _ => {
+                        if let Some(p) = prev {
+                            top.borrow_mut().set_local(sym, p);
+                        }
+                        Err(LispError::Eval(format!(
+                            "autoload: '{file_for_stub}' did not define {sym_name_for_stub}"
+                        )))
+                    }
                 }
             });
+            // Bound again as DEFUN binds it, so that the command can be typed.
+            let stub = root.borrow().get(&sym);
+            if let Some(stub) = stub {
+                crate::env::Env::setq(&root, sym, stub);
+            }
         }
         Ok(Value::Nil)
     });

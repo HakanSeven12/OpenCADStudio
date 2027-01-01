@@ -7202,15 +7202,19 @@ impl CadBridge for OpenCadRustBridge {
             Err(_) => {
                 // As in the reference, a list that fails inside a BLOCK, INSERT, or POLYLINE
                 // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
-                self.pending_block = None;
-                self.pending_insert = None;
-                self.pending_insert_xdata = None;
-                self.pending_polyline = None;
-                self.pending_polyline_xdata = None;
-                self.invalidate_ent_next_cache();
+                self.cancel_ent_make();
             }
         }
         made
+    }
+
+    fn cancel_ent_make(&mut self) {
+        self.pending_block = None;
+        self.pending_insert = None;
+        self.pending_insert_xdata = None;
+        self.pending_polyline = None;
+        self.pending_polyline_xdata = None;
+        self.invalidate_ent_next_cache();
     }
 
     fn take_made_block_name(&mut self) -> Option<String> {
@@ -8623,7 +8627,8 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn alert(&mut self, message: &str) {
-        if self.msg_box(message, Some("OpenCAD Studio"), 0).is_err() {
+        // A load without a window cancels the box at once: the text goes to the command line.
+        if !matches!(self.msg_box(message, Some("OpenCAD Studio"), 0), Ok(1)) {
             let msg = message.to_string();
             let _ = with_host(|h| {
                 h.push_info(&msg);
@@ -8641,6 +8646,7 @@ impl CadBridge for OpenCadRustBridge {
 
         let title_str = title.unwrap_or("OpenCAD Studio");
         let (submit_lbl, cancel_lbl) = match buttons & 0xF {
+            0 => ("OK", ""),
             1 => ("OK", "Cancel"),
             4 => ("Yes", "No"),
             5 => ("Retry", "Cancel"),
@@ -16972,6 +16978,40 @@ NEGF=empty"))
         assert_eq!(with_attr, 2, "copy lacks its attribute, inserts={}: {out}", inserts.len());
         let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
         assert_eq!(lines, 1, "LINE not drawn: {out}");
+    }
+
+    /// `(entmake)` drops an open BLOCK: what is made next goes into the drawing.
+    #[test]
+    fn entmake_without_a_list_drops_the_open_block() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "LEFTBLK") (70 . 0) (10 0.0 0.0 0.0)))
+          (entmake)
+          (princ (strcat "LINE=" (if (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))) "made" "nil")))
+          (princ (strcat " END=" (if (entmake '((0 . "ENDBLK"))) "made" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("LINE=made") && out.contains("END=nil"), "{out}");
+        let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
+        assert_eq!(lines, 1, "{out}");
+    }
+
+    /// A command of AUTOLOAD can be typed before its file is read. A load without a window goes
+    /// on after an ALERT.
+    #[test]
+    fn autoload_registers_its_commands_and_alert_does_not_end_a_load() {
+        let file = std::env::temp_dir().join(format!("ocs_autoload_alert_{}.lsp", std::process::id()));
+        std::fs::write(
+            &file,
+            "(alert \"Loaded\")\n(autoload \"no_such_file\" '(\"ALOADSTUB\"))\n(defun c:AFTERALERT () 1)\n",
+        )
+        .unwrap();
+        let loaded = load_lisp_file_headless(&file);
+        let _ = std::fs::remove_file(&file);
+        assert!(loaded.is_ok(), "{loaded:?}");
+        assert!(has_lisp_command("ALOADSTUB"));
+        assert!(has_lisp_command("AFTERALERT"));
     }
 
     #[test]

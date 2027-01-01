@@ -292,6 +292,9 @@ pub trait CadBridge: Send + Sync {
     /// drawing again.
     fn block_target(&mut self, _name: Option<&str>) {}
 
+    /// Drop the BLOCK, INSERT or POLYLINE that `ent_make` has open.
+    fn cancel_ent_make(&mut self) {}
+
     /// Change the stated settings of a block definition.
     fn set_block_props(&mut self, _name: &str, _props: BlockProps) -> Result<(), String> {
         Err("block settings cannot be changed in this host".into())

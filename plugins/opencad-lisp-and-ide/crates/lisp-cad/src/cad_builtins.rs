@@ -390,8 +390,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         if args.is_empty() || args[0].is_nil() {
             let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-            br.block_target(None);
-            let _ = br.take_made_block_name();
+            br.cancel_ent_make();
             return Ok(Value::Nil);
         }
         let records = lisp_to_dxf(&args[0])?;
@@ -1262,12 +1261,14 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let mut has_spaces = false;
         let mut prompt = "";
 
-        for arg in args {
+        for (i, arg) in args.iter().enumerate() {
             match arg {
                 Value::Str(p) => prompt = p.as_str(),
                 Value::Int(n) => has_spaces = *n != 0,
                 Value::T => has_spaces = true,
                 Value::Nil => {}
+                // Before a prompt, anything but nil allows spaces.
+                _ if i == 0 && args.len() == 2 => has_spaces = true,
                 other => {
                     return Err(LispError::TypeError {
                         expected: "string prompt or boolean flag",

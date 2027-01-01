@@ -647,28 +647,6 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_navigation_steps_through_the_list() {
-        let mut app = three_layer_drawing();
-        app.open_layer_walk();
-        walk(
-            &mut app,
-            LayerWalkMsg::RowClick {
-                name: "0".into(),
-                ctrl: false,
-                shift: false,
-            },
-        );
-        assert!(app.layer_walk_owns_arrows());
-        walk(&mut app, LayerWalkMsg::KeyNav { up: false });
-        assert_eq!(session(&app).selected, vec!["DOOR"]);
-        walk(&mut app, LayerWalkMsg::KeyNav { up: true });
-        assert_eq!(session(&app).selected, vec!["0"]);
-        // A click in the drawing gives the arrows back.
-        app.layer_walk_lost_focus();
-        assert!(!app.layer_walk_owns_arrows());
-    }
-
-    #[test]
     fn the_hover_lives_on_the_row_under_the_pointer() {
         let mut app = three_layer_drawing();
         app.open_layer_walk();

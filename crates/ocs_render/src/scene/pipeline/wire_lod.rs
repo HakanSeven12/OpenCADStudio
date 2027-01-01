@@ -1342,23 +1342,11 @@ pub struct WireLevel {
     drawn: Drawn,
 }
 
-/// One slab of the arena as a level's cull sees it.
-pub(crate) struct CullEntry {
-    pub(crate) handle: document::Handle,
-    /// The slab in the arena.
-    pub(crate) arena: super::wire_arena::WireCullSlab,
-    /// Its range in the level, whether or not it still stands for the slab.
-    pub(crate) level: Option<(u32, u32)>,
-    pub(crate) covered: bool,
-}
-
 /// Which slabs a level still stands for, grouped for the camera cull.
 pub(crate) struct LevelCull {
     pub(crate) covered: super::wire_arena::WireCullIndex,
     pub(crate) uncovered: super::wire_arena::WireCullIndex,
     pub(crate) any_uncovered: bool,
-    /// Every slab, for a view that hides some of them (frozen layers).
-    pub(crate) entries: Vec<CullEntry>,
 }
 
 impl WireLevel {

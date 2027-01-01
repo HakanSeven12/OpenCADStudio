@@ -22,6 +22,10 @@ pub(super) fn cull_slab(slab: &Slab) -> WireCullSlab {
     }
 }
 
+pub(super) fn slab_range(slab: &Slab) -> (u32, u32) {
+    (slab.inst_off, slab.inst_off + slab.inst_len)
+}
+
 /// Slabs per cull chunk: on 600k POINT a few thousand bounds tests per camera
 /// move instead of 600k, while a chunk on the view's edge tests few slabs.
 const WIRE_CULL_CHUNK: usize = 256;
@@ -102,6 +106,20 @@ impl WireCullIndex {
         clip_w: u32,
         clip_h: u32,
     ) -> Vec<(u32, u32)> {
+        self.visible_around(&[], view_rot, eye, clip_w, clip_h)
+    }
+
+    /// [`visible_wire_ranges_around`] over the indexed slabs, of which those at
+    /// `barriers` are hidden: a view with frozen layers costs what its hidden
+    /// slabs do, not a test of every slab on every camera move (#6142).
+    pub fn visible_around(
+        &self,
+        barriers: &[(u32, u32)],
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        clip_w: u32,
+        clip_h: u32,
+    ) -> Vec<(u32, u32)> {
         use crate::par::prelude::*;
         let view = WireCullView::new(view_rot, eye, clip_w, clip_h);
         let parts: Vec<Vec<(u32, u32)>> = self
@@ -127,8 +145,34 @@ impl WireCullIndex {
             })
             .collect();
         // Chunks follow the buffer, so the parts come out sorted by offset.
-        merge_wire_ranges(parts.into_iter().flatten().collect(), &[])
+        merge_wire_ranges(without(parts.into_iter().flatten().collect(), barriers), barriers)
     }
+}
+
+/// `ranges` without what `barriers` cover, both sorted.
+fn without(ranges: Vec<(u32, u32)>, barriers: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    if barriers.is_empty() {
+        return ranges;
+    }
+    let mut left = Vec::with_capacity(ranges.len() + barriers.len());
+    let mut next = 0;
+    for (mut start, end) in ranges {
+        while barriers.get(next).is_some_and(|barrier| barrier.1 <= start) {
+            next += 1;
+        }
+        // The last of them can reach into the range after this one.
+        let inside = barriers[next..].iter().take_while(|barrier| barrier.0 < end);
+        for &(from, to) in inside {
+            if start < from {
+                left.push((start, from));
+            }
+            start = start.max(to);
+        }
+        if start < end {
+            left.push((start, end));
+        }
+    }
+    left
 }
 
 /// Ranges of the instance buffer that can reach the viewport, merged and capped

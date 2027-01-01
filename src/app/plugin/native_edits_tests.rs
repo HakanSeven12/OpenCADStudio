@@ -329,3 +329,106 @@ fn texts_plot_with_a_halo_on_the_layers_a_plugin_names() {
     assert_eq!(ask(&mut app, OP_DRAWING_MARKS, json!({"halo_layers": "NUMBERS"})), Err("InvalidRequest".into()));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Layers a plugin hides on the Model tab are out of sight and reach there
+/// only: a sheet, an entered viewport and every plot show them, the drawing
+/// does not change, and a layer walk beside it only hides more.
+#[test]
+fn layers_a_plugin_hides_on_the_model_tab_show_everywhere_else() {
+    let (mut app, _) = drawing(0);
+    let i = app.active_tab;
+    let run = |app: &mut OpenCADStudio, command: &str| {
+        let task = app.run_command_line(command);
+        app.drive_headless_task(task).unwrap();
+        app.notify_plugins_document_changed();
+    };
+    run(&mut app, "-LAYER N FLOOR,CEILING ");
+    let on = |layer: &str, x: f64| {
+        let mut line = Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x, 9.0, 0.0));
+        line.common.layer = layer.into();
+        let mut fill = document::entities::Solid::new(Vector3::new(x, 0.0, 0.0), Vector3::new(x + 1.0, 0.0, 0.0), Vector3::new(x, 1.0, 0.0), Vector3::new(x + 1.0, 1.0, 0.0));
+        fill.common.layer = layer.into();
+        let mut hatch = document::entities::Hatch::solid();
+        let corners = [(0.0, 2.0), (1.0, 2.0), (1.0, 3.0), (0.0, 3.0)].map(|(dx, y)| document::types::Vector2::new(x + dx, y));
+        let mut outline = document::entities::BoundaryPath::external();
+        outline.add_edge(document::entities::BoundaryEdge::Polyline(document::entities::PolylineEdge::new(corners.to_vec(), true)));
+        hatch.add_path(outline);
+        hatch.common.layer = layer.into();
+        vec![EntityType::Line(line), EntityType::Solid(Box::new(fill)), EntityType::Hatch(Box::new(hatch))]
+    };
+    let floor = app.tabs[i].scene.add_entities(on("FLOOR", 0.0));
+    let ceiling = app.tabs[i].scene.add_entities(on("CEILING", 5.0));
+    app.notify_plugins_document_changed();
+
+    let drawn = |app: &OpenCADStudio, objects: &[Handle]| {
+        let wires = app.tabs[i].scene.entity_wires_arc().all();
+        objects.iter().filter(|object| wires.iter().any(|wire| wire.name == object.value().to_string())).count()
+    };
+    let reached = |app: &OpenCADStudio, objects: &[Handle]| objects.iter().filter(|object| app.tabs[i].scene.entity_pickable(**object)).count();
+    let folder = std::env::temp_dir().join(format!("ocs-model-hidden-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut plots = 0;
+    let mut plot = |app: &mut OpenCADStudio| {
+        plots += 1;
+        let path = folder.join(format!("{plots}.svg"));
+        let drawing = app.automation_op(r#"{"protocol":1,"op":"state"}"#)["document_id"].clone();
+        let request = json!({"protocol": 1, "op": "plot", "request_id": plots.to_string(), "document_id": drawing, "path": path});
+        let answer = app.automation_op(&request.to_string());
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}: {answer}"))
+    };
+    assert_eq!((drawn(&app, &ceiling), reached(&app, &ceiling)), (2, 3));
+    let model = plot(&mut app);
+    run(&mut app, "LAYOUT S Layout1");
+    let sheet = plot(&mut app);
+    assert!(sheet.len() > 200, "{sheet}");
+    run(&mut app, "LAYOUT S Model");
+
+    let plugin = "opencad.example";
+    grip_points::install_in_process_sink(plugin, |_, _| Default::default());
+    app.tabs[i].scene.select_entity(ceiling[0], false);
+    let state = |app: &OpenCADStudio| (app.tabs[i].edit_revision, app.tabs[i].history.undo_stack.len(), app.tabs[i].dirty);
+    let before = state(&app);
+    let asked = json!({"model_hidden_layers": ["Ceiling", "LATER"]});
+    ask(&mut app, OP_DRAWING_MARKS, asked.clone()).unwrap();
+    let hidden = |app: &OpenCADStudio| (drawn(app, &ceiling), reached(app, &ceiling)) == (0, 0) && (drawn(app, &floor), reached(app, &floor)) == (2, 3);
+    assert!(hidden(&app));
+    assert_eq!(state(&app), before);
+    assert!(app.tabs[i].scene.selected_handles_in_order().is_empty(), "nothing unseen stays selected");
+    assert_eq!(plot(&mut app), model, "a plot of the Model tab is of the drawing as stored");
+    ask(&mut app, OP_DRAWING_MARKS, json!({"raised": []})).unwrap();
+    assert!(hidden(&app), "it said nothing of the layers");
+
+    run(&mut app, "LAYOUT S Layout1");
+    assert_eq!(plot(&mut app), sheet);
+    run(&mut app, "MSPACE");
+    assert_eq!(reached(&app, &ceiling), 3, "an entered viewport shows them");
+    run(&mut app, "PSPACE");
+    run(&mut app, "LAYOUT S Model");
+    assert!(hidden(&app));
+
+    run(&mut app, "-LAYER N LATER,OTHER ");
+    let later = app.tabs[i].scene.add_entities(on("LATER", 7.0));
+    let other = app.tabs[i].scene.add_entities(on("OTHER", 8.0));
+    assert_eq!((reached(&app, &later), reached(&app, &other)), (0, 3), "hidden by name");
+    assert_eq!((drawn(&app, &later), drawn(&app, &other)), (0, 2));
+    run(&mut app, "-LAYER OFF FLOOR ");
+    run(&mut app, "-LAYER ON FLOOR ");
+    assert!(hidden(&app), "a layer command leaves it alone");
+
+    app.open_layer_walk();
+    assert!(hidden(&app));
+    app.close_layer_walk(false);
+    assert!(hidden(&app), "a closed layer walk shows nothing of it");
+
+    ask(&mut app, OP_DRAWING_MARKS, json!({"model_hidden_layers": []})).unwrap();
+    assert_eq!((drawn(&app, &ceiling), reached(&app, &ceiling), reached(&app, &later)), (2, 3, 3));
+    ask(&mut app, OP_DRAWING_MARKS, asked.clone()).unwrap();
+    ask(&mut app, OP_DRAWING_MARKS, json!({"clear": true})).unwrap();
+    assert_eq!(reached(&app, &ceiling), 3);
+    ask(&mut app, OP_DRAWING_MARKS, asked).unwrap();
+    grip_points::remove_in_process_sink(plugin);
+    app.reap_plugin_grips();
+    assert_eq!(reached(&app, &ceiling), 3, "the plugin is gone");
+    assert_eq!(ask(&mut app, OP_DRAWING_MARKS, json!({"model_hidden_layers": "CEILING"})), Err("InvalidRequest".into()));
+    let _ = std::fs::remove_dir_all(&folder);
+}

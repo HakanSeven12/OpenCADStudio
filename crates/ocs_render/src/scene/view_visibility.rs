@@ -49,7 +49,7 @@ impl Scene {
         let base = self.interaction_space_base_key();
         // Fold the session LAYWALK set in like the viewport freeze fold:
         // render caches keyed here must never reuse an un-walked build.
-        let walk = Self::layer_walk_sig(self.session.visibility.layer_walk.visible.get(&base));
+        let walk = Self::layer_walk_sig(self.interaction_layer_walk());
         base ^ walk.rotate_left(11)
     }
 
@@ -91,15 +91,33 @@ impl Scene {
             })
     }
 
-    /// The walk set governing the current interaction space, if any. An
+    /// Whether the user works on the Model tab: in no sheet, no viewport of one
+    /// and no block being edited.
+    fn on_model_tab(&self) -> bool {
+        self.session.current_layout == "Model"
+            && self.session.active_viewport.is_none()
+            && self.block_edit.block_edit_block.is_none()
+    }
+
+    /// The walk set governing the current interaction space, if any, with the
+    /// layers plugins hide on the Model tab left out of it there. An
     /// empty set is a valid walk (it hides every layered entity).
     pub(super) fn interaction_layer_walk(&self) -> Option<&HashSet<Handle>> {
         // Asked once per entity by every visibility gate: without any walk,
         // skip the space key, whose layout lookup scans every object.
-        if self.session.visibility.layer_walk.visible.is_empty() {
+        let visibility = &self.session.visibility;
+        if visibility.layer_walk.visible.is_empty() && visibility.model_shown.is_none() {
             return None;
         }
-        self.session.visibility.layer_walk
+        // What plugins hide is for the screen: a plot has only the walk.
+        let plotting = self.tessellation.plotting.get();
+        if visibility.model_shown.is_some() && !plotting && self.on_model_tab() {
+            return visibility.model_shown.as_ref();
+        }
+        if visibility.layer_walk.visible.is_empty() {
+            return None;
+        }
+        visibility.layer_walk
             .visible
             .get(&self.interaction_space_base_key())
     }
@@ -133,13 +151,12 @@ impl Scene {
     /// while the drawing opened) instead of walking every reference again on
     /// the first hover in it (~115 ms).
     pub(super) fn interaction_fill_space_key(&self) -> u64 {
-        let base = self.interaction_space_base_key();
         let frozen = self.interaction_viewport_frozen_layers().map_or(0, |layers| {
             layers.iter().fold(layers.len() as u64, |signature, handle| {
                 signature ^ handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15)
             })
         });
-        let walk = Self::layer_walk_sig(self.session.visibility.layer_walk.visible.get(&base));
+        let walk = Self::layer_walk_sig(self.interaction_layer_walk());
         let scale = self.interaction_annotation_scale_handle().map_or(0, |handle| handle.value());
         self.interaction_block_handle().value()
             ^ frozen.rotate_left(47)

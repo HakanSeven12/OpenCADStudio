@@ -714,6 +714,30 @@ preview of a text while it is being moved.
 
 Nothing of it is saved, exactly as above.
 
+### Layers hidden on the Model tab alone (API v121)
+
+A plugin that draws two systems over each other, each with its own sheet, can
+take one of them out of sight while the user works on the other. Turning the
+layers off would empty the sheet of that system too; `drawing.marks@1` does not:
+
+```json
+{"model_hidden_layers": ["CEILING-PIPES", "CEILING-TEXT"]}
+```
+
+Objects on those layers are then not shown on the Model tab, and cannot be
+picked or snapped to there. Sheets and their viewports show them, also a
+viewport the user has entered, and so does every plot and export, the one of the
+Model tab included. The layer table stays as it is: no undo step, and the
+drawing does not count as changed.
+
+The list takes the place of the one the plugin gave before; an empty list ends
+it, as `"clear": true` does. Layers go by name, so one that is made later is
+hidden too. It lasts through layer commands, erasing and a look at a sheet, and a
+layer walk the user opens only hides more. Selected objects that go out of sight
+are deselected.
+
+Nothing of it is saved, exactly as above.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

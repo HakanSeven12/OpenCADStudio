@@ -486,6 +486,7 @@ impl OpenCADStudio {
         self.notify_plugins_tab_activated();
         self.notify_plugins_panels_on_screen();
         self.notify_plugins_layers_changed();
+        self.refresh_models_shown();
         let tab = &self.tabs[self.active_tab];
         let epoch = tab.scene.epochs.document_epoch();
         let key = (tab.id, epoch);

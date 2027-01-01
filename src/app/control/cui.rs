@@ -65,6 +65,10 @@ impl OpenCADStudio {
 }
 
 #[cfg(test)]
+#[path = "cui_set_tests.rs"]
+mod cui_set_tests;
+
+#[cfg(test)]
 mod tests {
     use crate::app::OpenCADStudio;
     use serde_json::json;

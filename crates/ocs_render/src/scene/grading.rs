@@ -2559,12 +2559,23 @@ fn write_infill_records(document: &mut Document) {
 /// part gradings of these tools.
 fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], unit: impl Fn(&(Handle, Link, String)) -> Handle, mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
     let mut left_out: Vec<Handle> = Vec::new();
-    loop {
-        let before = document.clone();
-        let failed = gradings.iter().filter(|g| !left_out.contains(&unit(g))).find(|g| each(document, g).is_err());
-        let Some(failed) = failed else { return };
-        *document = before;
-        left_out.push(unit(failed));
+    // The drawing before each grading ran. A failure goes back to before
+    // the first grading of its unit and runs on from there without it: the
+    // gradings before that one are of other units, so a run from the start
+    // without it would leave the drawing there as it is.
+    let mut before: Vec<Document> = Vec::with_capacity(gradings.len());
+    let mut k = 0;
+    while let Some(g) = gradings.get(k) {
+        before.push(document.clone());
+        if !left_out.contains(&unit(g)) && each(document, g).is_err() {
+            let failed = unit(g);
+            left_out.push(failed);
+            k = gradings.iter().position(|h| unit(h) == failed).unwrap_or(k);
+            *document = before[k].clone();
+            before.truncate(k);
+            continue;
+        }
+        k += 1;
     }
 }
 

@@ -685,46 +685,36 @@ impl OpenCADStudio {
         let auto_scale = self.anno_scale.annotation_auto_scale;
         // Say why nothing changed instead of leaving the list silent
         // (#2626).
-        if let Some(tab) = self.tabs.get(self.active_tab) {
-            match tab.scene.scale_target_viewport() {
-                None => {
-                    self.command_line.push_error(
-                        crate::t!(
-                            "Select a viewport or double-click into one to set its scale."
-                        )
-                        .as_ref(),
-                    );
-                    return Task::none();
-                }
-                Some(viewport) if tab.scene.session.viewport_display_locked(viewport) => {
-                    self.command_line.push_error(
-                        crate::t!("The viewport's display is locked; unlock it to change its scale.")
-                            .as_ref(),
-                    );
-                    return Task::none();
-                }
-                Some(_) => {}
-            }
-        }
         let i = self.active_tab;
-        self.push_undo_snapshot(i, "VPSCALE");
-        let mut applied = false;
-        if let Some(tab) = self.tabs.get_mut(i) {
-            let previous = tab.scene.displayed_annotation_scale_handle();
-            tab.scene.ensure_sheet_scale(&scale);
-            if let Some(handle) = tab.scene.set_viewport_scale_named(&scale) {
-                applied = true;
-                if auto_scale > 0 {
-                    tab.scene.add_annotation_scale_to_objects(
-                        handle,
-                        previous,
-                        auto_scale as u8,
-                    );
-                }
-                tab.dirty = true;
-            }
+        let Some(tab) = self.tabs.get(i) else {
+            return Task::none();
+        };
+        let Some(viewport) = tab.scene.scale_target_viewport() else {
+            self.command_line.push_error(
+                crate::t!("Select a viewport or double-click into one to set its scale.").as_ref(),
+            );
+            return Task::none();
+        };
+        if tab.scene.session.viewport_display_locked(viewport) {
+            self.command_line.push_error(
+                crate::t!("The viewport's display is locked; unlock it to change its scale.")
+                    .as_ref(),
+            );
+            return Task::none();
         }
-        if !applied {
+        self.push_undo_snapshot(i, "VPSCALE");
+        let tab = &mut self.tabs[i];
+        let applied = tab
+            .scene
+            .change_viewport_scale(viewport, auto_scale, |scene| {
+                scene.ensure_sheet_scale(&scale);
+                scene
+                    .set_viewport_scale_named_for(viewport, &scale)
+                    .is_some()
+            });
+        if applied {
+            tab.dirty = true;
+        } else {
             self.discard_last_undo_entry(i);
         }
         Task::none()

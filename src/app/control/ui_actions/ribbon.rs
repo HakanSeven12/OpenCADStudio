@@ -26,9 +26,16 @@ impl OpenCADStudio {
             // Bring a ribbon tab forward by module id.
             "ribbon_tab" => {
                 let id = string(req, "value")?;
-                if !self.ribbon.select_by_id(id) {
-                    return Err(failure("no_tab", "No such ribbon tab"));
-                }
+                match self.ribbon.tab_on_row(id) {
+                    Some(true) => self.ribbon.select_by_id(id),
+                    Some(false) => {
+                        return Err(failure(
+                            "tab_hidden",
+                            "The ribbon tab does not show in this workspace or for this selection",
+                        ));
+                    }
+                    None => return Err(failure("no_tab", "No such ribbon tab")),
+                };
                 return Ok(Some(UiStep::Done(Task::none())));
             }
             "ribbon_dropdown" => Message::Panels(PanelsMsg::ToggleRibbonDropdown(string(req, "value")?.into())),

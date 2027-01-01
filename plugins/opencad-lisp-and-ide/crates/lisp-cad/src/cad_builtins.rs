@@ -229,6 +229,11 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     let b = bridge.clone();
     env.def_subr("COMMAND-S", move |args, env| {
         let tokens = format_command_tokens(args, &b);
+        if tokens.iter().any(|t| t == "\\") {
+            return Err(LispError::Eval(
+                "command-s: PAUSE is not allowed in synchronous command-s".to_string(),
+            ));
+        }
         if try_invoke_lisp_c_command(&tokens, env)? {
             return Ok(Value::Nil);
         }
@@ -279,18 +284,31 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let app_list: Option<Vec<String>> = if args.len() == 2 {
             match &args[1] {
                 Value::Cons(_) | Value::Nil => {
-                    let mut list = Vec::new();
-                    if let Some(items) = args[1].to_vec() {
-                        for it in items {
-                            if let Value::Str(s) = it {
-                                list.push(s);
+                    let items = args[1].to_vec().ok_or_else(|| LispError::TypeError {
+                        expected: "list of application name strings",
+                        actual: args[1].to_string(),
+                    })?;
+                    let mut list = Vec::with_capacity(items.len());
+                    for it in items {
+                        match it {
+                            Value::Str(s) => list.push(s),
+                            other => {
+                                return Err(LispError::TypeError {
+                                    expected: "string",
+                                    actual: other.to_string(),
+                                });
                             }
                         }
                     }
                     Some(list)
                 }
                 Value::Str(s) => Some(vec![s.clone()]),
-                _ => None,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "list of application name strings",
+                        actual: other.to_string(),
+                    });
+                }
             }
         } else {
             None
@@ -367,8 +385,13 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("ENTMAKE", move |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        if args.len() > 1 {
+            return Err(LispError::WrongArgCount { expected: "0 or 1 ([elist])", actual: args.len() });
+        }
+        if args.is_empty() || args[0].is_nil() {
+            let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
+            br.cancel_ent_make();
+            return Ok(Value::Nil);
         }
         let records = lisp_to_dxf(&args[0])?;
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
@@ -432,7 +455,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
     });
 
     let b = bridge.clone();
-    env.def_subr("ENTLAST", move |_args, _| {
+    env.def_subr("ENTLAST", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
         let br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.ent_last() {
             Some(h) => Ok(Value::Ename(h)),
@@ -690,6 +716,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             Value::Str(s) => s.as_str(),
             other => return Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
         };
+        if app_name.is_empty()
+            || app_name.chars().count() > 255
+            || app_name.starts_with(' ')
+            || app_name.ends_with(' ')
+            || app_name.chars().any(|c| {
+                c.is_control()
+                    || matches!(c, '<' | '>' | '/' | '\\' | '"' | ':' | ';' | '?' | '*' | '|' | ',' | '=' | '`')
+            })
+        {
+            return Ok(Value::Nil);
+        }
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let newly_registered = br.reg_app(app_name).map_err(LispError::Cad)?;
         if newly_registered {
@@ -766,7 +803,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         let base = trimmed.split(':').next().unwrap_or("");
         match base {
             "" => SsgetPointMode::OneOrTwoPoints,
-            "W" | "C" | "BOX" => SsgetPointMode::TwoPointsOrList,
+            "W" | "C" | "B" | "BOX" => SsgetPointMode::TwoPointsOrList,
             "WP" | "CP" | "F" => SsgetPointMode::PointList,
             _ => SsgetPointMode::None,
         }
@@ -1011,7 +1048,19 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             });
         }
         let gripset = args[0].clone();
+        if !matches!(&gripset, Value::PickSet(_) | Value::Nil) {
+            return Err(LispError::TypeError {
+                expected: "pickset or nil",
+                actual: gripset.to_string(),
+            });
+        }
         let pickset = args.get(1).cloned().unwrap_or(Value::Nil);
+        if !matches!(&pickset, Value::PickSet(_) | Value::Nil) {
+            return Err(LispError::TypeError {
+                expected: "pickset or nil",
+                actual: pickset.to_string(),
+            });
+        }
         let active_ss = match (&pickset, &gripset) {
             (Value::PickSet(h), _) => Some(*h),
             (_, Value::PickSet(h)) => Some(*h),
@@ -1057,7 +1106,6 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let ss = match &args[0] {
             Value::PickSet(h) => *h,
-            Value::Nil => return Ok(Value::Nil),
             other => {
                 return Err(LispError::TypeError {
                     expected: "pickset",
@@ -1098,24 +1146,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETPOINT", move |args, _| {
-        let mut base_pt = None;
-        let mut prompt = "";
-
-        for arg in args {
-            match arg {
-                Value::Str(p) => prompt = p.as_str(),
-                Value::Cons(_) => {
-                    if let Some(coords) = arg.to_vec() {
-                        let x = match coords.first() { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let y = match coords.get(1) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let z = match coords.get(2) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        base_pt = Some([x, y, z]);
-                    }
-                }
-                _ => {}
-            }
-        }
-
+        let (base_pt, prompt) = parse_optional_pt_prompt(args)?;
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_point_ex(base_pt, prompt).map_err(LispError::Cad)? {
@@ -1125,22 +1156,57 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
+    fn parse_pt_list(v: &Value) -> Result<[f64; 3], LispError> {
+        let Some(coords) = v.to_vec() else {
+            return Err(LispError::TypeError { expected: "2D or 3D point list", actual: v.to_string() });
+        };
+        if coords.len() != 2 && coords.len() != 3 {
+            return Err(LispError::TypeError { expected: "2D or 3D point list", actual: v.to_string() });
+        }
+        let num = |item: &Value| match item {
+            Value::Real(r) => Ok(*r),
+            Value::Int(n) => Ok(*n as f64),
+            other => Err(LispError::TypeError { expected: "number in point list", actual: other.to_string() }),
+        };
+        let x = num(&coords[0])?;
+        let y = num(&coords[1])?;
+        let z = if coords.len() == 3 { num(&coords[2])? } else { 0.0 };
+        Ok([x, y, z])
+    }
+
+    fn parse_optional_pt_prompt<'a>(args: &'a [Value]) -> Result<(Option<[f64; 3]>, &'a str), LispError> {
+        if args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "0 to 2 ([pt] [msg])", actual: args.len() });
+        }
+        let mut base_pt = None;
+        let mut prompt = "";
+        for arg in args {
+            match arg {
+                Value::Str(p) => prompt = p.as_str(),
+                Value::Cons(_) => base_pt = Some(parse_pt_list(arg)?),
+                Value::Nil => {}
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "point list or prompt string",
+                        actual: other.to_string(),
+                    });
+                }
+            }
+        }
+        Ok((base_pt, prompt))
+    }
+
     let b = bridge.clone();
     env.def_subr("GETCORNER", move |args, _| {
         if args.is_empty() || args.len() > 2 {
             return Err(LispError::WrongArgCount { expected: "1 or 2 (base-pt [prompt])", actual: args.len() });
         }
-        let base_pt = match &args[0] {
-            Value::Cons(_) => {
-                let coords = args[0].to_vec().unwrap_or_default();
-                let x = match coords.first() { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                let y = match coords.get(1) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                let z = match coords.get(2) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                [x, y, z]
-            }
-            other => return Err(LispError::TypeError { expected: "base point list", actual: other.to_string() }),
+        let base_pt = parse_pt_list(&args[0])?;
+        let prompt = match args.get(1) {
+            None | Some(Value::Nil) => "",
+            Some(Value::Str(s)) => s.as_str(),
+            Some(other) => return Err(LispError::TypeError { expected: "string prompt", actual: other.to_string() }),
         };
-        let prompt = args.get(1).and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
 
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
@@ -1153,24 +1219,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETANGLE", move |args, _| {
-        let mut base_pt = None;
-        let mut prompt = "";
-
-        for arg in args {
-            match arg {
-                Value::Str(p) => prompt = p.as_str(),
-                Value::Cons(_) => {
-                    if let Some(coords) = arg.to_vec() {
-                        let x = match coords.first() { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let y = match coords.get(1) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let z = match coords.get(2) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        base_pt = Some([x, y, z]);
-                    }
-                }
-                _ => {}
-            }
-        }
-
+        let (base_pt, prompt) = parse_optional_pt_prompt(args)?;
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_angle_ex(base_pt, prompt, false).map_err(LispError::Cad)? {
@@ -1182,24 +1231,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETORIENT", move |args, _| {
-        let mut base_pt = None;
-        let mut prompt = "";
-
-        for arg in args {
-            match arg {
-                Value::Str(p) => prompt = p.as_str(),
-                Value::Cons(_) => {
-                    if let Some(coords) = arg.to_vec() {
-                        let x = match coords.first() { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let y = match coords.get(1) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let z = match coords.get(2) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        base_pt = Some([x, y, z]);
-                    }
-                }
-                _ => {}
-            }
-        }
-
+        let (base_pt, prompt) = parse_optional_pt_prompt(args)?;
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_angle_ex(base_pt, prompt, true).map_err(LispError::Cad)? {
@@ -1211,24 +1243,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETDIST", move |args, _| {
-        let mut base_pt = None;
-        let mut prompt = "";
-
-        for arg in args {
-            match arg {
-                Value::Str(p) => prompt = p.as_str(),
-                Value::Cons(_) => {
-                    if let Some(coords) = arg.to_vec() {
-                        let x = match coords.first() { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let y = match coords.get(1) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        let z = match coords.get(2) { Some(Value::Real(r)) => *r, Some(Value::Int(n)) => *n as f64, _ => 0.0 };
-                        base_pt = Some([x, y, z]);
-                    }
-                }
-                _ => {}
-            }
-        }
-
+        let (base_pt, prompt) = parse_optional_pt_prompt(args)?;
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_dist_ex(base_pt, prompt).map_err(LispError::Cad)? {
@@ -1240,15 +1255,26 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETSTRING", move |args, _| {
+        if args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "0 to 2 ([cr] [msg])", actual: args.len() });
+        }
         let mut has_spaces = false;
         let mut prompt = "";
 
-        for arg in args {
+        for (i, arg) in args.iter().enumerate() {
             match arg {
                 Value::Str(p) => prompt = p.as_str(),
                 Value::Int(n) => has_spaces = *n != 0,
                 Value::T => has_spaces = true,
-                _ => {}
+                Value::Nil => {}
+                // Before a prompt, anything but nil allows spaces.
+                _ if i == 0 && args.len() == 2 => has_spaces = true,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string prompt or boolean flag",
+                        actual: other.to_string(),
+                    });
+                }
             }
         }
 
@@ -1262,7 +1288,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETINT", move |args, _| {
-        let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = extract_optional_prompt(args)?.unwrap_or("");
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_int_ex(prompt).map_err(LispError::Cad)? {
@@ -1274,7 +1300,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETREAL", move |args, _| {
-        let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = extract_optional_prompt(args)?.unwrap_or("");
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_real_ex(prompt).map_err(LispError::Cad)? {
@@ -1286,7 +1312,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("GETKWORD", move |args, _| {
-        let prompt = args.first().and_then(|a| match a { Value::Str(s) => Some(s.as_str()), _ => None }).unwrap_or("");
+        let prompt = extract_optional_prompt(args)?.unwrap_or("");
         let prompt = &asked(prompt);
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         match br.get_kword(prompt).map_err(LispError::Cad)? {
@@ -1297,6 +1323,9 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
 
     let b = bridge.clone();
     env.def_subr("INITGET", move |args, _| {
+        if args.len() > 2 {
+            return Err(LispError::WrongArgCount { expected: "0 to 2 ([bits] [string])", actual: args.len() });
+        }
         let mut bits = 0i32;
         let mut keywords = "";
 
@@ -1304,7 +1333,13 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             match arg {
                 Value::Int(n) => bits = *n as i32,
                 Value::Str(s) => keywords = s.as_str(),
-                _ => {}
+                Value::Nil => {}
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "integer bits or keyword string",
+                        actual: other.to_string(),
+                    });
+                }
             }
         }
 
@@ -1404,9 +1439,17 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
         }
-        let msg = args[0].to_string();
+        let msg = match &args[0] {
+            Value::Str(s) => s.as_str(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                });
+            }
+        };
         let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
-        br.alert(&msg);
+        br.alert(msg);
         Ok(Value::Nil)
     });
 
@@ -2509,6 +2552,24 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             let _ = br.execute_command(&zoom_cmd);
         }
         Ok(args[0].clone())
+    });
+
+    env.def_subr("TABLET", |args, _| {
+        if args.len() != 1 && args.len() != 5 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 5 (code [row1 row2 row3 direction])",
+                actual: args.len(),
+            });
+        }
+        if !matches!(&args[0], Value::Int(_)) {
+            return Err(LispError::TypeError {
+                expected: "integer code",
+                actual: args[0].to_string(),
+            });
+        }
+        Err(LispError::Eval(
+            "tablet is not supported in OpenCAD Studio: digitizer tablets are not available".into(),
+        ))
     });
 
     env.def_subr("GETCNAME", |args, _| {
@@ -4032,6 +4093,12 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             return Err(LispError::WrongArgCount {
                 expected: "0, 2, or 3 ([box text [highlight]])",
                 actual: args.len(),
+            });
+        }
+        if !matches!(args[0], Value::Int(_)) {
+            return Err(LispError::TypeError {
+                expected: "integer box",
+                actual: args[0].to_string(),
             });
         }
         match &args[1] {

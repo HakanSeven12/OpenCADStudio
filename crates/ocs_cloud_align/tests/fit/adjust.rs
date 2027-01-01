@@ -418,23 +418,3 @@ fn a_stopped_adjustment_ends_without_an_answer() {
         assert!(out.is_none() || (stop_at > 900 && done.load(Ordering::Relaxed) == 1000), "stopped at {stop_at}");
     }
 }
-
-/// What a loop of six scans costs, with and without the look for other
-/// places. Run it alone.
-#[test]
-#[ignore = "timing"]
-fn timing_of_a_loop() {
-    let site = Site::new(&block(), &ROUND, &drift(), 1.0, same);
-    println!("{} points in scan 0, {} kept", site.clouds[0].len(), site.index[0].points.len());
-    for others in [None, Some(other_positions())] {
-        let mut o = options();
-        o.fit.other_positions = others;
-        let (mut fits, from) = (Vec::new(), std::time::Instant::now());
-        let done = adjust(&site.stations(), &[], &BTreeSet::new(), &o, &mut fits, &Watch::never()).expect("not stopped").expect("adjusted");
-        let first = from.elapsed();
-        let from = std::time::Instant::now();
-        adjust(&site.stations(), &[], &BTreeSet::from([(0, 1)]), &o, &mut fits, &Watch::never()).expect("not stopped").expect("adjusted");
-        println!("{} pairs {first:?}, again {:?}, places {:?}", fits.len(), from.elapsed(), fits.iter().map(|f| f.outcome.as_ref().map_or(0, |l| l.places)).collect::<Vec<_>>());
-        assert!(done.agrees());
-    }
-}

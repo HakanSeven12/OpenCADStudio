@@ -1241,6 +1241,13 @@ impl OpenCADStudio {
         }
 
         let target_name = target_block_opt.unwrap_or_else(|| canonical_source.clone());
+        let target_lower = target_name.to_ascii_lowercase();
+        if target_lower == "*model_space" || target_lower.starts_with("*paper_space") {
+            return Err(failure(
+                "invalid_block",
+                format!("Cannot import over layout space block '{target_name}'"),
+            ));
+        }
         let i = self.active_tab;
         let existing_name = self.tabs[i]
             .scene
@@ -1271,6 +1278,22 @@ impl OpenCADStudio {
             }
         }
 
+        // The block keeps its record, so what is placed shows the new version.
+        if let Some(existing) = existing_name {
+            self.refuse_block_overwrite(&source_doc, &existing)?;
+            self.import_block_definition_as("BLOCKIMPORT", &source_doc, &target_name, true)
+                .map_err(|e| failure("import_failed", e))?;
+            self.post_ref_op(i);
+            self.refresh_layer_panel();
+            self.set_control_result(json!({
+                "source_path": source_path,
+                "source_block": canonical_source,
+                "target_block": target_name,
+                "entity_count": source_entity_count,
+            }));
+            return Ok(Task::none());
+        }
+
         let temp_insert = document::entities::Insert::new(
             &target_name,
             document::types::Vector3::ZERO,
@@ -1287,9 +1310,6 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "BLOCKIMPORT");
         {
             let scene = &mut self.tabs[i].scene;
-            if let Some(ref existing) = existing_name {
-                erase_block_definition(scene, existing);
-            }
             let first_new_handle = scene.session.document.next_handle();
             let records_before = scene.session.document.block_records.len();
             let (by_index, handle_map) = paste_entities_kernel(
@@ -1325,6 +1345,43 @@ impl OpenCADStudio {
             "entity_count": source_entity_count,
         }));
         Ok(Task::none())
+    }
+
+    /// Why block `name` cannot take its version in `source`, asked before
+    /// anything changes: it is open in the Block Editor, or the version holds a
+    /// block that is made of `name` here.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn refuse_block_overwrite(&self, source: &document::Document, name: &str) -> Result<(), Value> {
+        use crate::scene::block_service::{circular_dependency_error, would_create_cycle};
+        let scene = &self.tabs[self.active_tab].scene;
+        let document = &scene.session.document;
+        let record = document.block_records.get(name).map(|record| record.handle);
+        // An editor opened from another one leaves that one's block open too.
+        let edits = self.tabs[self.active_tab].block_edits.iter().map(|edit| edit.br_handle);
+        if record.is_some() && edits.chain(scene.block_edit.block_edit_block).any(|open| Some(open) == record) {
+            return Err(failure(
+                "block_in_edit",
+                format!("Block '{name}' is open in the Block Editor; close it first"),
+            ));
+        }
+        let probe = document::EntityType::Insert(Box::new(document::entities::Insert::new(
+            name,
+            document::types::Vector3::ZERO,
+        )));
+        let needed = crate::app::ClipboardDeps::capture(source, &[probe]);
+        for def in needed
+            .blocks
+            .iter()
+            .filter(|def| !def.name.eq_ignore_ascii_case(name))
+        {
+            if would_create_cycle(document, name, &def.name) {
+                return Err(failure(
+                    "block_cycle",
+                    circular_dependency_error(name, &def.name),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// `block_delete` — remove a block definition. A definition something

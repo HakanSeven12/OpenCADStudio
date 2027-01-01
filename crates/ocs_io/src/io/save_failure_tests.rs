@@ -460,3 +460,23 @@ fn the_folder_of_a_bare_file_name_is_the_current_folder() {
         std::path::Path::new(".")
     );
 }
+
+/// The extension says what a file holds, also for a drawing that was never
+/// read from a DWG. Only a name that says nothing leaves it to the drawing.
+#[test]
+fn the_extension_says_whether_a_drawing_is_dxf() {
+    let new = document::Document::new();
+    assert!(new.dwg_source_version.is_none());
+    for (name, dxf) in [
+        ("a.dwg", false),
+        ("a.dwt", false),
+        ("a.DWT", false),
+        ("a.dws", false),
+        ("a.dxf", true),
+        ("a.bak", true),
+    ] {
+        let path = std::path::Path::new(name);
+        assert_eq!(super::source_is_dxf(Some(path), &new), dxf, "{name}");
+    }
+    assert!(super::source_is_dxf(None, &new));
+}

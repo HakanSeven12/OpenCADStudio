@@ -419,6 +419,23 @@ impl Scene {
             .map(|(name, _, _)| name)
     }
 
+    /// The listed scale called `text`, else the one whose name spells the same
+    /// ratio. Unlike [`Self::scale_name_like`] this does not depend on the
+    /// units: in a centimetre drawing a 1:7 of the user is as large as the
+    /// sheet scale 1:70, and annotation must not take one for the other.
+    fn scale_spelled_like(&self, text: &str) -> Option<String> {
+        let names = || self.scale_list().into_iter().map(|(name, _, _)| name);
+        if let Some(name) = names().find(|name| name.eq_ignore_ascii_case(text)) {
+            return Some(name);
+        }
+        let ratio =
+            |name: &str| Self::parse_scale_name_ratio(name).map(|(paper, drawing)| paper / drawing);
+        let wanted = ratio(text)?;
+        names().find(|name| {
+            ratio(name).is_some_and(|listed| (listed - wanted).abs() <= 1.0e-9 * wanted)
+        })
+    }
+
     /// Put `name` in the drawing's scale list when it lacks it and the name
     /// spells a ratio. It is a sheet scale like the standard ones beside it:
     /// 1:40 in a metre drawing is stored as 1 = 0.04.
@@ -564,7 +581,7 @@ impl Scene {
     }
 
     /// Inches in a `F'-I"` / `I"` / `F'` length, where the inch part may be a
-    /// fraction (`3/32"`).
+    /// fraction (`3/32"`) or a whole number and a fraction (`1-1/2"`).
     pub fn parse_feet_inches(text: &str) -> Option<f64> {
         let text = text.trim();
         let (feet, inches) = match text.split_once('\'') {
@@ -582,7 +599,12 @@ impl Scene {
             if den <= 0.0 {
                 return None;
             }
-            num.trim().parse::<f64>().ok()? / den
+            let num = num.trim();
+            let (whole, num) = match num.rsplit_once(['-', ' ']) {
+                Some((whole, num)) => (whole.trim().parse::<f64>().ok()?, num),
+                None => (0.0, num),
+            };
+            whole + num.parse::<f64>().ok()? / den
         } else {
             inches.parse::<f64>().ok()?
         };
@@ -710,7 +732,15 @@ impl Scene {
     /// Set the annotation scale of the space worked in. The view of the active
     /// viewport takes the scale too, as from the list of viewport scales; a
     /// locked one keeps its view and shows the objects of the other scale.
+    ///
+    /// `name` can also be another spelling of a listed scale, `1:24` for
+    /// `1/2" = 1'-0"`. An architectural scale that is not listed joins the list.
     pub fn set_working_annotation_scale(&mut self, name: &str) -> Option<Handle> {
+        let listed = self.scale_spelled_like(name);
+        if listed.is_none() && name.contains('=') {
+            self.ensure_sheet_scale(name);
+        }
+        let name = listed.as_deref().unwrap_or(name);
         let Some(viewport) = self.annotation_scale_viewport() else {
             return self.set_annotation_scale_named(name);
         };
@@ -873,8 +903,46 @@ impl Scene {
         }
     }
 
+    /// Change the scale of `viewport` with `change`, and give its new annotation
+    /// scale to the objects that have the old one when `auto_scale` (the value
+    /// of ANNOAUTOSCALE) is on. Without the new scale they no longer show in
+    /// the viewport. Returns what `change` returns: whether it set a scale.
+    pub fn change_viewport_scale(
+        &mut self,
+        viewport: Handle,
+        auto_scale: i8,
+        change: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        // Not `displayed_annotation_scale_handle`: that is the scale of the
+        // sheet when the viewport is neither entered nor picked.
+        let previous = self.viewport_scale_handle(viewport);
+        if !change(self) {
+            return false;
+        }
+        if auto_scale > 0 {
+            if let Some(scale) = self.viewport_scale_handle(viewport) {
+                // With several viewports selected, each one has frozen layers
+                // of its own.
+                self.add_annotation_scale_in(Some(viewport), scale, previous, auto_scale as u8);
+            }
+        }
+        true
+    }
+
     pub fn add_annotation_scale_to_objects(
         &mut self,
+        scale: Handle,
+        previous_scale: Option<Handle>,
+        mode: u8,
+    ) -> usize {
+        self.add_annotation_scale_in(self.target_viewport_handle(), scale, previous_scale, mode)
+    }
+
+    /// [`Self::add_annotation_scale_to_objects`] with the frozen layers of
+    /// `viewport`.
+    fn add_annotation_scale_in(
+        &mut self,
+        viewport: Option<Handle>,
         scale: Handle,
         previous_scale: Option<Handle>,
         mode: u8,
@@ -882,8 +950,7 @@ impl Scene {
         if previous_scale == Some(scale) || !(1..=4).contains(&mode) {
             return 0;
         }
-        let viewport_frozen: HashSet<Handle> = self
-            .target_viewport_handle()
+        let viewport_frozen: HashSet<Handle> = viewport
             .and_then(|handle| match self.session.document.get_entity(handle) {
                 Some(EntityType::Viewport(viewport)) => {
                     Some(viewport.frozen_layers.iter().copied().collect())

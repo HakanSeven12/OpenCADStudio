@@ -7,7 +7,7 @@ related: ANNOSCALE, ANNOALLVISIBLE, ANNOAUTOSCALE, MSLTSCALE
 ---
 
 ## Values
-A scale from the drawing's scale list, such as 1:50 or 2:1, or a plain factor.
+A scale from the drawing's scale list, such as `1:50`, `2:1` or `1/2" = 1'-0"`, or a plain factor. A scale that is not in the list joins it.
 
 ## Notes
 - [`ANNOSCALE`](ANNOSCALE-Command) sets the same value. Typing `CANNOSCALE` alone starts the same prompt.

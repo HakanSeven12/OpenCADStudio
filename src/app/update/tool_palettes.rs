@@ -301,7 +301,10 @@ impl OpenCADStudio {
             &mut deps,
             &mut [],
         );
-        self.merge_dependencies(i, &deps);
+        let added_dim_styles = crate::app::command_driver::clipboard::merge_table_records(
+            &mut self.tabs[i].scene.session.document,
+            &deps,
+        );
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
@@ -334,17 +337,13 @@ impl OpenCADStudio {
                 created.push(def);
             }
         }
-        use crate::app::command_driver::clipboard::{
-            block_record_map, import_block_def_fields, import_block_def_graph,
-        };
-        let document = &mut self.tabs[i].scene.session.document;
-        let records = block_record_map(document, &deps.blocks);
-        for def in created {
-            import_block_def_graph(document, def, &records);
-        }
-        if let Some(def) = redefined {
-            import_block_def_fields(document, def, &records);
-        }
+        crate::app::command_driver::clipboard::finish_block_defs(
+            &mut self.tabs[i].scene.session.document,
+            &deps,
+            &created,
+            redefined,
+            &added_dim_styles,
+        );
         if tool.annotative {
             if let Some(br_handle) = self.tabs[i]
                 .scene

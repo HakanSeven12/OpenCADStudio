@@ -100,7 +100,9 @@ layers, blocks, finite bounds, duplicate entity handles, DXF dangling handle
 references, source hash, and `dropped_on_save`, with the type and handle of each such
 record in `dropped_records`. A clean in-memory document can
 still be lossy for a different format, so target selection is part of the
-audit:
+audit. A template (`.dwt`) and a standards file (`.dws`) hold DWG data: the
+audit reads them as DWG, and a `path` with one of these extensions has the
+target format `dwg`.
 
 ```json
 {
@@ -1089,6 +1091,22 @@ existing `XATTACH` command, then manage them with these operations. REST uses
 {"op":"action","name":"grid","value":"on"}
 ```
 
+Toggles need no other field. Most other actions take one `value`. These
+actions take other fields:
+
+| Action | Fields |
+|---|---|
+| `layer_visible`, `layer_locked`, `layer_frozen`, `layer_current` | `layer`: the name of the layer |
+| `pointer_*` | `x`, `y`: viewport pixels |
+| `dialog_answer` | `tag`: the tag or the caption of the row; `value`: its text |
+| `dialog_page` | `page`: `next` or `previous` |
+| `dialog_inspect` | `dialog`: the dialog to read; without it, the one in front |
+| `customize_toolbar` | `value`: the toolbar; `item`: the index of the button to select |
+| `ifc_plan` | `storey`, `view_kind`, `angle`, `reversed`, `height`, `depth`, `output`, `layers`, `placement`, `x`, `y`, `rotation`, `dragging` |
+
+Over MCP, a field that is not in this table gives a warning. Managed mode
+refuses it.
+
 UI toggles go by name. The open import dialogs are driven field-by-field: the
 DGN Import window answers `dgn_import_dialog` with
 `value="path=<file>"`, `"model=<index>"`, `"target=new|current"`,
@@ -1098,6 +1116,21 @@ DGN Import window answers `dgn_import_dialog` with
 `"existing=prompt|overwrite|keep"`, `"mapping=layer|linetype|lineweight|color"`,
 then `"ok"` to import or `"cancel"`. The window must already be open — run
 `DGNIMPORT` (or open the Import File dialog and pick a DGN) first.
+
+`dialog_ok`, `dialog_cancel` and `dialog_discard` press the buttons of the
+Customize window (`CUI`, `customize_toolbar`) too:
+
+- `dialog_ok` applies the changes and closes the window.
+- `dialog_discard` closes it without the changes.
+- `dialog_cancel` closes it when nothing changed. With changes the window
+  asks first, as it does for the user: answer with `dialog_ok` (apply),
+  `dialog_discard` or `dialog_cancel` (back to the window).
+- A smaller dialog in front of the window takes `dialog_ok` and
+  `dialog_cancel` first. One that has no such button answers `no_dialog`.
+
+`ribbon_tab` selects a tab that the user can see. A tab that the workspace
+leaves out, that the user hid, or that needs another selection answers
+`tab_hidden`; a tab that does not exist answers `no_tab`.
 
 ## Document, sheet and organization operations (protocol ops)
 

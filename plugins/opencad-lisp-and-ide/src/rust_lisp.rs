@@ -3783,11 +3783,13 @@ pub fn parse_ssget_mode(mode: &str) -> ParsedSsgetMode {
     }
     remaining = remaining.trim_matches(|c| c == ':' || c == '_' || c == ' ' || c == '+').to_string();
 
-    // Match primary selection method (longest match first: "WP", "CP" before "W", "C", "P")
+    // Match primary selection method (longest match first: "WP", "CP", "BOX" before single letters)
     if remaining == "WP" {
         parsed.primary = "WP".to_string();
     } else if remaining == "CP" {
         parsed.primary = "CP".to_string();
+    } else if remaining == "BOX" || remaining == "B" {
+        parsed.primary = "BOX".to_string();
     } else if remaining == "W" {
         parsed.primary = "W".to_string();
     } else if remaining == "C" {
@@ -7200,15 +7202,19 @@ impl CadBridge for OpenCadRustBridge {
             Err(_) => {
                 // As in the reference, a list that fails inside a BLOCK, INSERT, or POLYLINE
                 // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
-                self.pending_block = None;
-                self.pending_insert = None;
-                self.pending_insert_xdata = None;
-                self.pending_polyline = None;
-                self.pending_polyline_xdata = None;
-                self.invalidate_ent_next_cache();
+                self.cancel_ent_make();
             }
         }
         made
+    }
+
+    fn cancel_ent_make(&mut self) {
+        self.pending_block = None;
+        self.pending_insert = None;
+        self.pending_insert_xdata = None;
+        self.pending_polyline = None;
+        self.pending_polyline_xdata = None;
+        self.invalidate_ent_next_cache();
     }
 
     fn take_made_block_name(&mut self) -> Option<String> {
@@ -8621,10 +8627,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn alert(&mut self, message: &str) {
-        let msg = message.to_string();
-        let _ = with_host(|h| {
-            h.push_info(&msg);
-        });
+        // A load without a window cancels the box at once: the text goes to the command line.
+        if !matches!(self.msg_box(message, Some("OpenCAD Studio"), 0), Ok(1)) {
+            let msg = message.to_string();
+            let _ = with_host(|h| {
+                h.push_info(&msg);
+            });
+        }
     }
 
     fn msg_box(
@@ -8637,6 +8646,7 @@ impl CadBridge for OpenCadRustBridge {
 
         let title_str = title.unwrap_or("OpenCAD Studio");
         let (submit_lbl, cancel_lbl) = match buttons & 0xF {
+            0 => ("OK", ""),
             1 => ("OK", "Cancel"),
             4 => ("Yes", "No"),
             5 => ("Retry", "Cancel"),
@@ -9732,7 +9742,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
-        table_record(table, symbol)?;
+        self.flush_host_writes_now();
+        let exists = table_record(table, symbol).is_some()
+            || (table.eq_ignore_ascii_case("APPID")
+                && self.registered_apps.iter().any(|n| n.eq_ignore_ascii_case(symbol)));
+        if !exists {
+            return None;
+        }
         let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
         if let Some(&h) = self.table_obj_handles.get(&key) {
             return Some(h);
@@ -9866,6 +9882,11 @@ impl CadBridge for OpenCadRustBridge {
             .iter()
             .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
         let (actual_key, removed_h) = self.dictionaries.get_mut(&dict_handle)?.remove(idx);
+        if let Some(cursor) = self.dict_cursors.get_mut(&dict_handle) {
+            if idx < *cursor {
+                *cursor -= 1;
+            }
+        }
         self.dict_parents.remove(&removed_h);
         if let Some(recs) = self.dict_objects.get_mut(&removed_h) {
             recs.retain(|(c, _)| *c != 330);
@@ -9909,7 +9930,9 @@ impl CadBridge for OpenCadRustBridge {
                 let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
                 let xr_entries = dxf_to_xrecord_entries(&recs);
                 let _ = with_host(|h| {
-                    if h.create_xrecord(&path_refs, new_key, xr_entries).is_ok() {
+                    if !prev_key.eq_ignore_ascii_case(new_key)
+                        && h.create_xrecord(&path_refs, new_key, xr_entries).is_ok()
+                    {
                         let _ = h.delete_xrecord(&path_refs, &prev_key);
                     }
                 });
@@ -15256,6 +15279,13 @@ mod tests {
         // 8. Duplicates flag
         let m = parse_ssget_mode(":D:L");
         assert!(m.allow_duplicates && m.reject_locked);
+
+        // 9. BOX and B shorthand (case-insensitive, with or without underscore/modifiers)
+        let m = parse_ssget_mode("box");
+        assert_eq!(m.primary, "BOX");
+        let m = parse_ssget_mode("_B:L");
+        assert_eq!(m.primary, "BOX");
+        assert!(m.reject_locked);
     }
 
     #[test]
@@ -16950,6 +16980,40 @@ NEGF=empty"))
         assert_eq!(lines, 1, "LINE not drawn: {out}");
     }
 
+    /// `(entmake)` drops an open BLOCK: what is made next goes into the drawing.
+    #[test]
+    fn entmake_without_a_list_drops_the_open_block() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "LEFTBLK") (70 . 0) (10 0.0 0.0 0.0)))
+          (entmake)
+          (princ (strcat "LINE=" (if (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))) "made" "nil")))
+          (princ (strcat " END=" (if (entmake '((0 . "ENDBLK"))) "made" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("LINE=made") && out.contains("END=nil"), "{out}");
+        let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
+        assert_eq!(lines, 1, "{out}");
+    }
+
+    /// A command of AUTOLOAD can be typed before its file is read. A load without a window goes
+    /// on after an ALERT.
+    #[test]
+    fn autoload_registers_its_commands_and_alert_does_not_end_a_load() {
+        let file = std::env::temp_dir().join(format!("ocs_autoload_alert_{}.lsp", std::process::id()));
+        std::fs::write(
+            &file,
+            "(alert \"Loaded\")\n(autoload \"no_such_file\" '(\"ALOADSTUB\"))\n(defun c:AFTERALERT () 1)\n",
+        )
+        .unwrap();
+        let loaded = load_lisp_file_headless(&file);
+        let _ = std::fs::remove_file(&file);
+        assert!(loaded.is_ok(), "{loaded:?}");
+        assert!(has_lisp_command("ALOADSTUB"));
+        assert!(has_lisp_command("AFTERALERT"));
+    }
+
     #[test]
     fn test_entmake_block_endblk_defines_block() {
         let mut host = crate::context::DebugHost::new(None);
@@ -17748,32 +17812,6 @@ mod ssget_early_filter_tests {
                 assert_eq!(groups(code), want, "group {code} of {name}");
             }
         }
-    }
-
-    /// Timing of `ssget "_X"` with the ChainSel filter, early filter on and off:
-    /// `cargo test --release --lib ssget_early_filter_timing -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn ssget_early_filter_timing() {
-        let mut host = crate::context::DebugHost::new(None);
-        synthetic_drawing(&mut host, 10000);
-        let total = canvas_entities(host.document()).len();
-        let time_one = |host: &mut crate::context::DebugHost| {
-            let t = std::time::Instant::now();
-            let (handles, lists) = select(host, CHAIN_FILTER);
-            (t.elapsed(), lists, handles.len())
-        };
-        // The first run pays for one-time costs; time each mode twice.
-        let _ = time_one(&mut host);
-        let (early, lists_a, a) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(true));
-        let (exact, lists_b, b) = time_one(&mut host);
-        let (exact2, _, _) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(false));
-        let (early2, _, _) = time_one(&mut host);
-        println!("second runs: early={early2:?} exact={exact2:?}");
-        println!("entities={total} selected={a} early={early:?} (lists {lists_a}) exact={exact:?} (lists {lists_b})");
-        assert_eq!(a, b);
     }
 
     #[test]

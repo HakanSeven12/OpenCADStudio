@@ -1477,3 +1477,7 @@ mod viewport_scale_tests {
         assert!((factor - before).abs() < 1.0e-9, "{factor} {before}");
     }
 }
+
+#[cfg(test)]
+#[path = "annotation_scale_name_tests.rs"]
+mod annotation_scale_name_tests;

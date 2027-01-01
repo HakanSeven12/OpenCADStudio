@@ -312,12 +312,6 @@ fn the_panel_reports_saves_and_adds_points_in_one_step() {
     assert_eq!(app.tabs[i].scene.session.document.entities().count(), before, "one undo takes all the points away");
 }
 
-/// The folder of the try-out copy and its pictures: `OCS_TRY_OUT`, or a
-/// folder in the temporary folder.
-fn try_out_dir() -> std::path::PathBuf {
-    std::env::var_os("OCS_TRY_OUT").map_or_else(|| std::env::temp_dir().join("ocs-alignment-report"), std::path::PathBuf::from)
-}
-
 /// A made-up road at E 500,000 / N 6,900,000 (no real place), from
 /// chainage 2500: a spiral, arc, spiral turning left (spirals of 40 m round
 /// a radius of 250), then an arc of 300 turning right; a chainage equation
@@ -333,74 +327,6 @@ fn made_up_road() -> Alignment {
         curves: vec![Crest::Length(120.0), Crest::Circular(3000.0)],
     }];
     road
-}
-
-/// The try-out drawing `made-up road.dwg` in `try_out_dir`. Run with
-/// `-- --ignored`.
-#[test]
-#[ignore]
-fn make_the_try_out_drawing() {
-    let folder = try_out_dir();
-    std::fs::create_dir_all(&folder).unwrap();
-    let mut app = OpenCADStudio::new_for_test();
-    app.automation_op(r#"{"op":"new"}"#);
-    let i = app.active_tab;
-    {
-        let doc = &mut app.tabs[i].scene.session.document;
-        doc.header.insertion_units = 6;
-        doc.layers.add(document::tables::Layer::new("ROADS")).ok();
-        let handle = doc.allocate_handle();
-        doc.layers.get_mut("ROADS").unwrap().handle = handle;
-        let mut errors = Vec::new();
-        super::super::alignment_import::add_all(doc, &[made_up_road()], |_| "ROADS".to_string(), &mut errors);
-        assert!(errors.is_empty(), "{errors:?}");
-    }
-    let path = folder.join("made-up road.dwg");
-    let saved = app.automation_op(&serde_json::json!({"op":"save", "path": path.to_string_lossy()}).to_string());
-    assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
-    // The same road with the report saved as text and CSV and the set-out
-    // points in the drawing, saved as a second drawing.
-    let (txt, csv) = (folder.join("made-up road report.txt"), folder.join("made-up road report.csv"));
-    let line = format!(
-        r#"ALIGNMENTREPORT ALIGNMENT "MC10" PROFILE "Design FSL" DECIMALS 3 SECONDS 1 INTERVAL 20 LEFT "3.5@3 7@3" RIGHT "3.5@3" TEXT "{}" CSV "{}" POINTS YES"#,
-        txt.to_string_lossy().replace('\\', "/"),
-        csv.to_string_lossy().replace('\\', "/")
-    );
-    let request = crate::modules::civil::alignment_report::parse(&line).unwrap();
-    let (said, _) = app.alignment_report(i, &request).unwrap();
-    println!("{}", said.join("\n"));
-    let with_points = folder.join("made-up road with set-out points.dwg");
-    let saved = app.automation_op(&serde_json::json!({"op":"save", "path": with_points.to_string_lossy()}).to_string());
-    assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
-}
-
-/// Pictures of the panel on the try-out drawing: the geometry report and
-/// the set-out table. Saved to `pictures` in `try_out_dir`. Run with
-/// `-- --ignored` after `make_the_try_out_drawing`.
-#[test]
-#[ignore]
-fn pictures_of_the_panel() {
-    use crate::ui::window::alignment_report::{AlignmentReportMsg as M, Page};
-    let folder = &try_out_dir().join("pictures");
-    let _ = std::fs::remove_dir_all(folder);
-    let mut app = OpenCADStudio::new_for_test();
-    let opened = app.automation_op(&serde_json::json!({"op":"open", "path": try_out_dir().join("made-up road.dwg").to_string_lossy()}).to_string());
-    assert_eq!(opened["ok"], serde_json::json!(true), "{opened}");
-    let i = app.active_tab;
-    let shoot = |app: &mut OpenCADStudio, name: &str| {
-        let _one = crate::headless_ui_lock();
-        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1600.0, 1000.0), app.view_main());
-        let snapshot = ui.snapshot(&iced::Theme::Dark).expect("a snapshot");
-        assert!(snapshot.matches_image(folder.join(name)).expect("written"));
-    };
-    app.open_alignment_report(i);
-    shoot(&mut app, "1-empty-panel-says-what-is-needed");
-    for m in [M::Alignment("MC10".into()), M::Profile("Design FSL".into()), M::Decimals("3".into()), M::Seconds("1".into()), M::Interval("20".into()), M::Left("3.5@3 7@3".into()), M::Right("3.5@3".into()), M::Report] {
-        let _ = app.update(Message::AlignmentReport(m));
-    }
-    shoot(&mut app, "2-geometry-report");
-    let _ = app.update(Message::AlignmentReport(M::Page(Page::Setout)));
-    shoot(&mut app, "3-set-out-table");
 }
 
 /// The made-up road's report written with numbers checked here by hand:

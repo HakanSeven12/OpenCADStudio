@@ -596,9 +596,56 @@ pub fn merge_block_defs(
         }
         import_block_def_graph(doc, def, &records);
     }
-    let pairs: Vec<Copy> = created.iter().flat_map(|def| def_copies(doc, def)).collect();
-    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
+    settle_block_defs(doc, &created, toolset);
     created.len()
+}
+
+/// Settle the architectural objects (walls, their openings and tags) among the
+/// members of `defs`, the definitions just brought in here.
+pub fn settle_block_defs(
+    doc: &mut document::Document,
+    defs: &[&super::BlockDef],
+    toolset: &ocs_model::entities::arch::Carried,
+) {
+    let pairs: Vec<Copy> = defs.iter().flat_map(|def| def_copies(doc, def)).collect();
+    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
+}
+
+/// Finish the definitions just brought in here, once every record exists: their
+/// members take this drawing's blocks and styles, and they carry their fields,
+/// parameters and states. What `redefined` had of those goes. `added_dim_styles`
+/// is what [`merge_table_records`] returned.
+pub fn finish_block_defs(
+    doc: &mut document::Document,
+    deps: &super::ClipboardDeps,
+    created: &[&super::BlockDef],
+    redefined: Option<&super::BlockDef>,
+    added_dim_styles: &[String],
+) {
+    let records = block_record_map(doc, &deps.blocks);
+    if let Some(&record) = redefined.and_then(|def| records.get(&def.source)) {
+        crate::block_authoring::detach_graph(doc, record);
+    }
+    let named_here = merge_mleader_styles(doc, deps);
+    let brought: Vec<_> = created.iter().copied().chain(redefined).collect();
+    for def in &brought {
+        let Some(&record) = records.get(&def.source) else {
+            continue;
+        };
+        for member in crate::block_authoring::members(doc, record) {
+            let Some(entity) = doc.get_entity_mut(member) else {
+                continue;
+            };
+            remap_mleader(entity, &named_here);
+            remap_insert_attributes(entity, &named_here);
+            if let document::EntityType::Table(table) = entity {
+                remap_table_cell_blocks(table, &records);
+            }
+        }
+        import_block_def_graph(doc, def, &records);
+    }
+    settle_block_defs(doc, &brought, &deps.toolset);
+    repoint_added_dim_style_blocks(doc, deps, added_dim_styles);
 }
 
 /// The members of `def` with the ones made from them here.

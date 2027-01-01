@@ -806,6 +806,17 @@ impl OpenCADStudio {
         name: &str,
         redefine: bool,
     ) -> Result<(), String> {
+        self.import_block_definition_as("INSERT", source, name, redefine)
+    }
+
+    /// [`Self::import_block_definition`], with `label` naming its undo step.
+    pub(in crate::app) fn import_block_definition_as(
+        &mut self,
+        label: &str,
+        source: &document::Document,
+        name: &str,
+        redefine: bool,
+    ) -> Result<(), String> {
         if source.block_records.get(name).is_none() {
             return Err(crate::tf!("Block \"{}\" not found.", name).into_owned());
         }
@@ -820,8 +831,10 @@ impl OpenCADStudio {
             &mut deps,
             &mut [],
         );
-        self.push_undo_snapshot(i, "INSERT");
-        self.merge_dependencies(i, &deps);
+        self.push_undo_snapshot(i, label.to_string());
+        let document = &mut self.tabs[i].scene.session.document;
+        let added_dim_styles =
+            crate::app::command_driver::clipboard::merge_table_records(document, &deps);
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
@@ -848,18 +861,13 @@ impl OpenCADStudio {
                 created.push(def);
             }
         }
-        // A dynamic definition keeps its parameters and states.
-        use crate::app::command_driver::clipboard::{
-            block_record_map, import_block_def_fields, import_block_def_graph,
-        };
-        let document = &mut self.tabs[i].scene.session.document;
-        let records = block_record_map(document, &deps.blocks);
-        for def in &created {
-            import_block_def_graph(document, def, &records);
-        }
-        if let Some(def) = redefined {
-            import_block_def_fields(document, def, &records);
-        }
+        crate::app::command_driver::clipboard::finish_block_defs(
+            &mut self.tabs[i].scene.session.document,
+            &deps,
+            &created,
+            redefined,
+            &added_dim_styles,
+        );
         let named = created.iter().map(|def| (def.source, def.name.as_str()));
         self.adopt_visibility_parameters(i, source, named);
         self.tabs[i].scene.populate_meshes_from_document();

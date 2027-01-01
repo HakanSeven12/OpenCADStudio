@@ -46,13 +46,10 @@ pub(super) fn start_annoscale_args(
     command_text: &str,
     i: usize,
 ) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let arg = cmd
-        .split_whitespace()
-        .nth(1)
-        .unwrap_or("")
-        .trim()
-        .to_string();
+    // All the text after the command: an architectural name has spaces.
+    let arg = command_text
+        .split_once(char::is_whitespace)
+        .map_or("", |(_, rest)| rest.trim());
     if arg.is_empty() {
         let name = app.tabs[i].scene.working_annotation_scale().0;
         app.command_line
@@ -60,7 +57,7 @@ pub(super) fn start_annoscale_args(
         return Some(Task::none());
     }
     let previous = app.tabs[i].scene.displayed_annotation_scale_handle();
-    match app.set_working_annotation_scale(i, &arg) {
+    match app.set_working_annotation_scale(i, arg) {
         Some(handle) => {
             if app.anno_scale.annotation_auto_scale > 0 {
                 app.tabs[i].scene.add_annotation_scale_to_objects(
@@ -70,6 +67,8 @@ pub(super) fn start_annoscale_args(
                 );
             }
             app.tabs[i].dirty = true;
+            // The listed name, which can differ from what was typed.
+            let arg = app.tabs[i].scene.working_annotation_scale().0;
             app.command_line
                 .push_output(crate::tf!("Annotation scale: {arg}").as_ref());
         }

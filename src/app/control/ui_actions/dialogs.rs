@@ -100,6 +100,7 @@ impl OpenCADStudio {
                     ),
                 )),
             ),
+            Some(crate::app::ModalKind::Cui) => self.ui_customize_button("dialog_ok")?,
             _ => return Err(failure("no_dialog", "No dialog with an OK button is open")),
         })
     }
@@ -154,8 +155,52 @@ impl OpenCADStudio {
                     Message::BlockEdit(BlockEditMsg::ChangesCancel)
                 }
             }
+            Some(crate::app::ModalKind::Cui) => self.ui_customize_button(name)?,
             _ => return Err(failure("no_dialog", "No dialog with that button is open")),
         })
+    }
+
+    /// A button of the Customize window. A smaller dialog in front of the
+    /// window takes the button, as it takes Enter and Esc.
+    fn ui_customize_button(&self, name: &str) -> Result<Message, Value> {
+        use crate::ui::window::cui_editor::{Dialog, Msg};
+        let front = self
+            .cui_editor
+            .as_ref()
+            .and_then(|state| state.dialog.as_ref());
+        let msg = match (name, front) {
+            ("dialog_ok", None) => Msg::Ok,
+            ("dialog_ok", Some(Dialog::ConfirmClose)) => Msg::CloseAnswer(Some(true)),
+            ("dialog_ok", Some(Dialog::Manage)) => Msg::ManageOk,
+            // `DialogOk` closes the first two without their edit, and does
+            // nothing for the last one, which asks for a click.
+            (
+                "dialog_ok",
+                Some(Dialog::ContextMenu(_) | Dialog::Picture(_) | Dialog::PartialChanged(..)),
+            ) => {
+                return Err(failure(
+                    "no_dialog",
+                    "The dialog in front of the Customize window has no OK for automation",
+                ));
+            }
+            ("dialog_ok", Some(_)) => Msg::DialogOk,
+            // Asks first when there are changes that are not applied; while
+            // it asks, it goes back to the window.
+            ("dialog_cancel", None | Some(Dialog::ConfirmClose)) => Msg::Cancel,
+            ("dialog_cancel", Some(_)) => Msg::Dialog(None),
+            (_, None | Some(Dialog::ConfirmClose)) => Msg::CloseAnswer(Some(false)),
+            (_, Some(_)) => {
+                return Err(failure(
+                    "no_dialog",
+                    "The dialog in front of the Customize window has no Discard button",
+                ));
+            }
+        };
+        // Through its window, as the click is.
+        Ok(Message::ToolWindow(
+            crate::app::ModalKind::Cui,
+            Box::new(Message::Cui(crate::ui::cui::Msg::Editor(Box::new(msg)))),
+        ))
     }
 
     /// Read what an open native dialog shows (#4839): `dialog` names it

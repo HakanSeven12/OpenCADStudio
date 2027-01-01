@@ -1,8 +1,32 @@
 //! Generated lookup table for the complete application-facing locale catalog.
 //! Source strings remain lookup-only compatibility keys; Fluent message and attribute ids are embedded below.
 
+use rustc_hash::FxHashMap;
+use std::sync::OnceLock;
+
+/// The catalog as a list of (source, message id, attribute id). Its lines are
+/// written as the arms of a `match`, which they once were; as a `match` each
+/// lookup compared the source with every line.
+macro_rules! catalog {
+    ($($source:literal => Some(($message:literal, $attribute:literal)),)*) => {
+        static ENTRIES: &[(&str, &str, &str)] = &[$(($source, $message, $attribute)),*];
+    };
+}
+
 pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static str)> {
-    match source {
+    static IDS: OnceLock<FxHashMap<&str, (&str, &str)>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        let mut ids = FxHashMap::with_capacity_and_hasher(ENTRIES.len(), Default::default());
+        for &(source, message, attribute) in ENTRIES {
+            ids.entry(source).or_insert((message, attribute));
+        }
+        ids
+    })
+    .get(source)
+    .copied()
+}
+
+catalog! {
         "Sub-objects (Ctrl+click)" => Some(("sub-objects", "heading")),
         "Segments and edges" => Some(("sub-objects", "segments-and-edges")),
         "Faces" => Some(("sub-objects", "faces")),
@@ -5151,9 +5175,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "LAYISO Settings: Lock and Fade." => Some(("layers", "layiso-settings-lock-and-fade")),
         "LAYISO Settings: Off." => Some(("layers", "layiso-settings-off")),
         "Lock and Fade" => Some(("layers", "lock-and-fade")),
-        "Select objects or [Settings]:" => {
-            Some(("common", "select-objects-or-settings-short"))
-        }
+        "Select objects or [Settings]:" => Some(("common", "select-objects-or-settings-short")),
         "LAYUNISO: no layers were isolated by LAYISO." => Some(("layers", "layuniso-no-layers-were-isolated-by-layiso")),
         "LAYMATCH  Select objects to change layer:" => Some(("layers", "laymatch-select-objects-to-change-layer")),
         "Specify base point or [Displacement/eXit] <eXit>:" => Some(("layers", "copytolayer-base")),
@@ -13883,6 +13905,4 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing." => Some(("view-marks", "no-unit")),
         "VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set." => Some(("view-marks", "sheet-set-view")),
         "{command}: the block {block} has no attributes {tags}. Add them, or rename the block." => Some(("view-marks", "no-attributes")),
-        _ => None,
-    }
 }

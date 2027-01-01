@@ -341,56 +341,6 @@ fn solids_and_faces_are_cut_across_a_bend_and_far_out() {
     assert_eq!(corners(&rings[0]), rect(2.5, 5., 0., 2.));
 }
 
-/// Times a large made-up model: a street grid of 2 500 pipes, 500 pits with
-/// openings and 250 slabs over 1 km by 1 km at E 500000 N 6900000, cut along
-/// a line of 12 parts. Run by hand (`--ignored --nocapture`).
-#[test]
-#[ignore]
-fn timing_a_large_model() {
-    // `QP_GRID` pipes a side, 50 at first.
-    let n: usize = std::env::var("QP_GRID").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
-    let mut ifc = Ifc::new();
-    for row in 0..n {
-        for col in 0..n {
-            let (x, y) = (col as f64 * 20., row as f64 * 20.);
-            ifc.pipe(&format!("Pipe {row}-{col}"), [x, y, -1.5], 18., 0.3, 0.05);
-            if (row + col) % 5 == 0 {
-                let pit = ifc.pit(&format!("Pit {row}-{col}"), [x + 19., y, -2.5], 1.2, 0.15, 2.5);
-                ifc.opening(pit, x + 18.3, y, -1.5, 0.5, 0.7);
-            }
-            if (row * n + col).is_multiple_of(10) {
-                ifc.slab(&format!("Slab {row}-{col}"), [x, y + 3.], [x + 15., y + 9.], 0., 0.25);
-            }
-        }
-    }
-    let text = ifc.text();
-    let path = file("large.ifc", &text);
-    eprintln!("large model: {:.1} MB", text.len() as f64 / 1e6);
-    let m = placed([0., 0., 0.], 0., 0.001);
-    let source = IfcSource { name: "large".into(), path: Some(path), to_drawing: m };
-    // A zigzag over the grid, 12 parts.
-    let line: Vec<[f64; 2]> = (0..=12).map(|k| site_in(m, 40. + k as f64 * 75. * n as f64 / 50., if k % 2 == 0 { 30. } else { 19. * n as f64 })).collect();
-    let stop = AtomicBool::new(false);
-    release();
-    let t = std::time::Instant::now();
-    let first = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
-    let first_took = t.elapsed();
-    let t = std::time::Instant::now();
-    let again = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
-    let again_took = t.elapsed();
-    assert_eq!(first, again);
-    let rings: usize = first.bodies.iter().map(|b| b.rings.len()).sum();
-    eprintln!("read and cut: {first_took:?}; cut again (file kept): {again_took:?}; {} bodies, {rings} outlines", first.bodies.len());
-    assert!(first.bodies.len() > 50, "{}", first.bodies.len());
-    // One step of a cross section: 20 m of the first part, the file kept.
-    let u = [line[1][0] - line[0][0], line[1][1] - line[0][1]];
-    let k = 20.0 / u[0].hypot(u[1]);
-    let across = [line[0], [line[0][0] + u[0] * k, line[0][1] + u[1] * k]];
-    let t = std::time::Instant::now();
-    let step = cut(std::slice::from_ref(&source), &[], &across, 1e-4, &stop).unwrap();
-    eprintln!("a step 20 m long (file kept): {:?}; {} bodies", t.elapsed(), step.bodies.len());
-}
-
 /// The made-up objects as a file, for the application's tests.
 const THREE_FIXTURE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/quick-profile/three-bodies.ifc"));
 

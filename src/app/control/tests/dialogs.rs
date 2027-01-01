@@ -819,3 +819,135 @@ fn direct_user_input_takes_command_ownership() {
         "the user holds it now"
     );
 }
+
+/// The Customize window with a new title for a toolbar that is not applied.
+fn customize_with_an_edit(title: &str) -> OpenCADStudio {
+    use crate::ui::window::cui_editor::Msg;
+    let mut app = OpenCADStudio::new_for_test();
+    request(&mut app, json!({"op":"new"}));
+    let _ = app.open_customize(Some("TB_Draw".into()));
+    let _ = app.update_cui_editor(Msg::Title(title.into()));
+    assert!(app.cui_draft_changed());
+    app
+}
+
+/// OK, Cancel and Discard press the buttons of the Customize window too, and
+/// a client can close the window that it opened.
+#[test]
+fn the_customize_window_is_automatable() {
+    use crate::app::ModalKind;
+    use crate::ui::window::cui_editor::Dialog;
+    let _file = crate::app::update::customization_file_lock();
+    let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    let title = |app: &OpenCADStudio| app.cui.resolved().toolbar("TB_Draw").unwrap().title.clone();
+    let press = |app: &mut OpenCADStudio, name: &str| {
+        let reply = request(app, json!({"op":"action","name":name}));
+        assert_eq!(reply["ok"], true, "{name}: {reply}");
+    };
+
+    // OK applies the edit and closes.
+    let mut app = customize_with_an_edit("By OK");
+    press(&mut app, "dialog_ok");
+    assert!(!app.dialog_open(ModalKind::Cui));
+    assert_eq!(title(&app), "By OK");
+
+    // Discard drops it and closes.
+    let mut app = customize_with_an_edit("By Discard");
+    press(&mut app, "dialog_discard");
+    assert!(!app.dialog_open(ModalKind::Cui));
+    assert_eq!(title(&app), "Draw");
+
+    // Cancel asks first, as the button does; the three answer that question.
+    let asks = |app: &OpenCADStudio| {
+        app.cui_editor
+            .as_ref()
+            .and_then(|state| state.dialog.clone())
+            == Some(Dialog::ConfirmClose)
+    };
+    let mut app = customize_with_an_edit("By Cancel");
+    press(&mut app, "dialog_cancel");
+    assert!(asks(&app) && app.dialog_open(ModalKind::Cui));
+    press(&mut app, "dialog_cancel");
+    assert!(!asks(&app) && app.dialog_open(ModalKind::Cui));
+    press(&mut app, "dialog_cancel");
+    press(&mut app, "dialog_discard");
+    assert!(!app.dialog_open(ModalKind::Cui));
+    assert_eq!(title(&app), "Draw");
+    let mut app = customize_with_an_edit("By Answer");
+    press(&mut app, "dialog_cancel");
+    press(&mut app, "dialog_ok");
+    assert!(!app.dialog_open(ModalKind::Cui));
+    assert_eq!(title(&app), "By Answer");
+
+    // With no edit Cancel closes at once.
+    let _ = app.open_customize(None);
+    press(&mut app, "dialog_cancel");
+    assert!(!app.dialog_open(ModalKind::Cui));
+    let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+}
+
+/// A smaller dialog of the Customize window is in front of it, so it takes
+/// OK and Cancel, as it takes Enter and Esc. The window stays as it was.
+#[test]
+fn a_dialog_in_front_of_the_customize_window_answers_first() {
+    use crate::app::ModalKind;
+    use crate::ui::cui::changes::Part;
+    use crate::ui::window::cui_editor::{Dialog, Msg, Then};
+    let _file = crate::app::update::customization_file_lock();
+    let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    let mut app = customize_with_an_edit("Not applied");
+    let notice = Dialog::Notice("Refused".into(), "Why".into());
+    for dialog in [Dialog::Manage, notice] {
+        for name in ["dialog_ok", "dialog_cancel"] {
+            let _ = app.update_cui_editor(Msg::Dialog(Some(dialog.clone())));
+            // Neither dialog has a Discard button.
+            let refused = request(&mut app, json!({"op":"action","name":"dialog_discard"}));
+            assert_eq!(refused["code"], "no_dialog", "{refused}");
+            // What Manage puts back with its own OK.
+            let unchecked = Part::Partial("NOT LOADED".into());
+            let state = app.cui_editor.as_mut().expect("the window is open");
+            state.manage.unchecked = [unchecked].into();
+            let reply = request(&mut app, json!({"op":"action","name":name}));
+            assert_eq!(reply["ok"], true, "{name}: {reply}");
+            let state = app.cui_editor.as_ref().expect("the window is open");
+            assert_eq!(state.dialog, None, "{name}");
+            if dialog == Dialog::Manage && name == "dialog_ok" {
+                assert!(state.manage.unchecked.is_empty(), "Manage did its work");
+            }
+            assert!(app.cui_draft_changed(), "{name} applied the edit");
+        }
+    }
+    // This one asks for a click: nothing is overwritten from a script, and a
+    // script is not told that it was.
+    let changed = Dialog::PartialChanged("MINE".into(), "mine.cui".into(), Then::Stay);
+    let _ = app.update_cui_editor(Msg::Dialog(Some(changed.clone())));
+    let refused = request(&mut app, json!({"op":"action","name":"dialog_ok"}));
+    assert_eq!(refused["code"], "no_dialog", "{refused}");
+    let front = app
+        .cui_editor
+        .as_ref()
+        .and_then(|state| state.dialog.clone());
+    assert_eq!(front, Some(changed));
+    assert!(app.dialog_open(ModalKind::Cui));
+    let title = &app.cui.resolved().toolbar("TB_Draw").unwrap().title;
+    assert_ne!(title, "Not applied");
+}
+
+/// A tab that the workspace leaves out is not there for the user to press.
+#[test]
+fn a_ribbon_tab_that_does_not_show_is_refused() {
+    let mut app = OpenCADStudio::new_for_test();
+    request(&mut app, json!({"op":"new"}));
+    let pick = |app: &mut OpenCADStudio, tab: &str| {
+        request(app, json!({"op":"action","name":"ribbon_tab","value":tab}))
+    };
+    assert_eq!(pick(&mut app, "draw")["ok"], true);
+    app.ribbon
+        .set_workspace_tabs(Some(vec!["draw".into(), "annotate".into()]));
+    let hidden = pick(&mut app, "insert");
+    assert_eq!(hidden["code"], "tab_hidden", "{hidden}");
+    assert_eq!(pick(&mut app, "annotate")["ok"], true);
+    assert_eq!(pick(&mut app, "no_such_tab")["code"], "no_tab");
+    app.ribbon.set_workspace_tabs(None);
+    assert_eq!(pick(&mut app, "insert")["ok"], true);
+}

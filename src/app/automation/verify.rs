@@ -329,7 +329,11 @@ impl OpenCADStudio {
         let path = req["path"]
             .as_str()
             .map(std::path::Path::new)
-            .or(tab.current_path.as_deref());
+            // The open file is not the output when another format is asked for.
+            .or(tab
+                .current_path
+                .as_deref()
+                .filter(|_| req["target_format"].is_null()));
         let (target_version, target_is_dxf) =
             match requested_save_target(req, document.version, source_is_dxf, path) {
                 Ok(target) => target,

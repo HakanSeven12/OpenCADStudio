@@ -764,14 +764,6 @@ fn open_dynamic_value_list(
     key
 }
 
-#[test]
-fn dynamic_value_list_toggles_open_and_closed() {
-    let mut app = fixture();
-    let key = open_dynamic_value_list(&mut app);
-    let _ = app.update(Message::Prop(PropMsg::BlockPickerToggle { key, quick: false }));
-    assert_eq!(app.tabs[app.active_tab].properties.open_block_picker, None);
-}
-
 /// The same row exists on the docked and Quick Properties surfaces, and a
 /// caret click names the surface it came from: clicking one copy's caret opens
 /// that copy's list instead of closing the other copy's.

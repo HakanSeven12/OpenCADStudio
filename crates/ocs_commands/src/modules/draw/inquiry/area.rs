@@ -73,6 +73,7 @@ impl AreaCommand {
 
     fn option(label: String, keyword: &str) -> CmdOption {
         CmdOption {
+            source_label: None,
             label,
             keyword: keyword.to_string(),
         }

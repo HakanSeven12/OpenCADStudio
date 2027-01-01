@@ -602,3 +602,41 @@ fn the_angle_boxes_of_an_elliptical_arc_count_from_its_axis() {
     assert!((sweep - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && arc.start_parameter.abs() < 1e-9, "{arc:?}");
     assert!((arc.major_axis.x - 40.0).abs() < 1e-9 && (arc.center.x - 140.0).abs() < 1e-9, "{arc:?}");
 }
+
+#[test]
+fn snap_words_prefer_the_option_of_the_current_point_prompt() {
+    for (before, token, keyword) in [
+        (&["ELLIPSE_ARC"][..], "_Center", "C"),
+        (&["ARC", "0,0"][..], "END", "E"),
+        (&["PLINE", "0,0", "A"][..], "CEN", "CE"),
+        (&["BREAKLINE"][..], "EXTENSION", "E"),
+        (&["NCOPY", "S"][..], "INSERT", "I"),
+    ] {
+        let mut app = millimetre_drawing();
+        for word in before {
+            type_line(&mut app, word);
+        }
+        let i = app.active_tab;
+        let old = app.tabs[i].active_cmd.as_ref().unwrap().prompt();
+        assert_eq!(app.resolve_snap_word(i, token).unwrap().as_deref(), Some(keyword));
+        type_line(&mut app, token);
+        assert!(app.snapper.pending_override().is_none(), "{before:?} {token}");
+        assert_ne!(app.tabs[i].active_cmd.as_ref().unwrap().prompt(), old, "{before:?} {token}");
+    }
+}
+
+#[test]
+fn snap_words_still_override_the_next_pick_without_a_matching_option() {
+    use crate::snap::SnapType;
+    for (start, token, kind) in [
+        ("LINE", "_CENTER", SnapType::Center),
+        ("ARC", "END", SnapType::Endpoint),
+        ("LINE", "EXTENSION", SnapType::Extension),
+        ("LINE", "INSERT", SnapType::Insertion),
+    ] {
+        let mut app = millimetre_drawing();
+        type_line(&mut app, start);
+        type_line(&mut app, token);
+        assert_eq!(app.snapper.pending_override(), Some(Some(kind)), "{start} {token}");
+    }
+}

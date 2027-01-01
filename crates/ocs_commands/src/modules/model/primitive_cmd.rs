@@ -1088,7 +1088,7 @@ impl CadCommand for PrimitiveCommand {
             return Vec::new();
         }
         match self.box_step {
-            BoxStep::FirstCorner => vec![CmdOption::new(t!("Center").as_ref(), "C")],
+            BoxStep::FirstCorner => vec![CmdOption::new("Center", "C")],
             BoxStep::OppositeCorner => vec![
                 CmdOption::new(t!("Cube").as_ref(), "C"),
                 CmdOption::new(t!("Length").as_ref(), "L"),

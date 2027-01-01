@@ -1665,6 +1665,14 @@ impl OpenCADStudio {
         if self.take_point_modifier(i, token) {
             return Task::none();
         }
+        let resolved = match self.resolve_snap_word(i, token) {
+            Ok(word) => word,
+            Err(kind) => {
+                self.apply_snap_override(kind);
+                return Task::none();
+            }
+        };
+        let token = resolved.as_deref().unwrap_or(token);
         if self.try_angle_override(token) {
             return Task::none();
         }
@@ -1727,7 +1735,7 @@ impl OpenCADStudio {
     }
 
     /// Take a word that changes how the next point is given: FROM, MTP,
-    /// tracking, a point filter or an object snap.
+    /// tracking or a point filter.
     fn take_point_modifier(&mut self, i: usize, token: &str) -> bool {
         if token.trim_start_matches('_').eq_ignore_ascii_case("FROM") && self.point_modifier_step(i)
         {
@@ -1752,10 +1760,6 @@ impl OpenCADStudio {
             crate::command::PointFilter::parse(token).filter(|_| self.point_modifier_step(i))
         {
             self.start_point_filter_modifier(i, filter);
-            return true;
-        }
-        if let Some(kind) = self.typed_snap_override(i, token) {
-            self.apply_snap_override(kind);
             return true;
         }
         false

@@ -432,6 +432,7 @@ impl MeasureGeomCommand {
             CmdOption::new("Area by point", "P"),
             CmdOption::new("Length", "L"),
             CmdOption {
+                source_label: None,
                 label: crate::tr!("measurement", "quick"),
                 keyword: "Q".into(),
             },
@@ -1210,6 +1211,7 @@ impl MeasureGeomCommand {
         if self.points.is_empty() {
             let objects = CmdOption::new("Object", "O");
             let add = CmdOption {
+                source_label: None,
                 label: if self.volume {
                     crate::tr!("measurement", "option-add-volume")
                 } else {
@@ -1218,6 +1220,7 @@ impl MeasureGeomCommand {
                 keyword: "A".into(),
             };
             let subtract = CmdOption {
+                source_label: None,
                 label: if self.volume {
                     crate::tr!("measurement", "option-subtract-volume")
                 } else {
@@ -2223,6 +2226,7 @@ impl CadCommand for MeasureGeomCommand {
             Mode::AskDefault => vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")],
             Mode::Area => self.area_options(),
             Mode::Distance if self.points.len() == 1 && !self.multiple => vec![CmdOption {
+                source_label: None,
                 label: crate::tr!("measurement", "option-multiple-points"),
                 keyword: "M".into(),
             }],

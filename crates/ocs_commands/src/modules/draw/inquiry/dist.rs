@@ -58,6 +58,7 @@ impl CadCommand for DistCommand {
         match (&self.chain, self.first) {
             (Some(chain), _) => chain.options(),
             (None, Some(_)) => vec![CmdOption {
+                source_label: None,
                 label: crate::tr!("measurement", "option-multiple-points"),
                 keyword: "M".into(),
             }],

@@ -27,6 +27,7 @@ use crate::scene::assoc_array::polar_item_spacing;
 /// The Associative option button, labelled with its current state.
 fn associative_option(on: bool) -> crate::command::CmdOption {
     crate::command::CmdOption {
+        source_label: None,
         label: format!(
             "{}: {}",
             crate::t!("Associative"),
@@ -755,6 +756,7 @@ pub struct ArrayPathCommand {
 /// The Method option button, labelled with the current method.
 fn method_option(measure: bool) -> crate::command::CmdOption {
     crate::command::CmdOption {
+        source_label: None,
         label: crate::t!(if measure {
             "Method: Measure"
         } else {

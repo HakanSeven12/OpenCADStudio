@@ -598,22 +598,24 @@ pub struct CmdOption {
     pub label: String,
     /// Token fed to the command when clicked, e.g. `"3P"`. Empty = Enter.
     pub keyword: String,
+    /// Original option name when translation changed the button text.
+    /// Preformatted or dynamic labels may omit it.
+    pub source_label: Option<String>,
 }
 
 impl CmdOption {
     /// Button whose keyword is typed on click, e.g. `("Ttr", "TTR")`.
     pub fn new(label: &str, keyword: &str) -> Self {
+        let translated = crate::t!(label).into_owned();
         Self {
-            label: crate::t!(label).into_owned(),
+            source_label: (translated != label).then(|| label.to_owned()),
+            label: translated,
             keyword: keyword.to_string(),
         }
     }
     /// A "finish" button that submits the step like Enter.
     pub fn enter(label: &str) -> Self {
-        Self {
-            label: crate::t!(label).into_owned(),
-            keyword: String::new(),
-        }
+        Self::new(label, "")
     }
 }
 

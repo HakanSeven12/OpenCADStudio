@@ -60,7 +60,7 @@ impl LayerNames {
     }
 
     pub fn options(&self) -> Vec<CmdOption> {
-        self.picker.filtered().iter().map(|name| CmdOption { label: name.clone(), keyword: name.clone() }).collect()
+        self.picker.filtered().iter().map(|name| CmdOption { source_label: None, label: name.clone(), keyword: name.clone() }).collect()
     }
 
     /// The list for what is typed so far; whether it changed.

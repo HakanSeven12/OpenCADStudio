@@ -167,8 +167,14 @@ impl OpenCADStudio {
         }
         // The step's own reader evaluates the text with its kind (unit
         // names, arithmetic); nothing evaluates it before.
-        let text = raw;
         self.command_line.input.clear();
+        let text = match self.resolve_snap_word(i, &raw) {
+            Ok(keyword) => keyword.unwrap_or(raw),
+            Err(kind) => {
+                self.apply_snap_override(kind);
+                return self.focus_cmd_input();
+            }
+        };
         // Remember the token for the context menu's Recent Input
         // list (prose steps excluded: a table cell or text body
         // is not a reusable value).
@@ -334,7 +340,7 @@ impl OpenCADStudio {
     }
 
     /// Take a typed modifier of the point the step asks for: FROM, MTP, a
-    /// tracking point, a coordinate filter or a one-shot object snap.
+    /// tracking point or a coordinate filter.
     fn read_point_modifier(&mut self, i: usize, raw: &str) -> bool {
         if raw.trim_start_matches('_').eq_ignore_ascii_case("FROM")
             && self.point_modifier_step(i)
@@ -360,11 +366,6 @@ impl OpenCADStudio {
         {
             self.command_line.input.clear();
             self.start_point_filter_modifier(i, filter);
-            return true;
-        }
-        if let Some(kind) = self.typed_snap_override(i, raw) {
-            self.command_line.input.clear();
-            self.apply_snap_override(kind);
             return true;
         }
         false

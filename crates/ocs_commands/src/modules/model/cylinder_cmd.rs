@@ -531,7 +531,7 @@ impl CadCommand for CylinderCommand {
                 CmdOption::new(t!("Elliptical").as_ref(), "E"),
             ],
             Step::BaseRadius => vec![CmdOption::new(t!("Diameter").as_ref(), "D")],
-            Step::EllipseFirst => vec![CmdOption::new(t!("Center").as_ref(), "C")],
+            Step::EllipseFirst => vec![CmdOption::new("Center", "C")],
             Step::Height => vec![
                 CmdOption::new("2Point", "2P"),
                 CmdOption::new(t!("Axis endpoint").as_ref(), "A"),

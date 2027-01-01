@@ -879,6 +879,10 @@ fn layout_tab_context_menu(
         return menu(vec![
             Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
             Item::new(
+                crate::tf!("Copy Selected Layouts ({count})"),
+                Message::Layout(LayoutMsg::CopyMany(all.clone())),
+            ),
+            Item::new(
                 crate::tf!("Delete Selected Layouts ({count})"),
                 Message::Layout(LayoutMsg::DeleteMany(all)),
             ),

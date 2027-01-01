@@ -82,6 +82,40 @@ impl OpenCADStudio {
         Task::batch([cancel_task, switch_task])
     }
 
+    /// Copies each of the layouts `sources` under the next free name, in one
+    /// undo step. The first copy opens.
+    pub(super) fn copy_layouts(&mut self, mut sources: Vec<String>) -> Task<Message> {
+        let i = self.active_tab;
+        let layouts = self.tabs[i].scene.layout_names();
+        sources.retain(|name| name != "Model" && layouts.contains(name));
+        if sources.is_empty() {
+            return Task::none();
+        }
+        let cancel_task = self.cancel_active_command_for_space_change();
+        self.push_undo_snapshot(i, "LAYOUT");
+        let mut copies = Vec::new();
+        for source in &sources {
+            let name = self.free_layout_copy_name(source);
+            match self.copy_one_layout(source, &name) {
+                Ok(()) => copies.push(name),
+                Err(e) => self
+                    .command_line
+                    .push_error(crate::tf!("Failed to create layout: {e}").as_ref()),
+            }
+        }
+        let Some(first) = copies.first().cloned() else {
+            return cancel_task;
+        };
+        self.tabs[i].scene.populate_meshes_from_document();
+        self.tabs[i].scene.bump_geometry();
+        self.tabs[i].dirty = true;
+        self.tabs[i].layout_selection.reset_to(&first);
+        self.command_line
+            .push_output(crate::tf!("Layouts copied: {}", copies.join(", ")).as_ref());
+        let switch_task = self.on_layout_switch(first);
+        Task::batch([cancel_task, switch_task])
+    }
+
     /// Takes out of the selection what the drawing no longer has, whoever
     /// renamed or deleted it.
     pub(in crate::app) fn drop_gone_layout_tabs(&mut self) {

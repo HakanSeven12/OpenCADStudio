@@ -18490,3 +18490,5 @@ main-window =
 layout-tab-selection =
     .delete = ລຶບເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
     .deleted = ເລເອົາຕ໌ທີ່ລຶບແລ້ວ: __ocs_fmt_0__
+    .copy = ຄັດລອກເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
+    .copied = ເລເອົາຕ໌ທີ່ຄັດລອກແລ້ວ: __ocs_fmt_0__

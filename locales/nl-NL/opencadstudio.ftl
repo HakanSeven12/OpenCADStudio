@@ -18497,3 +18497,5 @@ main-window =
 layout-tab-selection =
     .delete = Geselecteerde lay-outs verwijderen (__ocs_fmt_0__)
     .deleted = Verwijderde lay-outs: __ocs_fmt_0__
+    .copy = Geselecteerde lay-outs kopiëren (__ocs_fmt_0__)
+    .copied = Gekopieerde lay-outs: __ocs_fmt_0__

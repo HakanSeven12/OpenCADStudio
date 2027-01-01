@@ -18499,3 +18499,5 @@ main-window =
 layout-tab-selection =
     .delete = Изтрий избраните оформления (__ocs_fmt_0__)
     .deleted = Изтрити оформления: __ocs_fmt_0__
+    .copy = Копирай избраните оформления (__ocs_fmt_0__)
+    .copied = Копирани оформления: __ocs_fmt_0__

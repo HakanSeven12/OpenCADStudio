@@ -18500,3 +18500,5 @@ main-window =
 layout-tab-selection =
     .delete = Eliminar presentaciones seleccionadas (__ocs_fmt_0__)
     .deleted = Presentaciones eliminadas: __ocs_fmt_0__
+    .copy = Copiar presentaciones seleccionadas (__ocs_fmt_0__)
+    .copied = Presentaciones copiadas: __ocs_fmt_0__

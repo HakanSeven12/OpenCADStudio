@@ -18477,3 +18477,5 @@ main-window =
 layout-tab-selection =
     .delete = Kijelölt elrendezések törlése (__ocs_fmt_0__)
     .deleted = Törölt elrendezések: __ocs_fmt_0__
+    .copy = Kijelölt elrendezések másolása (__ocs_fmt_0__)
+    .copied = Másolt elrendezések: __ocs_fmt_0__

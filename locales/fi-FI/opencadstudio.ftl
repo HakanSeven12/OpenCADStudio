@@ -18496,3 +18496,5 @@ main-window =
 layout-tab-selection =
     .delete = Poista valitut asettelut (__ocs_fmt_0__)
     .deleted = Poistetut asettelut: __ocs_fmt_0__
+    .copy = Kopioi valitut asettelut (__ocs_fmt_0__)
+    .copied = Kopioidut asettelut: __ocs_fmt_0__

@@ -18474,3 +18474,5 @@ main-window =
 layout-tab-selection =
     .delete = 選択したレイアウトを削除 (__ocs_fmt_0__)
     .deleted = 削除したレイアウト: __ocs_fmt_0__
+    .copy = 選択したレイアウトをコピー (__ocs_fmt_0__)
+    .copied = コピーしたレイアウト: __ocs_fmt_0__

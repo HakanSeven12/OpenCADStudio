@@ -18464,3 +18464,5 @@ main-window =
 layout-tab-selection =
     .delete = 删除所选布局 (__ocs_fmt_0__)
     .deleted = 已删除布局：__ocs_fmt_0__
+    .copy = 复制所选布局 (__ocs_fmt_0__)
+    .copied = 已复制布局：__ocs_fmt_0__

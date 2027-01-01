@@ -18506,3 +18506,5 @@ main-window =
 layout-tab-selection =
     .delete = حذف التخطيطات المحددة (__ocs_fmt_0__)
     .deleted = التخطيطات المحذوفة: __ocs_fmt_0__
+    .copy = نسخ التخطيطات المحددة (__ocs_fmt_0__)
+    .copied = التخطيطات المنسوخة: __ocs_fmt_0__

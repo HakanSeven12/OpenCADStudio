@@ -18499,3 +18499,5 @@ main-window =
 layout-tab-selection =
     .delete = Tanlangan maketlarni öçiriş (__ocs_fmt_0__)
     .deleted = Öçirilgan maketlar: __ocs_fmt_0__
+    .copy = Tanlangan maketlarni nusxalaş (__ocs_fmt_0__)
+    .copied = Nusxalangan maketlar: __ocs_fmt_0__

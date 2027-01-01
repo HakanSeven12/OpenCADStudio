@@ -18483,3 +18483,5 @@ main-window =
 layout-tab-selection =
     .delete = चयनित लेआउट हटाएँ (__ocs_fmt_0__)
     .deleted = हटाए गए लेआउट: __ocs_fmt_0__
+    .copy = चयनित लेआउट कॉपी करें (__ocs_fmt_0__)
+    .copied = कॉपी किए गए लेआउट: __ocs_fmt_0__

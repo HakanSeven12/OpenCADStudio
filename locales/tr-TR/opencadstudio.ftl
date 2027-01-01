@@ -18411,3 +18411,5 @@ main-window =
 layout-tab-selection =
     .delete = Seçili yerleşimleri sil (__ocs_fmt_0__)
     .deleted = Silinen yerleşimler: __ocs_fmt_0__
+    .copy = Seçili yerleşimleri kopyala (__ocs_fmt_0__)
+    .copied = Kopyalanan yerleşimler: __ocs_fmt_0__

@@ -1708,6 +1708,7 @@ impl OpenCADStudio {
             }
             LayoutMsg::Create => self.on_layout_create(),
             LayoutMsg::Copy(name) => self.on_layout_copy(name),
+            LayoutMsg::CopyMany(names) => self.copy_layouts(names),
             LayoutMsg::PageSetup(name) => {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, self.on_plot_dialog_open()])

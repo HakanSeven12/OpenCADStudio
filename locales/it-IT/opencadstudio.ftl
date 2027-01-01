@@ -18498,3 +18498,5 @@ main-window =
 layout-tab-selection =
     .delete = Elimina layout selezionati (__ocs_fmt_0__)
     .deleted = Layout eliminati: __ocs_fmt_0__
+    .copy = Copia layout selezionati (__ocs_fmt_0__)
+    .copied = Layout copiati: __ocs_fmt_0__

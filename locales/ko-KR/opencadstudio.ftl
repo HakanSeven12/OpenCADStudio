@@ -18488,3 +18488,5 @@ main-window =
 layout-tab-selection =
     .delete = 선택한 배치 삭제 (__ocs_fmt_0__)
     .deleted = 삭제된 배치: __ocs_fmt_0__
+    .copy = 선택한 배치 복사 (__ocs_fmt_0__)
+    .copied = 복사된 배치: __ocs_fmt_0__

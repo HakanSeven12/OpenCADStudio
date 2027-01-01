@@ -1258,6 +1258,8 @@ pub enum LayoutMsg {
     Create,
     /// Copy the named layout, its page setup and paper-space objects.
     Copy(String),
+    /// Copy these layouts in one step.
+    CopyMany(Vec<String>),
     /// Open the named layout's page setup.
     PageSetup(String),
     /// Plot the named layout.

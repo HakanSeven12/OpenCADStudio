@@ -18497,3 +18497,5 @@ main-window =
 layout-tab-selection =
     .delete = Xóa các bố cục đã chọn (__ocs_fmt_0__)
     .deleted = Các bố cục đã xóa: __ocs_fmt_0__
+    .copy = Sao chép các bố cục đã chọn (__ocs_fmt_0__)
+    .copied = Các bố cục đã sao chép: __ocs_fmt_0__

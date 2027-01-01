@@ -18506,3 +18506,5 @@ main-window =
 layout-tab-selection =
     .delete = Odstranit vybraná rozvržení (__ocs_fmt_0__)
     .deleted = Odstraněná rozvržení: __ocs_fmt_0__
+    .copy = Kopírovat vybraná rozvržení (__ocs_fmt_0__)
+    .copied = Zkopírovaná rozvržení: __ocs_fmt_0__

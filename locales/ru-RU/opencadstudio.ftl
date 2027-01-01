@@ -18511,3 +18511,5 @@ main-window =
 layout-tab-selection =
     .delete = Удалить выбранные листы (__ocs_fmt_0__)
     .deleted = Удалённые листы: __ocs_fmt_0__
+    .copy = Копировать выбранные листы (__ocs_fmt_0__)
+    .copied = Скопированные листы: __ocs_fmt_0__

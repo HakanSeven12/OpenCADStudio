@@ -18499,3 +18499,5 @@ main-window =
 layout-tab-selection =
     .delete = Διαγραφή επιλεγμένων διατάξεων (__ocs_fmt_0__)
     .deleted = Διατάξεις που διαγράφηκαν: __ocs_fmt_0__
+    .copy = Αντιγραφή επιλεγμένων διατάξεων (__ocs_fmt_0__)
+    .copied = Διατάξεις που αντιγράφηκαν: __ocs_fmt_0__

@@ -107,23 +107,25 @@ impl OpenCADStudio {
             Message::Pane(PaneMsg::Press(idx)) => self.on_pane_press(idx),
             Message::Pane(PaneMsg::Release(idx)) => self.on_pane_release(idx),
             Message::Pane(PaneMsg::RightPress(idx)) => {
-                self.focus_model_pane(idx);
+                self.focus_pane_under_pointer(idx);
                 self.update(Message::Viewport(ViewportMsg::RightPress))
             }
             Message::Pane(PaneMsg::RightRelease(idx)) => {
-                self.focus_model_pane(idx);
+                self.focus_pane_under_pointer(idx);
                 self.update(Message::Viewport(ViewportMsg::RightRelease))
             }
             Message::Pane(PaneMsg::MiddlePress(idx)) => {
-                self.focus_model_pane(idx);
+                self.focus_pane_under_pointer(idx);
+                self.layout_ui.pane_button_down = true;
                 self.update(Message::Viewport(ViewportMsg::MiddlePress))
             }
             Message::Pane(PaneMsg::MiddleRelease(idx)) => {
-                self.focus_model_pane(idx);
+                self.focus_pane_under_pointer(idx);
+                self.layout_ui.pane_button_down = false;
                 self.update(Message::Viewport(ViewportMsg::MiddleRelease))
             }
             Message::Pane(PaneMsg::Scroll(idx, d)) => {
-                self.focus_model_pane(idx);
+                self.focus_pane_under_pointer(idx);
                 self.update(Message::Viewport(ViewportMsg::Scroll(d)))
             }
 
@@ -188,6 +190,7 @@ impl OpenCADStudio {
     fn on_pane_press_at(&mut self, idx: usize, local: iced::Point) -> Task<Message> {
         self.layout_ui.pane_move_from = None;
         self.focus_model_pane(idx);
+        self.layout_ui.pane_button_down = true;
         self.follow_clicked_view(idx);
         let position = self.pane_canvas_point(idx, local);
         self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
@@ -217,7 +220,7 @@ impl OpenCADStudio {
             sel.input.pointer_away = false;
             return Task::none();
         }
-        self.focus_model_pane(idx);
+        self.focus_pane_under_pointer(idx);
         self.on_pointer_move_coalesced(p)
     }
 
@@ -231,6 +234,7 @@ impl OpenCADStudio {
         // A fresh press ends any stale (un-dropped) pane move.
         self.layout_ui.pane_move_from = None;
         self.focus_model_pane(idx);
+        self.layout_ui.pane_button_down = true;
         self.follow_clicked_view(idx);
         Task::batch(vec![sweep, self.on_viewport_left_press()])
     }
@@ -244,7 +248,8 @@ impl OpenCADStudio {
             self.tabs[i].scene.epochs.camera_generation += 1;
             return Task::none();
         }
-        self.focus_model_pane(idx);
+        self.focus_pane_under_pointer(idx);
+        self.layout_ui.pane_button_down = false;
         self.on_viewport_left_release()
     }
 
@@ -312,6 +317,7 @@ impl OpenCADStudio {
         // The press that closed a popup reached the viewport, its
         // release did not: without this the held press turns every
         // later move into a lasso that no click can end.
+        self.layout_ui.pane_button_down = false;
         let i = self.active_tab;
         let mut sel = self.tabs[i].scene.selection.borrow_mut();
         if sel.input.left_down {

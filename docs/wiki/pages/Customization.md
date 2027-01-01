@@ -33,6 +33,8 @@ WALL,   *MLINE
 
 <img src="images/icons/edit_aliases.svg" width="24" alt=""> `ALIASEDIT` edits the aliases in a table: add, change, remove, and **Import PGP…** to bring in an alias file from another CAD program. Imported aliases that point to commands that exist here replace the matching ones; the rest are kept. **Apply** saves and activates the changes.
 
+When a new version of Open CAD Studio adds default aliases, they are added to your file at the next start. An alias you already have keeps its command.
+
 ## Keyboard shortcuts
 
 `CUI` › **Keyboard shortcuts** assigns key combinations to commands: pick a command, press the keys, and save. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).

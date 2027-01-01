@@ -166,3 +166,46 @@ fn the_toe_area_and_the_highest_point_are_the_right_ones() {
         assert!((point[0] - CENTRE.0).abs() < 10.0 && (point[1] - CENTRE.1).abs() < 10.0, "{point:?}");
     }
 }
+
+/// On the grid, and with the exact overlay refused, a pile has the volume it
+/// has: at the coordinates of a survey, near the origin and on both sides of it.
+#[test]
+fn the_grid_has_the_volume_of_a_cone_wherever_it_stands() {
+    let truth = std::f64::consts::PI * 6.0 * 6.0 * 4.0 / 3.0;
+    for centre in [CENTRE, (30.0, 40.0), (0.3, -0.2), (-500.0, -900.0)] {
+        let mut points = flat_yard(centre, 20.0, LEVEL, 0.5, 6.0);
+        points.extend(cone(centre, 6.0, 4.0, |_, _| LEVEL, 0.25));
+        let ring: Vec<[f64; 2]> = (0..72).map(|k| (f64::from(k) * 5.0).to_radians()).map(|a| [centre.0 + 6.5 * a.cos(), centre.1 + 6.5 * a.sin()]).collect();
+        let toe = Outline::drawn(&ring).unwrap();
+        let index = index_of(&points, CellSize::new(1.0)).unwrap();
+        let settings = VolumeSettings { method: VolumeMethod::Grid, grid_spacing: GridSpacing::new(0.1), ..volume_settings() };
+        let result = measure("Pile 1", &points, &index, &Base::flat(LEVEL), &toe, &settings);
+        let result = result.unwrap_or_else(|e| panic!("{centre:?}: {}", e.0));
+        assert_eq!(result.method, MethodUsed::Grid);
+        let error = (result.volume_above - truth) / truth;
+        assert!(error.abs() < 0.01, "{centre:?}: {} against {truth}", result.volume_above);
+        assert!(result.volume_below < 0.01, "{centre:?}: {}", result.volume_below);
+        assert!((result.measured_area - result.toe_area).abs() < 0.01 * result.toe_area, "{centre:?}");
+    }
+}
+
+/// A base surface wider than the exact overlay takes: AUTO measures on the grid,
+/// says so, and the volume is that of the cone.
+#[test]
+fn auto_falls_back_on_the_grid_when_the_overlay_is_refused() {
+    let truth = std::f64::consts::PI * 6.0 * 6.0 * 4.0 / 3.0;
+    for centre in [CENTRE, (30.0, 40.0)] {
+        let mut points = flat_yard(centre, 20.0, LEVEL, 0.5, 6.0);
+        points.extend(cone(centre, 6.0, 4.0, |_, _| LEVEL, 0.25));
+        let ring: Vec<[f64; 2]> = (0..72).map(|k| (f64::from(k) * 5.0).to_radians()).map(|a| [centre.0 + 6.5 * a.cos(), centre.1 + 6.5 * a.sin()]).collect();
+        let toe = Outline::drawn(&ring).unwrap();
+        let index = index_of(&points, CellSize::new(1.0)).unwrap();
+        let wide: Vec<Point> = flat_yard(centre, 40_000.0, LEVEL, 20_000.0, 0.0);
+        let base = Base::Surface { tin: super::toe::surface_of(&wide).unwrap() };
+        let with = |method| measure("Pile 1", &points, &index, &base, &toe, &VolumeSettings { method, grid_spacing: GridSpacing::new(0.1), ..volume_settings() });
+        assert!(with(VolumeMethod::Overlay).is_err(), "the overlay takes it: this tests nothing");
+        let result = with(VolumeMethod::Auto).unwrap_or_else(|e| panic!("{centre:?}: {}", e.0));
+        assert_eq!(result.method, MethodUsed::Grid);
+        assert!(((result.volume_above - truth) / truth).abs() < 0.01, "{centre:?}: {} against {truth}", result.volume_above);
+    }
+}

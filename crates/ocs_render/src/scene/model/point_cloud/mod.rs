@@ -1,5 +1,5 @@
 pub use crate::entities::point_cloud::{definition, resolve_source};
-pub use crate::entities::point_cloud::register_source;
+pub use crate::entities::point_cloud::{keep_sources, register_source, OfDrawing};
 // Point cloud scans drawn as points: the scan or LAS files a PointCloudEx entity
 // names are decoded once per file version, and the points it shows (placed
 // in the drawing, crops applied, coloured) are kept per placement so a

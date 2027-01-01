@@ -12821,6 +12821,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = drawn toe __ocs_fmt_0__ is left out: __ocs_fmt_1__
     .stockpile-is-not-measured = __ocs_fmt_0__ is not measured: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = line __ocs_fmt_0__ cuts no pile in two.
+    .stockpile-line-ends-inside-which-is-not-cut = line __ocs_fmt_0__ ends inside __ocs_fmt_1__, which is not cut: draw the line right across it.
     .stockpile-line-cuts-a-pile-another-line-already = line __ocs_fmt_0__ cuts a pile another line already cuts; one line a pile.
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: __ocs_fmt_1__ toes drawn on layer "__ocs_fmt_2__" (one undo step).
     .stockpile-which-points-ground-classes-from-point = Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL.

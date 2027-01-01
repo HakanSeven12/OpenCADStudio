@@ -92,7 +92,7 @@ impl Report {
         );
         for pile in &self.piles {
             out.push_str(&format!(
-                "{},{:.3},{},{},{},{},{:.3},{:.3},{},{},{:.3},{:.3},{}\n",
+                "{},{:.3},{},{},{},{},{:.3},{:.3},{},{},{},{},{}\n",
                 pile.name,
                 pile.toe_area * square,
                 pile.base.kind.name(),
@@ -106,15 +106,15 @@ impl Report {
                     None => String::new(),
                 },
                 match pile.highest {
-                    Some(highest) => format!("{:.3}", highest.above_base),
+                    Some(highest) => fixed(highest.above_base),
                     None => String::new(),
                 },
                 match pile.highest {
-                    Some(highest) => format!("{:.3}", highest.e),
+                    Some(highest) => fixed(highest.e),
                     None => String::new(),
                 },
                 match pile.highest {
-                    Some(highest) => format!("{:.3}", highest.n),
+                    Some(highest) => fixed(highest.n),
                     None => String::new(),
                 },
                 pile.method.name(),
@@ -138,6 +138,12 @@ fn describe_base(pile: &PileResult) -> String {
         out.push_str(&format!(", falling {east:.5} to the east and {north:.5} to the north"));
     }
     out
+}
+
+/// A length of the csv. The places are cut here: in the row they would cut the
+/// text.
+fn fixed(value: f64) -> String {
+    format!("{value:.3}")
 }
 
 /// A number of the report, empty when there is none.

@@ -289,7 +289,8 @@ fn grid_report(
             };
             let x0 = (grid.first_column + column as i32) as f64 * spacing;
             let x1 = x0 + spacing;
-            let y0 = (grid.first_row + j) as f64 * spacing;
+            // a row is counted from the origin, not from the first row
+            let y0 = j as f64 * spacing;
             let y1 = y0 + spacing;
             // Only the cells inside the toe are measured.
             if !toe.contains((x0 + x1) / 2.0, (y0 + y1) / 2.0) {

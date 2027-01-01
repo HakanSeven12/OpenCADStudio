@@ -1089,6 +1089,22 @@ existing `XATTACH` command, then manage them with these operations. REST uses
 {"op":"action","name":"grid","value":"on"}
 ```
 
+Toggles need no other field. Most other actions take one `value`. These
+actions take other fields:
+
+| Action | Fields |
+|---|---|
+| `layer_visible`, `layer_locked`, `layer_frozen`, `layer_current` | `layer`: the name of the layer |
+| `pointer_*` | `x`, `y`: viewport pixels |
+| `dialog_answer` | `tag`: the tag or the caption of the row; `value`: its text |
+| `dialog_page` | `page`: `next` or `previous` |
+| `dialog_inspect` | `dialog`: the dialog to read; without it, the one in front |
+| `customize_toolbar` | `value`: the toolbar; `item`: the index of the button to select |
+| `ifc_plan` | `storey`, `view_kind`, `angle`, `reversed`, `height`, `depth`, `output`, `layers`, `placement`, `x`, `y`, `rotation`, `dragging` |
+
+Over MCP, a field that is not in this table gives a warning. Managed mode
+refuses it.
+
 UI toggles go by name. The open import dialogs are driven field-by-field: the
 DGN Import window answers `dgn_import_dialog` with
 `value="path=<file>"`, `"model=<index>"`, `"target=new|current"`,

@@ -312,7 +312,7 @@ impl RasterAdjust {
         }
     }
 
-    fn is_identity(self) -> bool {
+    pub fn is_identity(self) -> bool {
         self.brightness == 50 && self.contrast == 50 && !self.white_background
     }
 

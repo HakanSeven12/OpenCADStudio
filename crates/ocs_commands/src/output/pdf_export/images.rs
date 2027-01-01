@@ -413,7 +413,7 @@ fn fade_pixels(rgba: &mut [u8], fade: u8) {
     if fade == 0 {
         return;
     }
-    let fade = u16::from(fade);
+    let fade = u16::from(fade.min(100));
     for pixel in rgba.as_chunks_mut::<4>().0 {
         for channel in &mut pixel[..3] {
             *channel = ((u16::from(*channel) * (100 - fade) + 255 * fade + 50) / 100) as u8;

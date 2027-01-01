@@ -1,15 +1,16 @@
 //! An attached (linked) image made into one stored inside the drawing.
 //!
 //! An OLE frame is an upright rectangle: it has no turn, no clip boundary and
-//! no brightness, contrast or fade of its own. Whatever the attached image has
-//! of those is drawn into the stored picture, so it keeps its look and its
-//! place. An image without any of them keeps the bytes of its file.
+//! no pixel adjustments or fade of its own. The attached image's appearance is
+//! drawn into the stored picture, so it keeps its look and its place. An image
+//! that needs no changes keeps the bytes of its file.
 
 use std::sync::atomic::{AtomicU16, Ordering};
 
 use document::entities::{ClipMode, ImageDisplayFlags, Ole2Frame, RasterImage};
 use document::types::Vector3;
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, Rgba, RgbaImage};
+use ocs_model::media::image_source::RasterAdjust;
 
 use super::ole_embed::{embedded_ole, EmbeddedImage, METAFILE_LIMIT};
 
@@ -172,7 +173,9 @@ pub fn store_image(
     let file = EmbeddedImage::from_bytes(name, bytes).map_err(StoreError::Unreadable)?;
     let place = Placement::of(attached, [file.pixel_width, file.pixel_height])?;
     let keep_alpha = attached.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON);
-    let adjusted = (attached.brightness, attached.contrast, attached.fade) != (50, 50, 0);
+    let mut adjust = RasterAdjust::of(attached);
+    adjust.white_background &= keep_alpha;
+    let adjusted = !adjust.is_identity() || attached.fade != 0;
     let grid = place.grid(longest_side);
 
     let decoded = image::load_from_memory(&file.bytes)
@@ -202,7 +205,8 @@ pub fn store_image(
         });
     }
     if adjusted {
-        adjust(&mut source, attached);
+        adjust.apply(&mut source);
+        fade_towards_white(&mut source, attached.fade);
     }
     let mut picture = grid.draw(&source, &place);
     drop(source);
@@ -608,19 +612,16 @@ fn cut(picture: &mut RgbaImage, clip: &[[f64; 2]], inverted: bool) {
     });
 }
 
-/// Brightness, contrast and fade as the display applies them; a faded picture
-/// goes towards the white of the paper.
-fn adjust(picture: &mut RgbaImage, image: &RasterImage) {
-    let mut levels =
-        crate::media::image_source::brightness_contrast_lut(image.brightness, image.contrast);
-    let kept = f32::from(100 - image.fade.min(100)) / 100.0;
-    for level in &mut levels {
-        *level = (255.0 - f32::from(255 - *level) * kept).round() as u8;
+/// A faded picture goes towards the white of the paper, preserving alpha.
+fn fade_towards_white(picture: &mut RgbaImage, fade: u8) {
+    if fade == 0 {
+        return;
     }
+    let kept = f32::from(100 - fade.min(100)) / 100.0;
     by_rows(picture, |_, row| {
         for pixel in row {
             for channel in &mut pixel[..3] {
-                *channel = levels[usize::from(*channel)];
+                *channel = (255.0 - f32::from(255 - *channel) * kept).round() as u8;
             }
         }
     });
@@ -976,6 +977,41 @@ mod tests {
             }
         }
         assert!(!stored.see_through);
+    }
+
+    #[test]
+    fn stored_picture_keeps_the_white_key_only_while_transparency_is_on() {
+        let image = attached([0.5, 0.0], [0.0, 0.5]);
+        let mut drawing = document::Document::new();
+        let handle = drawing
+            .add_entity(document::EntityType::RasterImage(Box::new(image)))
+            .unwrap();
+        ocs_model::media::image_source::set_white_background(&mut drawing, handle, true);
+        let Some(document::EntityType::RasterImage(image)) = drawing.get_entity_mut(handle) else {
+            panic!("expected the attached image");
+        };
+        let mut photo = picture();
+        let margin = Rgba([250, 253, 255, 255]);
+        let detail = Rgba([20, 40, 60, 128]);
+        photo.put_pixel(0, 0, margin);
+        photo.put_pixel(1, 0, detail);
+
+        let stored = store(image, &photo);
+        let pixels = image::load_from_memory(&stored.image.bytes)
+            .unwrap()
+            .into_rgba8();
+        assert!(stored.see_through);
+        assert_eq!(pixels.get_pixel(0, 0)[3], 0);
+        assert_eq!(*pixels.get_pixel(1, 0), detail);
+
+        image.flags.remove(ImageDisplayFlags::TRANSPARENCY_ON);
+        let stored = store(image, &photo);
+        let pixels = image::load_from_memory(&stored.image.bytes)
+            .unwrap()
+            .into_rgba8();
+        assert!(!stored.see_through);
+        assert_eq!(*pixels.get_pixel(0, 0), margin);
+        assert_eq!(*pixels.get_pixel(1, 0), Rgba([20, 40, 60, 255]));
     }
 
     #[test]

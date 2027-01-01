@@ -43,7 +43,7 @@ Lengths are in drawing units. Volumes, areas and tonnes are given in metres, by 
 
 ## How it works
 - Found toes: points standing more than `PILEHEIGHT` above the base are pile material; material points closer than `LINKRADIUS` are one pile. The toe is the contour at `TOETOLERANCE` above the base of the pile's surface. Two piles that touch are one pile: draw a line between them to cut it in two.
-- A line cuts the pile whose toe it crosses twice. Each half has its own volume, and both are measured on the one surface of the whole pile, so the halves add up to the whole. One line a pile; a line that cuts no pile is named.
+- A line cuts a pile it goes right across, between its two ends; a line from toe to toe does. A line that ends inside a pile does not cut that pile, and a message names both. Each half has its own volume, and both are measured on the one surface of the whole pile, so the halves add up to the whole. One line a pile; a line that cuts no pile is named.
 - The volume is measured with the program's own surface engine (the same as the cut and fill of [`CUTFILLMAP`](CUTFILLMAP-Command)). The report says which method was used.
 
 ## Notes

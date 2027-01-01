@@ -508,6 +508,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "drawn toe {} is left out: {}" => Some(("civil-cmd", "stockpile-drawn-toe-is-left-out")),
         "{} is not measured: {}" => Some(("civil-cmd", "stockpile-is-not-measured")),
         "line {} cuts no pile in two." => Some(("civil-cmd", "stockpile-line-cuts-no-pile-in-two")),
+        "line {} ends inside {}, which is not cut: draw the line right across it." => Some(("civil-cmd", "stockpile-line-ends-inside-which-is-not-cut")),
         "line {} cuts a pile another line already cuts; one line a pile." => Some(("civil-cmd", "stockpile-line-cuts-a-pile-another-line-already")),
         "{}: {} toes drawn on layer \"{}\" (one undo step)." => Some(("civil-cmd", "stockpile-toes-drawn-on-layer-one-undo-step")),
         "Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL." => Some(("civil-cmd", "stockpile-which-points-ground-classes-from-point")),

@@ -12860,6 +12860,7 @@ civil-cmd =
     .stockpile-drawn-toe-is-left-out = 已略過繪製坡腳 __ocs_fmt_0__: __ocs_fmt_1__
     .stockpile-is-not-measured = 未量測 __ocs_fmt_0__: __ocs_fmt_1__
     .stockpile-line-cuts-no-pile-in-two = 直線 __ocs_fmt_0__ 未將任何料堆分為兩半。
+    .stockpile-line-ends-inside-which-is-not-cut = 直線 __ocs_fmt_0__ 的端點位於 __ocs_fmt_1__ 內，因此未切割該料堆：請繪製完整穿過料堆的直線。
     .stockpile-line-cuts-a-pile-another-line-already = 直線 __ocs_fmt_0__ 切割的料堆已被其他直線切割；每個料堆僅限一條直線。
     .stockpile-toes-drawn-on-layer-one-undo-step = __ocs_fmt_0__: 已於圖層 "__ocs_fmt_2__" 繪製 __ocs_fmt_1__ 個坡腳 (單一步驟復原)。
     .stockpile-which-points-ground-classes-from-point = 選用哪些點: GROUND (LAS 檔案或 POINTCLOUDCLASSIFY 的類別) 或 ALL。

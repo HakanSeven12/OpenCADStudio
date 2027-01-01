@@ -1773,11 +1773,16 @@ fn start_transparency_mode(
         app.command_line.push_info(&c.prompt());
         app.tabs[i].active_cmd = Some(Box::new(c));
     } else {
-        let on = cmd == "TRANSPARENCY ON";
+        use ocs_model::media::image_source::set_white_background;
+        let on = cmd != "TRANSPARENCY OFF";
+        let white = cmd == "TRANSPARENCY WHITE";
         app.push_undo_snapshot(i, "TRANSPARENCY");
-        for handle in &handles {
-            if let Some(document::EntityType::RasterImage(image)) =
-                app.tabs[i].scene.session.document.get_entity_mut(*handle)
+        let doc = &mut app.tabs[i].scene.session.document;
+        for &handle in &handles {
+            if white || cmd == "TRANSPARENCY SOURCE" {
+                set_white_background(doc, handle, white);
+            } else if let Some(document::EntityType::RasterImage(image)) =
+                doc.get_entity_mut(handle)
             {
                 image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, on);
             }
@@ -1793,7 +1798,13 @@ fn start_transparency_mode(
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["TRANSPARENCY MODE", "TRANSPARENCY ON", "TRANSPARENCY OFF"],
+    &[
+        "TRANSPARENCY MODE",
+        "TRANSPARENCY ON",
+        "TRANSPARENCY OFF",
+        "TRANSPARENCY WHITE",
+        "TRANSPARENCY SOURCE",
+    ],
     start_transparency_mode
 ));
 

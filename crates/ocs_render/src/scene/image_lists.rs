@@ -371,7 +371,7 @@ impl Scene {
                     },
                     region_adjustments: match entity {
                         EntityType::RasterImage(raster) if self.is_region_image(raster) => {
-                            Some([raster.brightness, raster.contrast])
+                            Some(crate::media::image_source::RasterAdjust::of(raster))
                         }
                         _ => None,
                     },

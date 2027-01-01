@@ -91,18 +91,16 @@ fn jpeg_xobject(
     })
 }
 
-/// RGBA pixels as opaque RGB, through the brightness/contrast table `lut`
-/// and blended `fade` percent toward paper white.
-fn opaque_rgb(rgba: &[u8], lut: Option<&[u8; 256]>, fade: u8) -> Vec<u8> {
+/// RGBA pixels as opaque RGB, blended `fade` percent toward paper white.
+fn opaque_rgb(rgba: &[u8], fade: u8) -> Vec<u8> {
     let fade = u16::from(fade.min(100));
     let mut out = Vec::with_capacity(rgba.len() / 4 * 3);
     for pixel in rgba.as_chunks::<4>().0 {
         for &channel in &pixel[..3] {
-            let c = lut.map_or(channel, |lut| lut[usize::from(channel)]);
             out.push(if fade == 0 {
-                c
+                channel
             } else {
-                ((u16::from(c) * (100 - fade) + 255 * fade + 50) / 100) as u8
+                ((u16::from(channel) * (100 - fade) + 255 * fade + 50) / 100) as u8
             });
         }
     }
@@ -377,6 +375,52 @@ fn region_print_tiles(
     Some(tiles)
 }
 
+fn tile_bitmap(
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+    data_format: printpdf::RawImageFormat,
+) -> printpdf::XObject {
+    printpdf::XObject::Image(printpdf::RawImage {
+        pixels: printpdf::RawImageData::U8(pixels),
+        width: width as usize,
+        height: height as usize,
+        data_format,
+        tag: Vec::new(),
+    })
+}
+
+fn region_tile(
+    width: u32,
+    height: u32,
+    mut rgba: Vec<u8>,
+    use_alpha: bool,
+    fade: u8,
+    jpeg_quality: u8,
+) -> printpdf::XObject {
+    if use_alpha && rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 255) {
+        fade_pixels(&mut rgba, fade);
+        return tile_bitmap(width, height, rgba, printpdf::RawImageFormat::RGBA8);
+    }
+    let rgb = opaque_rgb(&rgba, fade);
+    match photo::photo_jpeg(&rgb, width, height, jpeg_quality) {
+        Some(jpeg) => jpeg_xobject(&jpeg, width, height),
+        None => tile_bitmap(width, height, rgb, printpdf::RawImageFormat::RGB8),
+    }
+}
+
+fn fade_pixels(rgba: &mut [u8], fade: u8) {
+    if fade == 0 {
+        return;
+    }
+    let fade = u16::from(fade.min(100));
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        for channel in &mut pixel[..3] {
+            *channel = ((u16::from(*channel) * (100 - fade) + 255 * fade + 50) / 100) as u8;
+        }
+    }
+}
+
 /// A raster image and where it goes on the page.
 struct PlacedImage<'a> {
     plot: &'a PlotImage,
@@ -490,7 +534,7 @@ impl<'a> PlacedImage<'a> {
         target_dpi: Option<u32>,
         plot_window: Option<[[f64; 2]; 4]>,
     ) -> Vec<(printpdf::XObjectId, [[f32; 2]; 4])> {
-        let Some([brightness, contrast]) = self.plot.region_adjustments else {
+        let Some(adjust) = self.plot.region_adjustments else {
             return Vec::new();
         };
         let dpi = target_dpi.unwrap_or(if self.options.quality == PlotQuality::High {
@@ -502,9 +546,6 @@ impl<'a> PlacedImage<'a> {
             return Vec::new();
         };
         let mut placed = Vec::new();
-        let lut = ([brightness, contrast] != [50, 50]).then(|| {
-            ocs_model::media::image_source::brightness_contrast_lut(brightness, contrast)
-        });
         for tile in &tiles {
             let key = self.key(tile.size, Some(tile.source_rect));
             let id = match resources.ids.get(&key) {
@@ -517,23 +558,19 @@ impl<'a> PlacedImage<'a> {
                     ) else {
                         return Vec::new();
                     };
-                    let rgb = opaque_rgb(&decoded.pixels, lut.as_ref(), self.paper_fade);
                     let id = printpdf::XObjectId::new();
                     let (width, height) = (decoded.width, decoded.height);
-                    let jpeg = photo::photo_jpeg(&rgb, width, height, resources.jpeg_quality);
-                    doc.resources.xobjects.map.insert(
-                        id.clone(),
-                        match jpeg {
-                            Some(jpeg) => jpeg_xobject(&jpeg, width, height),
-                            None => printpdf::XObject::Image(printpdf::RawImage {
-                                pixels: printpdf::RawImageData::U8(rgb),
-                                width: width as usize,
-                                height: height as usize,
-                                data_format: printpdf::RawImageFormat::RGB8,
-                                tag: Vec::new(),
-                            }),
-                        },
+                    let mut rgba = Arc::unwrap_or_clone(decoded.pixels);
+                    adjust.apply(&mut rgba);
+                    let xobject = region_tile(
+                        width,
+                        height,
+                        rgba,
+                        self.plot.image.use_alpha,
+                        self.paper_fade,
+                        resources.jpeg_quality,
                     );
+                    doc.resources.xobjects.map.insert(id.clone(), xobject);
                     resources.ids.insert(key, id.clone());
                     id
                 }
@@ -705,22 +742,14 @@ impl<'a> PlacedImage<'a> {
                     } else {
                         photo::reduced(&image.pixels, [image.width, image.height], [width, height])
                     };
-                    if self.paper_fade != 0 {
-                        let fade = u16::from(self.paper_fade);
-                        for pixel in rgba.as_chunks_mut::<4>().0 {
-                            for channel in &mut pixel[..3] {
-                                *channel = ((u16::from(*channel) * (100 - fade) + 255 * fade + 50)
-                                    / 100) as u8;
-                            }
-                        }
-                    }
+                    fade_pixels(&mut rgba, self.paper_fade);
                     if !image.use_alpha {
                         rgba.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = 255);
                     }
                     let opaque = rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255);
-                    let photo = opaque.then(|| opaque_rgb(&rgba, None, 0)).and_then(|rgb| {
-                        photo::photo_jpeg(&rgb, width, height, jpeg_quality)
-                    });
+                    let photo = opaque
+                        .then(|| opaque_rgb(&rgba, 0))
+                        .and_then(|rgb| photo::photo_jpeg(&rgb, width, height, jpeg_quality));
                     lossless = rgba;
                     photo
                 });
@@ -887,4 +916,32 @@ fn image_triangle_matrix(p: [[f32; 2]; 3], uv: [[f32; 2]; 3]) -> Option<[f32; 6]
         p[0][0] - axes[0][0] * uv[0][0] - axes[0][1] * uv[0][1],
         p[0][1] - axes[1][0] * uv[0][0] - axes[1][1] * uv[0][1],
     ])
+}
+
+#[cfg(test)]
+mod raster_alpha_tests {
+    use super::*;
+
+    #[test]
+    fn plotted_tiles_keep_source_and_white_key_alpha() {
+        let adjust = ocs_model::media::image_source::RasterAdjust {
+            brightness: 50,
+            contrast: 50,
+            white_background: true,
+        };
+        let mut rgba = vec![255, 255, 250, 255, 20, 35, 45, 80];
+        adjust.apply(&mut rgba);
+        let printpdf::XObject::Image(tile) = region_tile(2, 1, rgba.clone(), true, 25, 85) else {
+            panic!("a tile with alpha must stay lossless");
+        };
+        assert!(matches!(tile.data_format, printpdf::RawImageFormat::RGBA8));
+        let printpdf::RawImageData::U8(pixels) = tile.pixels else {
+            panic!("expected RGBA bytes")
+        };
+        assert_eq!([pixels[3], pixels[7]], [0, 80]);
+        let printpdf::XObject::Image(opaque) = region_tile(2, 1, rgba, false, 0, 85) else {
+            panic!("a two-pixel tile should use the bitmap fallback");
+        };
+        assert!(matches!(opaque.data_format, printpdf::RawImageFormat::RGB8));
+    }
 }

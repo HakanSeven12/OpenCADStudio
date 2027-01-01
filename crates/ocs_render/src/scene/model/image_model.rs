@@ -304,33 +304,34 @@ impl ImageModel {
         let opacity = 1.0 - img.fade as f32 / 100.0;
 
         let decoded = resolve_image(&img.file_path)?;
-        Some(Self {
-            render_instance: None,
-            entity: None,
-            file_path: img.file_path.clone(),
-            pixels: adjusted_image_pixels(
-                &img.file_path,
-                &decoded.pixels,
-                img.brightness,
-                img.contrast,
-            ),
-            width: decoded.width,
-            height: decoded.height,
-            opacity,
-            corners,
-            corners_low,
-            draw_depth: 0.0,
-            backdrop: false,
-            verts: Vec::new(),
-            cuts: Vec::new(),
-            turned_cuts: Vec::new(),
-            pixelated: true,
-            use_alpha: img
-                .flags
-                .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON),
-            atlas: None,
-        }
-        .reclipped(img))
+        Some(
+            Self {
+                render_instance: None,
+                entity: None,
+                file_path: img.file_path.clone(),
+                pixels: adjusted_image_pixels(
+                    &img.file_path,
+                    &decoded.pixels,
+                    crate::media::image_source::RasterAdjust::of(img),
+                ),
+                width: decoded.width,
+                height: decoded.height,
+                opacity,
+                corners,
+                corners_low,
+                draw_depth: 0.0,
+                backdrop: false,
+                verts: Vec::new(),
+                cuts: Vec::new(),
+                turned_cuts: Vec::new(),
+                pixelated: true,
+                use_alpha: img
+                    .flags
+                    .contains(document::entities::ImageDisplayFlags::TRANSPARENCY_ON),
+                atlas: None,
+            }
+            .reclipped(img),
+        )
     }
 
     /// This picture of `img` cut to the clip boundary `img` has now: the
@@ -599,15 +600,7 @@ impl ImageModel {
         let sharp = crate::media::region_decoder::decode_region(&img.file_path, rect, out)?;
         let mut sharp_pixels =
             Arc::try_unwrap(sharp.pixels).unwrap_or_else(|shared| (*shared).clone());
-        if img.brightness != 50 || img.contrast != 50 {
-            let lut =
-                crate::media::image_source::brightness_contrast_lut(img.brightness, img.contrast);
-            for px in sharp_pixels.as_chunks_mut::<4>().0 {
-                for c in &mut px[..3] {
-                    *c = lut[*c as usize];
-                }
-            }
-        }
+        crate::media::image_source::RasterAdjust::of(img).apply(&mut sharp_pixels);
         let (backdrop, bw, bh) = reduced_pixels(
             &base.pixels,
             base.width as usize,
@@ -1769,16 +1762,20 @@ mod tests {
         let sources: Vec<Arc<Vec<u8>>> = (0..6)
             .map(|_| Arc::new(vec![0x40u8; 256 * 256 * 4]))
             .collect();
-        let first = adjusted_image_pixels("memory://adj-oldest.png", &sources[0], 60, 40);
+        let adjust = crate::media::image_source::RasterAdjust {
+            brightness: 60,
+            contrast: 40,
+            white_background: false,
+        };
+        let first = adjusted_image_pixels("memory://adj-oldest.png", &sources[0], adjust);
         for (i, src) in sources.iter().enumerate().skip(1) {
             drop(adjusted_image_pixels(
                 &format!("memory://adj-sweep-{i}.png"),
                 src,
-                60,
-                40,
+                adjust,
             ));
         }
-        let again = adjusted_image_pixels("memory://adj-oldest.png", &sources[0], 60, 40);
+        let again = adjusted_image_pixels("memory://adj-oldest.png", &sources[0], adjust);
         assert!(
             !Arc::ptr_eq(&first, &again),
             "the oldest adjusted copy must be evicted once the sweep passes the budget"

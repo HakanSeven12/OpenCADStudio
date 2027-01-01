@@ -18510,3 +18510,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Odstranit vybraná rozvržení (__ocs_fmt_0__)
+    .deleted = Odstraněná rozvržení: __ocs_fmt_0__
+    .copy = Kopírovat vybraná rozvržení (__ocs_fmt_0__)
+    .copied = Zkopírovaná rozvržení: __ocs_fmt_0__
+    .plot = Vykreslit vybraná rozvržení (__ocs_fmt_0__)…
+    .page-setup = Nastavení stránky vybraných rozvržení (__ocs_fmt_0__)…
+    .applies-to = Platí pro: __ocs_fmt_0__

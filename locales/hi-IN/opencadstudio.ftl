@@ -18487,3 +18487,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = चयनित लेआउट हटाएँ (__ocs_fmt_0__)
+    .deleted = हटाए गए लेआउट: __ocs_fmt_0__
+    .copy = चयनित लेआउट कॉपी करें (__ocs_fmt_0__)
+    .copied = कॉपी किए गए लेआउट: __ocs_fmt_0__
+    .plot = चयनित लेआउट प्लॉट करें (__ocs_fmt_0__)...
+    .page-setup = चयनित लेआउट का पेज सेटअप (__ocs_fmt_0__)...
+    .applies-to = इन पर लागू: __ocs_fmt_0__

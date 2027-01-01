@@ -18494,3 +18494,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = ລຶບເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
+    .deleted = ເລເອົາຕ໌ທີ່ລຶບແລ້ວ: __ocs_fmt_0__
+    .copy = ຄັດລອກເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)
+    .copied = ເລເອົາຕ໌ທີ່ຄັດລອກແລ້ວ: __ocs_fmt_0__
+    .plot = ພິມເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)...
+    .page-setup = ການຕັ້ງຄ່າໜ້າຂອງເລເອົາຕ໌ທີ່ເລືອກ (__ocs_fmt_0__)...
+    .applies-to = ນຳໃຊ້ກັບ: __ocs_fmt_0__

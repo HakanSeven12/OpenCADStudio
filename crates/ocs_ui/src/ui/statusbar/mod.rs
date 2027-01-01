@@ -1,5 +1,6 @@
 //! Bottom status bar — Model/Layout tabs + OSNAP toggle + status info
 
+pub mod layout_selection;
 mod pills;
 pub mod spacemouse;
 pub mod status_menu;
@@ -101,6 +102,8 @@ pub struct StatusBarLayoutState<'a> {
     pub layout_tabs_one_row: bool,
     /// The layout that was current last, for the row's mark while Model is.
     pub last_layout: Option<&'a str>,
+    /// The layouts whose tabs are selected, in tab order.
+    pub selected_layouts: Arc<[String]>,
     pub annotation_scale: f32,
     pub scale_pill_enabled: bool,
     pub annotation_all_visible: bool,
@@ -854,12 +857,47 @@ pub fn show_layout_tab<T: 'static>(key: String) -> impl iced::advanced::widget::
     crate::ui::show_in_strip::show_in_strip(LAYOUT_TABS_SCROLL_ID.into(), key.into())
 }
 
-fn layout_tab_context_menu(name: String, one_row: bool) -> Element<'static, Message> {
+/// `selected`: the layouts whose tabs are selected. The menu of one of several
+/// acts on them all.
+fn layout_tab_context_menu(
+    name: String,
+    selected: &[String],
+    one_row: bool,
+) -> Element<'static, Message> {
     use crate::ui::kit::menu::{view as menu, Item};
     // Model can't be copied, renamed or deleted.
     if name == "Model" {
         return menu(vec![
             Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
+            Item::Separator,
+            one_row_item(one_row),
+        ]);
+    }
+    if selected.len() > 1 && selected.contains(&name) {
+        let count = selected.len();
+        let all = selected.to_vec();
+        return menu(vec![
+            Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
+            Item::new(
+                crate::tf!("Copy Selected Layouts ({count})"),
+                Message::Layout(LayoutMsg::CopyMany(all.clone())),
+            ),
+            Item::new(
+                crate::tf!("Delete Selected Layouts ({count})"),
+                Message::Layout(LayoutMsg::DeleteMany(all.clone())),
+            ),
+            Item::new(
+                crate::tf!("Page Setup for Selected Layouts ({count})..."),
+                Message::Layout(LayoutMsg::PageSetupMany {
+                    clicked: name,
+                    all: all.clone(),
+                }),
+            ),
+            Item::new(
+                crate::tf!("Plot Selected Layouts ({count})..."),
+                Message::Layout(LayoutMsg::PlotMany(all)),
+            ),
+            Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
             Item::Separator,
             one_row_item(one_row),
         ]);
@@ -884,6 +922,7 @@ fn layout_tab_context_menu(name: String, one_row: bool) -> Element<'static, Mess
 /// instead of the normal button.  The tab is not renameable when it is the
 /// "Model" tab (callers simply never pass `Some` for that name).
 /// `is_last` outlines the tab of the layout that was current before Model.
+/// `selected_layouts`: the layouts selected together, each with a lighter fill.
 #[allow(clippy::too_many_arguments)]
 fn space_tab<'a>(
     label: String,
@@ -892,21 +931,32 @@ fn space_tab<'a>(
     rename_edit: Option<&'a str>,
     enabled: bool,
     reorderable_layouts: Arc<[String]>,
+    selected_layouts: Arc<[String]>,
     one_row: bool,
     switch_msg: Message,
     report_key_prefix: &'static str,
 ) -> Element<'a, Message> {
+    // While layouts are selected, a fill means selected, and the open one that
+    // is not has its border alone: what Delete takes must be plain to see.
+    let is_selected = selected_layouts.contains(&label);
+    let is_filled = is_selected || (is_active && selected_layouts.is_empty());
     let tab_style = move |theme: &Theme| {
         let palette = theme.palette();
+        let fill = palette.primary.weak.color;
         let text_color = if !enabled {
             palette.background.base.text.scale_alpha(0.42)
-        } else if is_active {
+        } else if is_active && is_filled {
             palette.primary.weak.text
+        } else if is_active {
+            palette.background.base.text
         } else {
             crate::ui::style::readable::muted_text(theme)
         };
         container::Style {
-            background: is_active.then_some(Background::Color(palette.primary.weak.color)),
+            background: is_filled.then(|| {
+                let strength = if is_active { 1.0 } else { 0.45 };
+                Background::Color(fill.scale_alpha(strength))
+            }),
             border: Border {
                 color: if is_active {
                     palette.primary.base.color
@@ -964,18 +1014,20 @@ fn space_tab<'a>(
             .style(tab_style)
             .padding([4, 10]);
 
-        let reorders = reorderable_layouts.contains(&label);
         let has_context_menu = report_key_prefix == LAYOUT_TAB_KEY;
         let report_key = format!("{report_key_prefix}:{label}");
         let tab = mouse_area(display).on_press(switch_msg);
-        let tab: Element<'a, Message> = if reorders {
+        let tab: Element<'a, Message> = if has_context_menu {
             crate::ui::wrap_bar::ReorderTab::layout(label.clone(), reorderable_layouts, tab).into()
         } else {
             tab.into()
         };
 
         let tab = if has_context_menu {
-            ContextMenu::new(tab, move || layout_tab_context_menu(label.clone(), one_row)).into()
+            ContextMenu::new(tab, move || {
+                layout_tab_context_menu(label.clone(), &selected_layouts, one_row)
+            })
+            .into()
         } else {
             tab
         };

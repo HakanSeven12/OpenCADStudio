@@ -214,6 +214,7 @@ mod grip_arc_dims;
 mod grip_dims;
 mod interface_settings;
 mod layout_list_keys;
+mod layout_selection;
 pub(in crate::app) mod linetype_manager;
 pub(in crate::app) mod mleader_style;
 mod panel_list_keys;
@@ -1466,6 +1467,8 @@ fn web_autosave_due(savetime_min: i32) -> bool {
 
 #[cfg(test)]
 mod layout_list_keys_tests;
+#[cfg(test)]
+mod layout_selection_tests;
 #[cfg(test)]
 mod point_style_dialog_tests;
 

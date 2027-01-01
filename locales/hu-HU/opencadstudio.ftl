@@ -18481,3 +18481,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Kijelölt elrendezések törlése (__ocs_fmt_0__)
+    .deleted = Törölt elrendezések: __ocs_fmt_0__
+    .copy = Kijelölt elrendezések másolása (__ocs_fmt_0__)
+    .copied = Másolt elrendezések: __ocs_fmt_0__
+    .plot = Kijelölt elrendezések nyomtatása (__ocs_fmt_0__)...
+    .page-setup = A kijelölt elrendezések oldalbeállítása (__ocs_fmt_0__)...
+    .applies-to = Erre vonatkozik: __ocs_fmt_0__

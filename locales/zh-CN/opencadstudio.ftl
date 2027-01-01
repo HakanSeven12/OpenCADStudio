@@ -18468,3 +18468,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 删除所选布局 (__ocs_fmt_0__)
+    .deleted = 已删除布局：__ocs_fmt_0__
+    .copy = 复制所选布局 (__ocs_fmt_0__)
+    .copied = 已复制布局：__ocs_fmt_0__
+    .plot = 打印所选布局 (__ocs_fmt_0__)...
+    .page-setup = 所选布局的页面设置 (__ocs_fmt_0__)...
+    .applies-to = 应用于：__ocs_fmt_0__

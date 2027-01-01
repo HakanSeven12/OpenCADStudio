@@ -18515,3 +18515,12 @@ area-by-point =
 main-window =
     .remember = Запоминать размер главного окна
     .remember-off = Выкл. При запуске окно всегда развёрнуто
+
+layout-tab-selection =
+    .delete = Удалить выбранные листы (__ocs_fmt_0__)
+    .deleted = Удалённые листы: __ocs_fmt_0__
+    .copy = Копировать выбранные листы (__ocs_fmt_0__)
+    .copied = Скопированные листы: __ocs_fmt_0__
+    .plot = Печать выбранных листов (__ocs_fmt_0__)...
+    .page-setup = Параметры листа для выбранных листов (__ocs_fmt_0__)...
+    .applies-to = Применяется к: __ocs_fmt_0__

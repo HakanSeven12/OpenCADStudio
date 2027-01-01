@@ -18478,3 +18478,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 選択したレイアウトを削除 (__ocs_fmt_0__)
+    .deleted = 削除したレイアウト: __ocs_fmt_0__
+    .copy = 選択したレイアウトをコピー (__ocs_fmt_0__)
+    .copied = コピーしたレイアウト: __ocs_fmt_0__
+    .plot = 選択したレイアウトを印刷 (__ocs_fmt_0__)...
+    .page-setup = 選択したレイアウトのページ設定 (__ocs_fmt_0__)...
+    .applies-to = 適用先: __ocs_fmt_0__

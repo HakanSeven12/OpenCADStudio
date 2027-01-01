@@ -18503,3 +18503,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Tanlangan maketlarni öçiriş (__ocs_fmt_0__)
+    .deleted = Öçirilgan maketlar: __ocs_fmt_0__
+    .copy = Tanlangan maketlarni nusxalaş (__ocs_fmt_0__)
+    .copied = Nusxalangan maketlar: __ocs_fmt_0__
+    .plot = Tanlangan maketlarni çop etiş (__ocs_fmt_0__)...
+    .page-setup = Tanlangan maketlarning sahifa sozlamasi (__ocs_fmt_0__)...
+    .applies-to = Qöllaniladi: __ocs_fmt_0__

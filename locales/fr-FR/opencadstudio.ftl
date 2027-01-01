@@ -18504,3 +18504,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Supprimer les présentations sélectionnées (__ocs_fmt_0__)
+    .deleted = Présentations supprimées : __ocs_fmt_0__
+    .copy = Copier les présentations sélectionnées (__ocs_fmt_0__)
+    .copied = Présentations copiées : __ocs_fmt_0__
+    .plot = Tracer les présentations sélectionnées (__ocs_fmt_0__)...
+    .page-setup = Mise en page des présentations sélectionnées (__ocs_fmt_0__)...
+    .applies-to = S'applique à : __ocs_fmt_0__

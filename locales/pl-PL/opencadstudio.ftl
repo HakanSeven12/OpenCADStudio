@@ -18505,3 +18505,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Usuń wybrane układy (__ocs_fmt_0__)
+    .deleted = Usunięte układy: __ocs_fmt_0__
+    .copy = Kopiuj wybrane układy (__ocs_fmt_0__)
+    .copied = Skopiowane układy: __ocs_fmt_0__
+    .plot = Drukuj wybrane układy (__ocs_fmt_0__)...
+    .page-setup = Ustawienia strony wybranych układów (__ocs_fmt_0__)...
+    .applies-to = Dotyczy: __ocs_fmt_0__

@@ -18503,3 +18503,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Изтрий избраните оформления (__ocs_fmt_0__)
+    .deleted = Изтрити оформления: __ocs_fmt_0__
+    .copy = Копирай избраните оформления (__ocs_fmt_0__)
+    .copied = Копирани оформления: __ocs_fmt_0__
+    .plot = Плотирай избраните оформления (__ocs_fmt_0__)...
+    .page-setup = Настройка на страницата за избраните оформления (__ocs_fmt_0__)...
+    .applies-to = Отнася се за: __ocs_fmt_0__

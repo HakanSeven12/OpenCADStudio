@@ -4,6 +4,7 @@ use crate::app::{Message, OpenCADStudio};
 use authoring::{authoring_capture, authoring_click, authoring_control, authoring_snapshot};
 
 mod authoring;
+mod layout_tab_selection;
 mod pallet_windows;
 
 pub(super) use authoring::authoring_app;

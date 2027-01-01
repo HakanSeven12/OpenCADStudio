@@ -18492,3 +18492,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = 선택한 배치 삭제 (__ocs_fmt_0__)
+    .deleted = 삭제된 배치: __ocs_fmt_0__
+    .copy = 선택한 배치 복사 (__ocs_fmt_0__)
+    .copied = 복사된 배치: __ocs_fmt_0__
+    .plot = 선택한 배치 플롯 (__ocs_fmt_0__)...
+    .page-setup = 선택한 배치의 페이지 설정 (__ocs_fmt_0__)...
+    .applies-to = 적용 대상: __ocs_fmt_0__

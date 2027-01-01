@@ -18501,3 +18501,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Xóa các bố cục đã chọn (__ocs_fmt_0__)
+    .deleted = Các bố cục đã xóa: __ocs_fmt_0__
+    .copy = Sao chép các bố cục đã chọn (__ocs_fmt_0__)
+    .copied = Các bố cục đã sao chép: __ocs_fmt_0__
+    .plot = In các bố cục đã chọn (__ocs_fmt_0__)...
+    .page-setup = Thiết lập trang cho các bố cục đã chọn (__ocs_fmt_0__)...
+    .applies-to = Áp dụng cho: __ocs_fmt_0__

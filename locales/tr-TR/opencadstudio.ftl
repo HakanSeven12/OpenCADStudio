@@ -18415,3 +18415,12 @@ area-by-point =
 main-window =
     .remember = Ana pencerenin boyutunu hatırla
     .remember-off = Kapalıyken program hep tam ekran kaplayarak açılır
+
+layout-tab-selection =
+    .delete = Seçili yerleşimleri sil (__ocs_fmt_0__)
+    .deleted = Silinen yerleşimler: __ocs_fmt_0__
+    .copy = Seçili yerleşimleri kopyala (__ocs_fmt_0__)
+    .copied = Kopyalanan yerleşimler: __ocs_fmt_0__
+    .plot = Seçili yerleşimleri yazdır (__ocs_fmt_0__)...
+    .page-setup = Seçili yerleşimlerin sayfa ayarı (__ocs_fmt_0__)...
+    .applies-to = Şunlar için geçerli: __ocs_fmt_0__

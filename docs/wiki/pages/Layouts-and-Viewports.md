@@ -13,6 +13,24 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 `LAYOUTCREATEVIEWPORT` decides whether a new layout starts with one viewport. `MVSETUP` sets up a layout from the command line.
 
+## Selecting several layouts
+
+To copy, delete, set up or plot several layouts in one step, select their tabs:
+
+- **Ctrl+click** (**Cmd+click** on macOS) a tab to add it to the selection or take it out. The open layout is part of the selection from the start.
+- **Shift+click** a tab to select all the tabs from the open layout, or from the last tab you Ctrl+clicked, to this one.
+
+The selected tabs are filled, and the open layout stays open. Its tab always has a border; while other tabs are selected and it is not, it has no fill. Right-click one of them for the commands:
+
+| Menu row | What it does |
+|---|---|
+| **Copy Selected Layouts** | Copies each layout. The copies get the next free names. |
+| **Delete Selected Layouts** | Deletes them all. One undo brings them all back. A drawing always keeps one layout, so if you delete all of them, a new empty one takes their place. |
+| **Page Setup for Selected Layouts** | Opens the page setup of the layout you right-clicked. **Set Current** writes it to all the selected layouts. See [`PAGESETUP`](PAGESETUP-Command). |
+| **Plot Selected Layouts** | Opens [Print All](PRINTALL-Command) with only these layouts ticked. |
+
+A click on a tab, a right-click on a tab that is not selected, or **Esc** ends the selection. The **Model** tab cannot be selected.
+
 ## Layout viewports
 
 <img src="images/icons/viewport.svg" width="24" alt=""> `MVIEW` (`MV`) creates viewports on a layout: by two corners, **Fit** to the printable area, as a **Polygonal** outline, from an existing closed **Object**, or with **Insert view** from a named model view.

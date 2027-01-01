@@ -18503,3 +18503,12 @@ area-by-point =
 main-window =
     .remember = Remember the size of the main window
     .remember-off = Off, the program always opens maximized
+
+layout-tab-selection =
+    .delete = Excluir layouts selecionados (__ocs_fmt_0__)
+    .deleted = Layouts excluídos: __ocs_fmt_0__
+    .copy = Copiar layouts selecionados (__ocs_fmt_0__)
+    .copied = Layouts copiados: __ocs_fmt_0__
+    .plot = Plotar layouts selecionados (__ocs_fmt_0__)...
+    .page-setup = Configuração de página dos layouts selecionados (__ocs_fmt_0__)...
+    .applies-to = Aplica-se a: __ocs_fmt_0__

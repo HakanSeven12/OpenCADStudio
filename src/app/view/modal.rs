@@ -113,8 +113,14 @@ impl OpenCADStudio {
     }
 
     pub(super) fn plot_modal_content<'s>(&'s self, extra: iced::Vector) -> Element<'s, Message> {
+        let layouts = self.page_setup_layouts();
         sized_flow(extra, 940, 690, |flow| {
-            crate::ui::window::plot::view_window(&self.plot_ui.plot_dialog, self.print_all.print_all_options, flow)
+            crate::ui::window::plot::view_window(
+                &self.plot_ui.plot_dialog,
+                self.print_all.print_all_options,
+                &layouts,
+                flow,
+            )
         })
     }
     /// Build the currently-open modal dialog's content (Plan B), or `None`.

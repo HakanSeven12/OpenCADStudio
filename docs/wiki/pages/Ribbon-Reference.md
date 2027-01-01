@@ -224,7 +224,7 @@ Shown while a sheet layout is active.
 | Panel | Commands |
 |---|---|
 | Layout | [`LAYOUT`](LAYOUT-Command) list (new, or from a template) · [`PAGESETUP`](PAGESETUP-Command) · [`LAYOUTMANAGER`](LAYOUTMANAGER-Command) |
-| Layout Viewports | Insert view · [`MVIEW`](MVIEW-Command) list (rectangular, polygonal, object, fit) · [`VPCLIP`](VPCLIP-Command) · lock · maximize; the slide-out adds [`ALIGNSPACE`](ALIGNSPACE-Command) · [`VPSYNC`](VPSYNC-Command) · [`VIEWTEMPLATE`](VIEWTEMPLATE-Command) · [`VPLAYER`](VPLAYER-Command) · `VPSCALE` |
+| Layout Viewports | Insert view · [`MVIEW`](MVIEW-Command) list (rectangular, polygonal, object, fit) · [`VPCLIP`](VPCLIP-Command) · lock · maximize; the slide-out adds [`ALIGNSPACE`](ALIGNSPACE-Command) · [`VPSYNC`](VPSYNC-Command) · [`VIEWTEMPLATE`](VIEWTEMPLATE-Command) · [`VPLAYER`](VPLAYER-Command) · [`VPSCALE`](VPSCALE-Command) |
 | Space | [`MSPACE`](MSPACE-Command) · [`PSPACE`](PSPACE-Command) · [`CHSPACE`](CHSPACE-Command) |
 | Drawing Views | [`VIEWBASE`](VIEWBASE-Command) · [`VIEWPROJ`](VIEWPROJ-Command) · [`VIEWSECTION`](VIEWSECTION-Command) · [`VIEWDETAIL`](VIEWDETAIL-Command) · [`VIEWUPDATE`](VIEWUPDATE-Command) |
 | Plot | [`PLOT`](PLOT-Command) · [`PUBLISH`](PUBLISH-Command) · [`PREVIEW`](PREVIEW-Command) · [`PRINTALL`](PRINTALL-Command) · [`EXPORTPDF`](EXPORTPDF-Command) · [`PLANSHEETS`](PLANSHEETS-Command) |

@@ -19,4 +19,5 @@ The accepted range is -4 to 4.
 
 ## Notes
 - The status bar button turns it on and off by changing the sign.
+- It works for the annotation scale of the model and for the scale of a viewport, from the status bar, Properties or [`VPSCALE`](VPSCALE-Command).
 - Options › User Preferences sets the mode.

@@ -120,6 +120,8 @@ pub fn picture_off_scale(
 /// the dimension is then drawn from its points. A stored measurement that
 /// disagrees with the points is the opposite case, points left in another
 /// frame ([`rebuild_disagrees_with_picture`]), and keeps the picture.
+/// So does a dimension in plan whose points only have another height than its
+/// picture: seen from above, the picture is in its place (#6423).
 pub fn picture_away_from_definition(
     document: &Document,
     dimension: &document::entities::Dimension,
@@ -132,6 +134,7 @@ pub fn picture_away_from_definition(
         return false;
     }
     let text = Matrix3::arbitrary_axis(base.normal) * base.text_middle_point;
+    let in_plan = base.normal.x.abs() < 1e-9 && base.normal.y.abs() < 1e-9;
     let near = |bounds: document::types::BoundingBox3D| {
         let margin = (bounds.max - bounds.min).length() * 0.25 + 1e-6;
         [base.definition_point, text].into_iter().any(|p| {
@@ -139,8 +142,8 @@ pub fn picture_away_from_definition(
                 && p.x <= bounds.max.x + margin
                 && p.y >= bounds.min.y - margin
                 && p.y <= bounds.max.y + margin
-                && p.z >= bounds.min.z - margin
-                && p.z <= bounds.max.z + margin
+                && (in_plan
+                    || (p.z >= bounds.min.z - margin && p.z <= bounds.max.z + margin))
         })
     };
     // A point near the picture's lines is near the whole picture. Laying out

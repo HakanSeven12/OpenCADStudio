@@ -23,11 +23,12 @@ use document::classes::aec::civil::{
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
 use ocs_corridor::{
-    fit::{strip_edges, Face, Reach, Slopes, Step},
+    fit::{strip_edges, Between, Face, NoSlope, Reach, Slopes, Step},
     Assembly, Baseline, BuiltRegion, CurveSpacing, Error, Fit, Frequency, Link, Node, Path,
     PathPiece, PieceKind, Placed, Point, Profile, Pvi, Region, Shape, Site,
 };
 
+use super::corridor_crossfall::{self as crossfall, Crossfall};
 use super::corridor_site::Ground;
 use super::corridor_surface::Built;
 
@@ -51,13 +52,23 @@ pub enum Note {
     /// The baseline's profile has a curve that is no symmetric parabola and
     /// is followed by its points.
     ProfileCurve(usize),
+    /// At some sections the two strings a subassembly of the region
+    /// (baseline, region, subassembly) carries on from give no slope: the
+    /// string named does not reach them or has no levels, or, with none
+    /// named, the two cross too near each other. Those sections keep the
+    /// assembly's own slope.
+    Crossfall(usize, usize, u64, Option<u64>),
+    /// A subassembly of the region (baseline, region, subassembly) is to
+    /// carry on from two strings, but it is no strip, or takes a surface
+    /// target: it keeps the assembly's shape.
+    CrossfallUnused(usize, usize, u64),
 }
 
 impl Note {
     /// Whether the rebuild left out something it does not follow. A line
     /// that ends is followed as far as it goes.
     pub fn loses(&self) -> bool {
-        !matches!(self, Self::Short(..))
+        !matches!(self, Self::Short(..) | Self::Crossfall(..))
     }
 }
 
@@ -448,6 +459,7 @@ fn fitting(
     shape: &Shape,
     targets: &[&c3d::RegionTarget],
     tilt: Option<&[(f64, [f64; 8])]>,
+    strings: Option<[u64; 2]>,
     ground: &mut Ground<'_>,
 ) -> (Option<Fit>, bool, bool) {
     let p = Parameters(part.subassembly_parameters().unwrap_or_default());
@@ -481,8 +493,10 @@ fn fitting(
         // Several lines are told apart as those of a width are.
         let level = level.map(|t| Reach { lines: t.objects.clone(), farthest: !t.farthest });
         let slope = cross.zip(tilt).map(|(c, t)| Slopes::new(t.iter().map(|(s, v)| (*s, v[c])).collect()));
-        left_tilt &= slope.is_none();
-        let fit = (slope.is_some() || reach.is_some() || level.is_some()).then_some(Fit::Strip { slope, reach, level });
+        // Two strings take the place of the superelevation.
+        left_tilt &= slope.is_none() && strings.is_none();
+        let between = strings.map(|lines| Between { lines });
+        let fit = (slope.is_some() || reach.is_some() || level.is_some() || between.is_some()).then_some(Fit::Strip { slope, reach, level, between });
         return (fit, false, left_tilt);
     };
     let on = match surface.objects[..] {
@@ -529,16 +543,61 @@ fn is_short(fit: &Fit, path: &Path, made: &BuiltRegion, site: &dyn Site) -> bool
     missing(reach, &|h, at| !site.offsets(h, at).is_empty()) || missing(level, &|h, at| !site.levels(h, at).is_empty())
 }
 
+/// Why the two strings of the subassembly `node` gave no slope at some
+/// sections of `made`, each reason once.
+fn no_slope(node: &Node, path: &Path, made: &BuiltRegion, site: &dyn Site) -> Vec<NoSlope> {
+    let Some(Fit::Strip { between: Some(between), .. }) = &node.fit else {
+        return Vec::new();
+    };
+    let Some((_, pairs)) = strip_edges(&node.shape) else {
+        return Vec::new();
+    };
+    let Some(&(_, inner)) = pairs.first() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for s in &made.sections {
+        let (Some(at), Some(part)) = (path.at(s.station), s.subassemblies.iter().find(|p| p.key == node.key)) else {
+            continue;
+        };
+        let Some(from) = part.shape.points.get(inner).map(|p| p.offset) else {
+            continue;
+        };
+        if let Err(why) = between.slope(site, &at, from) {
+            if !out.contains(&why) {
+                out.push(why);
+            }
+        }
+    }
+    out
+}
+
 /// Works out the corridor `data` again from its definition.
 pub fn rebuild(document: &Document, data: &ToolsetEntity) -> Result<Rebuilt, Error> {
     let definition = super::civil::corridor_read(data)
         .0
         .ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
-    rebuild_defined(document, &definition)
+    rebuild_defined(document, &definition, &crossfalls(document, data))
 }
 
-/// Works a corridor of the drawing out as `definition` has it.
-pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDefinition) -> Result<Rebuilt, Error> {
+/// The crossfall rules kept beside the corridor `data` of the drawing: none
+/// for a record that is not the drawing's own, such as a copy of one.
+fn crossfalls(document: &Document, data: &ToolsetEntity) -> Vec<Crossfall> {
+    let own = |e: &&EntityType| matches!(e, EntityType::Extended(x) if matches!(&x.data, ExtendedEntityData::Civil(d) if std::ptr::eq(d, data)));
+    document.entities().find(own).map(crossfall::of).unwrap_or_default()
+}
+
+/// Works the corridor `handle` out again from its definition and the
+/// crossfall rules kept beside it.
+pub fn rebuild_at(document: &Document, handle: Handle) -> Result<Rebuilt, Error> {
+    let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
+    let definition = super::civil::corridor_read(data).0.ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
+    rebuild_defined(document, &definition, &crossfall::of_handle(document, handle.value()))
+}
+
+/// Works a corridor of the drawing out as `definition` and the crossfall
+/// rules `rules` have it.
+pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDefinition, rules: &[Crossfall]) -> Result<Rebuilt, Error> {
     let mut out = Rebuilt::default();
     let mut ground = Ground::new(document);
     for (b, line) in definition.baselines.iter().enumerate() {
@@ -567,7 +626,17 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
                     continue;
                 };
                 let targets: Vec<_> = region.targets.iter().filter(|t| t.subassembly == node.key).collect();
-                let (fit, target, slope) = fitting(part, &node.shape, &targets, tilt.as_deref(), &mut ground);
+                let rule = rules.iter().find(|c| c.baseline == b && c.region == r && c.subassembly == node.key);
+                let strings = rule.map(|c| c.lines);
+                let (fit, target, slope) = fitting(part, &node.shape, &targets, tilt.as_deref(), strings, &mut ground);
+                if let Some(lines) = strings {
+                    if !fit.as_ref().is_some_and(|f| matches!(f, Fit::Strip { between: Some(_), .. })) {
+                        out.notes.push(Note::CrossfallUnused(b, r, node.key));
+                    }
+                    for l in lines.into_iter().filter(|l| !ground.level_line(*l)) {
+                        out.notes.push(Note::Crossfall(b, r, node.key, Some(l)));
+                    }
+                }
                 node.fit = fit;
                 if target {
                     out.notes.push(Note::Targets(b, r, node.key));
@@ -586,7 +655,8 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
                     None => {}
                 }
             }
-            extra_stations.extend(ground.stations(&along, region));
+            let strings: Vec<u64> = rules.iter().filter(|c| c.baseline == b && c.region == r).flat_map(|c| c.lines).collect();
+            extra_stations.extend(ground.stations(&along, region, &strings));
             regions.push(Region {
                 start: region.start,
                 end: region.end,
@@ -604,6 +674,17 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
         for (r, (region, made)) in baseline.regions.iter().zip(&regions).enumerate() {
             let short = region.assembly.nodes.iter().filter(|n| n.fit.as_ref().is_some_and(|f| is_short(f, &baseline.path, made, &ground)));
             out.notes.extend(short.map(|n| Note::Short(b, r, n.key)));
+            for n in &region.assembly.nodes {
+                for gap in no_slope(n, &baseline.path, made, &ground) {
+                    let note = match gap {
+                        NoSlope::Missing(l) => Note::Crossfall(b, r, n.key, Some(l)),
+                        NoSlope::Together => Note::Crossfall(b, r, n.key, None),
+                    };
+                    if !out.notes.contains(&note) {
+                        out.notes.push(note);
+                    }
+                }
+            }
         }
         out.baselines.push(RebuiltBaseline { baseline, regions });
     }
@@ -725,11 +806,17 @@ struct Kept {
     surfaces: Arc<Vec<Built>>,
     /// What [`rebuild_drawn`] said of the rebuild.
     said: Option<Outcome>,
+    /// The corridor whose crossfall rules it was made with, and their
+    /// [`crossfall::print`]: they are kept beside its record.
+    rules: Option<(u64, u64)>,
 }
 
 impl Kept {
     /// Whether the corridor's inputs are as they were.
     fn holds(&mut self, document: &Document) -> bool {
+        if self.rules.is_some_and(|(corridor, print)| crossfall::print(&crossfall::of_handle(document, corridor)) != print) {
+            return false;
+        }
         let now = seen(document, &self.from);
         let same = |(a, b): (&Option<Seen>, &Option<Seen>)| match (a, b) {
             (Some(a), Some(b)) => a.entity.ptr_eq(&b.entity) && a.beside == b.beside,
@@ -790,7 +877,7 @@ pub struct Rebuilds(Arc<Store>);
 
 impl Default for Rebuilds {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).expect("not zero")))))
+        Self(Arc::new(Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).unwrap_or(NonZeroUsize::MIN)))))
     }
 }
 
@@ -893,9 +980,10 @@ fn record(data: &ToolsetEntity) -> Option<u64> {
 }
 
 /// The objects the corridor `data` is made from: its alignments, profiles,
-/// assemblies with their subassemblies, and targets.
-pub fn inputs<'a>(find: &Find<'a>, data: &ToolsetEntity) -> Vec<u64> {
-    let mut out = Vec::new();
+/// assemblies with their subassemblies, targets, and the strings of its
+/// crossfall rules `rules`.
+pub fn inputs<'a>(find: &Find<'a>, data: &ToolsetEntity, rules: &[Crossfall]) -> Vec<u64> {
+    let mut out: Vec<u64> = rules.iter().flat_map(|r| r.lines).collect();
     for b in super::civil::corridor_read(data).0.iter().flat_map(|d| &d.baselines) {
         out.extend([b.alignment, b.profile]);
         for region in &b.regions {
@@ -946,17 +1034,18 @@ pub fn is_settled(kept: &Rebuilds, document: &Document, data: &ToolsetEntity) ->
     state(&kept.0, document, data).is_some()
 }
 
-/// Notes that the corridor `data` drew the drawing's own sections while its
-/// inputs were as `find` gives them, unless what it drew then is known.
-pub fn keep_stored(kept: &Rebuilds, find: &Find, data: &ToolsetEntity) {
-    let from = inputs(find, data);
+/// Notes that the corridor `data`, of the handle `corridor` with the
+/// crossfall rules `rules`, drew the drawing's own sections while its inputs
+/// were as `find` gives them, unless what it drew then is known.
+pub fn keep_stored(kept: &Rebuilds, find: &Find, data: &ToolsetEntity, corridor: u64, rules: &[Crossfall]) {
+    let from = inputs(find, data, rules);
     let (Some(key), Some(print), Ok(mut kept)) = (record(data), fingerprint(find, &from), kept.0.lock()) else {
         return;
     };
     let list = kept.get_or_insert_mut(key, Vec::new);
     if !list.iter().any(|k| k.print == print) {
         // None is seen: the drawing may hold other objects by now.
-        list.push(Kept { seen: from.iter().map(|_| Some(Seen { entity: Weak::new(), beside: None })).collect(), from, print, corridor: 0, own: Weak::new(), drawn: None, surfaces: Arc::default(), said: None });
+        list.push(Kept { seen: from.iter().map(|_| Some(Seen { entity: Weak::new(), beside: None })).collect(), from, print, corridor: 0, own: Weak::new(), drawn: None, surfaces: Arc::default(), said: None, rules: Some((corridor, crossfall::print(rules))) });
     }
 }
 
@@ -1064,6 +1153,10 @@ pub enum Outcome {
     /// The drawing holds the sections the host application built, and a
     /// rebuild here would leave out what the notes say: those stay.
     KeptBuilt { notes: Vec<Note> },
+    /// Lines it follows are gone, `gone`: it keeps the shape it was last
+    /// built with, or the drawing's own sections, until they are replaced
+    /// or taken out of it (see [`super::corridor_gone`]).
+    KeptLast { gone: Vec<u64> },
 }
 
 /// What [`rebuild_drawn`] said of the corridor `handle` when it was rebuilt as
@@ -1078,7 +1171,12 @@ pub fn rebuilt(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Opti
 /// the drawing's session, for drawing it. The drawing's records do not change.
 pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Result<Outcome, Error> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
-    let built = rebuild(document, data)?;
+    let rules = crossfall::of_handle(document, handle.value());
+    let gone: Vec<u64> = super::corridor_gone::gone(document, handle).into_iter().map(|g| g.handle).collect();
+    if !gone.is_empty() {
+        return keep_last(rebuilds, document, data, handle, &rules, gone);
+    }
+    let built = rebuild_at(document, handle)?;
     if built.loses() && is_built(data) {
         return Ok(Outcome::KeptBuilt { notes: built.notes });
     }
@@ -1087,7 +1185,7 @@ pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -
         return Err(refuse("the corridor has no region to build"));
     }
     let find = |h: u64| source(document, h);
-    let from = inputs(&find, data);
+    let from = inputs(&find, data, &rules);
     let prints = record(data).zip(fingerprint(&find, &from));
     let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
     let drawn = Arc::new(built.drawn());
@@ -1102,7 +1200,37 @@ pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -
         list.remove(oldest);
     }
     let said = Outcome::Rebuilt { sections, notes: built.notes, left };
-    list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), own: own(document, handle.value()), drawn: Some(drawn), surfaces: Arc::new(surfaces), said: Some(said.clone()) });
+    list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), own: own(document, handle.value()), drawn: Some(drawn), surfaces: Arc::new(surfaces), said: Some(said.clone()), rules: Some((handle.value(), crossfall::print(&rules))) });
+    Ok(said)
+}
+
+/// Keeps what the corridor `data` drew last, with lines it follows gone:
+/// the last rebuild kept of it, else the drawing's own sections. Refused for
+/// one that was never built.
+fn keep_last(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, handle: Handle, rules: &[Crossfall], gone: Vec<u64>) -> Result<Outcome, Error> {
+    let find = |h: u64| source(document, h);
+    let from = inputs(&find, data, rules);
+    let prints = record(data).zip(fingerprint(&find, &from));
+    let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
+    let said = Outcome::KeptLast { gone };
+    rebuilds.open();
+    let mut kept = rebuilds.0.lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;
+    let list = kept.get_or_insert_mut(key, Vec::new);
+    if let Some(k) = list.iter_mut().find(|k| k.print == print) {
+        k.said = Some(said.clone());
+        return Ok(said);
+    }
+    let last = list.iter().rev().find(|k| k.corridor == handle.value() && k.drawn.is_some());
+    let (drawn, surfaces) = match last {
+        Some(k) => (k.drawn.clone(), k.surfaces.clone()),
+        None if is_built(data) => (None, Arc::default()),
+        None => return Err(refuse("lines it follows are gone and it was never built")),
+    };
+    if list.len() >= MOST_KEPT {
+        let oldest = list.iter().position(|k| k.drawn.is_some()).unwrap_or(0);
+        list.remove(oldest);
+    }
+    list.push(Kept { seen: seen(document, &from), from, print, corridor: handle.value(), own: own(document, handle.value()), drawn, surfaces, said: Some(said.clone()), rules: Some((handle.value(), crossfall::print(rules))) });
     Ok(said)
 }
 

@@ -25,7 +25,10 @@ impl OpenCADStudio {
             return Task::none();
         }
         let tab = &self.tabs[self.active_tab];
-        let definition = tab.active_block_edit_session().unwrap().br_handle;
+        let Some(session) = tab.active_block_edit_session() else {
+            return Task::none();
+        };
+        let definition = session.br_handle;
         let original = match table::table(&tab.scene.session.document, definition) {
             Ok(value) => value,
             Err(error) => {
@@ -78,7 +81,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.block_dialogs.block_properties_table.as_ref() else {
+        let Some(state) = self.block_dialogs.block_properties_table.as_mut() else {
             return Task::none();
         };
         let mut cells = Vec::with_capacity(state.rows.len());
@@ -89,7 +92,6 @@ impl OpenCADStudio {
                 match crate::ui::window::block_properties_table::read_cell(column, value) {
                     Some(value) => parsed.push(value),
                     _ => {
-                        let state = self.block_dialogs.block_properties_table.as_mut().unwrap();
                         state.error =
                             Some(crate::t!("Each cell must be a finite number.").into_owned());
                         // Refusing the table is not a reason to hold the operator inside
@@ -112,7 +114,7 @@ impl OpenCADStudio {
                 .as_ref()
                 != state.original.as_ref();
         if stale {
-            self.block_dialogs.block_properties_table.as_mut().unwrap().error = Some(
+            state.error = Some(
                 crate::t!("The block changed. Cancel and reopen the Block Properties Table.")
                     .into_owned(),
             );
@@ -136,7 +138,6 @@ impl OpenCADStudio {
             &cells,
             state.must_match,
         ) {
-            let state = self.block_dialogs.block_properties_table.as_mut().unwrap();
             state.error = Some(crate::t!(error).into_owned());
             state.confirm_close = true;
             return Task::none();

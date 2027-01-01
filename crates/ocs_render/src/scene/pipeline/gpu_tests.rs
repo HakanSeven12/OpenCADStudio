@@ -140,11 +140,13 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
         .unwrap();
         assert!(arena.patch(
             &queue,
-            &[(Handle::new(2), crate::scene::ChangeKind::Added)],
-            &runs,
-            true,
-            false,
-            &depth,
+            ArenaPatch {
+                changes: &[(Handle::new(2), crate::scene::ChangeKind::Added)],
+                runs: &runs,
+                new_handles_are_suffix: true,
+                preserve_hidden: false,
+                depth_map: &depth,
+            },
             &mut None,
         ));
         assert_eq!(
@@ -179,11 +181,13 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
             let mut reuse = Some(view);
             assert!(arena.patch(
                 &queue,
-                &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
-                &runs,
-                true,
-                false,
-                &depth,
+                ArenaPatch {
+                    changes: &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
+                    runs: &runs,
+                    new_handles_are_suffix: true,
+                    preserve_hidden: false,
+                    depth_map: &depth,
+                },
                 &mut reuse,
             ));
             assert_eq!(reuse.is_some(), reuse_expected);
@@ -314,11 +318,13 @@ fn large_layer_run_keeps_gpu_bytes_and_neighbours_on_hide_restore_and_edit() {
         }
         assert!(arena.patch(
             &queue,
-            &[(handle, crate::scene::ChangeKind::Modified)],
-            &runs,
-            false,
-            true,
-            &depth,
+            ArenaPatch {
+                changes: &[(handle, crate::scene::ChangeKind::Modified)],
+                runs: &runs,
+                new_handles_are_suffix: false,
+                preserve_hidden: true,
+                depth_map: &depth,
+            },
             &mut None,
         ));
         check(&arena, &wires, hidden);
@@ -392,11 +398,13 @@ fn visibility_rebuild_reuses_only_matching_order_geometry_and_style() {
     arena = rebuild(arena, &wires, true);
     assert!(arena.patch(
         &queue,
-        &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
-        &rustc_hash::FxHashMap::default(),
-        false,
-        true,
-        &depth,
+        ArenaPatch {
+            changes: &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
+            runs: &rustc_hash::FxHashMap::default(),
+            new_handles_are_suffix: false,
+            preserve_hidden: true,
+            depth_map: &depth,
+        },
         &mut None,
     ));
     // The hidden slot must not be reused as if it were still visible.
@@ -453,7 +461,17 @@ fn a_wire_patch_of_many_scattered_objects_asks_for_the_rebuild() {
                 .iter()
                 .map(|(handle, _)| (*handle, vec![&moved[handle.value() as usize - 1]]))
                 .collect();
-            arena.patch(&queue, &changes, &runs, true, false, &depth, &mut None)
+            arena.patch(
+                &queue,
+                ArenaPatch {
+                    changes: &changes,
+                    runs: &runs,
+                    new_handles_are_suffix: true,
+                    preserve_hidden: false,
+                    depth_map: &depth,
+                },
+                &mut None,
+            )
         };
         assert!(patch(1), "every slab, side by side, is one write");
         assert!(patch(64), "64 writes are not worth a rebuild");
@@ -1143,8 +1161,10 @@ fn a_released_slot_keeps_no_3d_faces_and_draws_them_again() {
         "coming back uploads them again"
     );
     let differing = before
-        .chunks_exact(4)
-        .zip(after.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<4>().0)
         .filter(|(was, is)| was != is)
         .count();
     assert_eq!(differing, 0, "coming back draws what it drew before");
@@ -1326,8 +1346,7 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
     let depth = crate::scene::slot_table::DrawDepthMap::default();
 
-    let mut circle_wire = WireModel::default();
-    circle_wire.name = "circle_wire".into();
+    let mut circle_wire = WireModel { name: "circle_wire".into(), ..WireModel::default() };
     circle_wire
         .tangent_geoms
         .push(crate::scene::model::wire_model::TangentGeom::PlanarCircle {
@@ -1353,12 +1372,15 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         pipeline.upload_selected_wires(
             &device,
             &queue,
-            &wires,
-            &selected_handles,
-            &hover_handles,
-            &[],
-            &depth,
-            Some([0.0, 1.0, 1.0, 1.0]),
+            HighlightSource {
+                wires: &wires,
+                selected: &selected_handles,
+                hovered: &hover_handles,
+                hover_exclude: &selected_handles,
+                annotation_context_wires: &[],
+                depth_map: &depth,
+                selected_tint: Some([0.0, 1.0, 1.0, 1.0]),
+            },
             None,
         );
 
@@ -1371,12 +1393,15 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     pipeline.upload_selected_wires(
         &device,
         &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
-        None,
+        HighlightSource {
+            wires: &wires,
+            selected: &selected_handles,
+            hovered: &hover_handles,
+            hover_exclude: &selected_handles,
+            annotation_context_wires: &[],
+            depth_map: &depth,
+            selected_tint: None,
+        },
         None,
     );
     assert!(pipeline.gpu_selected_circles.is_empty());
@@ -1388,12 +1413,15 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     pipeline.upload_selected_wires(
         &device,
         &queue,
-        &wires,
-        &empty_selected,
-        &circle_hover,
-        &[],
-        &depth,
-        None,
+        HighlightSource {
+            wires: &wires,
+            selected: &empty_selected,
+            hovered: &circle_hover,
+            hover_exclude: &empty_selected,
+            annotation_context_wires: &[],
+            depth_map: &depth,
+            selected_tint: None,
+        },
         None,
     );
     assert_eq!(pipeline.gpu_selected_circles.len(), 1);
@@ -1421,23 +1449,23 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     pipeline.render(
         &mut encoder,
         &target,
-        iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
-        iced::Rectangle {
+        RenderPlace {
+            raster: iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
+            surface_dest: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
         },
-        iced::Rectangle {
+            surface_clip: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
+        },
         },
         [0.0, 0.0, 0.0, 1.0],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     queue.submit(Some(encoder.finish()));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -1457,8 +1485,7 @@ fn thick_and_tapered_arc_gpu_rendering() {
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
 
     // 1. Wide circular arc with pick triangles
-    let mut wide_arc = WireModel::default();
-    wide_arc.name = "wide_arc".into();
+    let mut wide_arc = WireModel { name: "wide_arc".into(), ..WireModel::default() };
     wide_arc
         .tangent_geoms
         .push(crate::scene::model::wire_model::TangentGeom::Arc {
@@ -1475,8 +1502,7 @@ fn thick_and_tapered_arc_gpu_rendering() {
     wide_arc.pick_tris_low = vec![[0.0; 3]; 3];
 
     // 2. Tapered circular arc
-    let mut tapered_arc = WireModel::default();
-    tapered_arc.name = "tapered_arc".into();
+    let mut tapered_arc = WireModel { name: "tapered_arc".into(), ..WireModel::default() };
     tapered_arc
         .tangent_geoms
         .push(crate::scene::model::wire_model::TangentGeom::Arc {
@@ -1524,23 +1550,23 @@ fn thick_and_tapered_arc_gpu_rendering() {
     pipeline.render(
         &mut encoder,
         &target,
-        iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
-        iced::Rectangle {
+        RenderPlace {
+            raster: iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
+            surface_dest: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
         },
-        iced::Rectangle {
+            surface_clip: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
+        },
         },
         [0.0, 0.0, 0.0, 1.0],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     queue.submit(Some(encoder.finish()));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -1570,8 +1596,7 @@ fn tilted_3d_donut_and_thick_arc_gpu_rendering() {
     pipeline.upload_uniforms(&device, &queue, &uniforms);
 
     // Donut circular arc segments
-    let mut donut = WireModel::default();
-    donut.name = "donut".into();
+    let mut donut = WireModel { name: "donut".into(), ..WireModel::default() };
     donut
         .tangent_geoms
         .push(crate::scene::model::wire_model::TangentGeom::Arc {
@@ -1604,11 +1629,13 @@ fn tilted_3d_donut_and_thick_arc_gpu_rendering() {
     pipeline.gpu_circles = std::sync::Arc::new(circles);
 
     // Wide straight polyline segment on the 3D plane
-    let mut straight_wide = WireModel::default();
-    straight_wide.name = "wide_straight".into();
+    let mut straight_wide = WireModel {
+        name: "wide_straight".into(),
+        world_width: 10.0,
+        color: [0.9, 0.2, 0.3, 1.0],
+        ..WireModel::default()
+    };
     straight_wide.points = vec![[0.0, 0.0, 0.0], [50.0, 50.0, 0.0]].into();
-    straight_wide.world_width = 10.0;
-    straight_wide.color = [0.9, 0.2, 0.3, 1.0];
 
     let wide_wires = vec![straight_wide];
     let gpu_wires = wire_gpu::WireGpu::from_run(
@@ -1644,23 +1671,23 @@ fn tilted_3d_donut_and_thick_arc_gpu_rendering() {
     pipeline.render(
         &mut encoder,
         &target,
-        iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
-        iced::Rectangle {
+        RenderPlace {
+            raster: iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
+            surface_dest: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
         },
-        iced::Rectangle {
+            surface_clip: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
+        },
         },
         [0.0, 0.0, 0.0, 1.0],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     queue.submit(Some(encoder.finish()));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -1680,8 +1707,7 @@ fn selected_ellipse_overlay() {
     let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
     let depth = crate::scene::slot_table::DrawDepthMap::default();
 
-    let mut ellipse_wire = WireModel::default();
-    ellipse_wire.name = "ellipse_wire".into();
+    let mut ellipse_wire = WireModel { name: "ellipse_wire".into(), ..WireModel::default() };
     ellipse_wire.tangent_geoms.push(
         crate::scene::model::wire_model::TangentGeom::PlanarEllipse {
             center: [0.0, 0.0, 0.0],
@@ -1709,12 +1735,15 @@ fn selected_ellipse_overlay() {
         pipeline.upload_selected_wires(
             &device,
             &queue,
-            &wires,
-            &selected_handles,
-            &hover_handles,
-            &[],
-            &depth,
-            Some([0.0, 1.0, 1.0, 1.0]),
+            HighlightSource {
+                wires: &wires,
+                selected: &selected_handles,
+                hovered: &hover_handles,
+                hover_exclude: &selected_handles,
+                annotation_context_wires: &[],
+                depth_map: &depth,
+                selected_tint: Some([0.0, 1.0, 1.0, 1.0]),
+            },
             None,
         );
 
@@ -1727,12 +1756,15 @@ fn selected_ellipse_overlay() {
     pipeline.upload_selected_wires(
         &device,
         &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
-        None,
+        HighlightSource {
+            wires: &wires,
+            selected: &selected_handles,
+            hovered: &hover_handles,
+            hover_exclude: &selected_handles,
+            annotation_context_wires: &[],
+            depth_map: &depth,
+            selected_tint: None,
+        },
         None,
     );
     assert!(pipeline.gpu_selected_ellipses.is_empty());
@@ -1744,12 +1776,15 @@ fn selected_ellipse_overlay() {
     pipeline.upload_selected_wires(
         &device,
         &queue,
-        &wires,
-        &empty_selected,
-        &ellipse_hover,
-        &[],
-        &depth,
-        None,
+        HighlightSource {
+            wires: &wires,
+            selected: &empty_selected,
+            hovered: &ellipse_hover,
+            hover_exclude: &empty_selected,
+            annotation_context_wires: &[],
+            depth_map: &depth,
+            selected_tint: None,
+        },
         None,
     );
     assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
@@ -1777,23 +1812,23 @@ fn selected_ellipse_overlay() {
     pipeline.render(
         &mut encoder,
         &target,
-        iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
-        iced::Rectangle {
+        RenderPlace {
+            raster: iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
+            surface_dest: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
         },
-        iced::Rectangle {
+            surface_clip: iced::Rectangle {
             x: 0,
             y: 0,
             width: 512,
             height: 512,
+        },
         },
         [0.0, 0.0, 0.0, 1.0],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     queue.submit(Some(encoder.finish()));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -2010,12 +2045,14 @@ fn block_fills_share_their_gpu_buffers() {
     let gpu = face3d_gpu::Face3DGpu::from_wires(
         &device,
         &queue,
-        &[],
-        &wires,
+        face3d_gpu::FaceSource {
+            face3d_wires: &[],
+            all_wires: &wires,
+            show_2d_solid_fills: true,
+            view_dir: glam::Vec3::Z,
+            depth_map: &crate::scene::slot_table::DrawDepthMap::default(),
+        },
         true,
-        true,
-        glam::Vec3::Z,
-        &crate::scene::slot_table::DrawDepthMap::default(),
     );
     assert!(gpu.block_chunks_3d.is_empty());
     let chunks = &gpu.block_chunks_2d;
@@ -2551,11 +2588,13 @@ fn stubbed_block_text_uploads_one_geometry_for_two_placements() {
     .expect("GPU device");
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
 
-    let mut leaf = WireModel::default();
-    leaf.render_instance = Some(Box::new(RenderInstance {
-        source_id: 1,
-        translation: [0.0; 3],
-    }));
+    let mut leaf = WireModel {
+        render_instance: Some(Box::new(RenderInstance {
+            source_id: 1,
+            translation: [0.0; 3],
+        })),
+        ..WireModel::default()
+    };
     leaf.text_verts = vec![bytemuck::Zeroable::zeroed(); 4];
     let source = Arc::new(vec![leaf]);
     let first = stub_wire(Arc::clone(&source), [0.0, 0.0, 1.0, 1.0], [0.0; 3], 0.0);
@@ -2852,6 +2891,21 @@ fn a_zoom_keeps_the_outlines_until_the_new_ones_are_found() {
     // A picture, drawn once, waits for its own.
     update(&mut pipeline, 40.0, aside, false);
     assert_eq!(drawn(&pipeline), opened(40.0, aside));
+
+    // Its threads do not outlive a pipeline, whether their outlines are still wanted or not.
+    for left in [false, true] {
+        let mut pipeline = new();
+        update(&mut pipeline, 4000.0, down, true);
+        pipeline.silhouettes_slow = true;
+        update(&mut pipeline, 40.0, down, true);
+        assert!(pipeline.silhouette_job.is_some());
+        if left {
+            pipeline.leave_silhouette_job();
+        }
+        let used = std::sync::Arc::downgrade(&pipeline.silhouette_source_groups);
+        drop(pipeline);
+        assert_eq!(used.strong_count(), 0, "left: {left}");
+    }
 
     queue.submit([]);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

@@ -17,7 +17,7 @@ use crate::ui::window::cui_editor::{Dialog, Msg, Node, ToolDraft, TreeTarget};
 impl OpenCADStudio {
     /// A message for the Workspaces node: `Err` gives back one that is not
     /// its.
-    pub(super) fn update_cui_workspaces(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_workspaces(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         match msg {
             Msg::Ws(edit) => Ok(self.ws_edit(edit)),
             Msg::Node(node) => {
@@ -25,9 +25,9 @@ impl OpenCADStudio {
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.ws_pick = None;
                 }
-                Err(Msg::Node(node))
+                Err(Box::new(Msg::Node(node)))
             }
-            other => Err(other),
+            other => Err(Box::new(other)),
         }
     }
 
@@ -648,7 +648,7 @@ mod tests {
     use crate::ui::cui::workspace::SEPARATOR;
 
     fn editor(app: &mut OpenCADStudio, m: Msg) {
-        let _ = app.update(Message::Cui(crate::ui::cui::Msg::Editor(m)));
+        let _ = app.update(Message::Cui(crate::ui::cui::Msg::Editor(Box::new(m))));
     }
 
     fn ws(app: &mut OpenCADStudio, e: WsEdit) {

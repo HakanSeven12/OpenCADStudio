@@ -10,6 +10,7 @@ use windows_sys::Win32::{
 struct Event(isize);
 impl Drop for Event {
     fn drop(&mut self) {
+        // SAFETY: the handle comes from CreateEventW and is closed only here.
         unsafe {
             CloseHandle(self.0 as HANDLE);
         }
@@ -20,6 +21,7 @@ impl Drop for Event {
 pub(super) struct Wake(Arc<Event>);
 impl Wake {
     pub fn new() -> Result<Self, std::io::Error> {
+        // SAFETY: null means default security and no name; the result is checked.
         let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         if event.is_null() {
             Err(std::io::Error::last_os_error())
@@ -28,12 +30,15 @@ impl Wake {
         }
     }
     pub fn signal(&self) {
+        // SAFETY: the shared `Event` keeps the handle open for the call.
         unsafe {
             SetEvent(self.0 .0 as HANDLE);
         }
     }
     pub fn wait(&self, timeout: Duration) {
         let handle = self.0 .0 as HANDLE;
+        // SAFETY: the count matches the one handle, which `self` keeps open.
+        // `message` is a valid MSG that PeekMessageW fills before it is used.
         unsafe {
             MsgWaitForMultipleObjectsEx(
                 1,

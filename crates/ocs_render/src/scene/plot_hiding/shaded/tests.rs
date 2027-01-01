@@ -206,7 +206,7 @@ fn a_face_has_the_colours_of_the_screen() {
     let mesh = &mut set.lods[0];
     let up = |triangle: &[u32]| triangle.iter().all(|i| mesh.verts[*i as usize][2] > 4.9);
     let own = [1.0, 0.0, 0.0, 1.0];
-    let colors = mesh.indices.chunks_exact(3).map(|triangle| up(triangle).then_some(own)).collect();
+    let colors = mesh.indices.as_chunks::<3>().0.iter().map(|triangle| up(triangle).then_some(own)).collect();
     mesh.triangle_colors = colors;
     let tones = |set: &crate::scene::model::mesh_model::MeshLodSet| {
         let faces = scene.mesh_plot_wires(&[Arc::new(set.clone())], [0.0, 0.0, 1.0], None, SHADED);

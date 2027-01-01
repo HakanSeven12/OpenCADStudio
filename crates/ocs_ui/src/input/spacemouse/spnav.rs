@@ -84,7 +84,7 @@ impl Drop for Stop {
 pub(super) fn subscription(service: &Service) -> impl Stream<Item = ()> + use<> {
     let shared = service.0.clone();
     iced::stream::channel(1, move |output: Sender<()>| async move {
-        shared.lock().unwrap().wake = Some(output);
+        lock(&shared).wake = Some(output);
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
         let _stop = Stop(
@@ -115,10 +115,9 @@ fn run(shared: &Mutex<Bridge>, stop: &AtomicBool) {
                             if filled == buffer.len() {
                                 filled = 0;
                                 let data = std::array::from_fn(|i| {
-                                    let bytes = buffer[i * 4..i * 4 + 4].try_into().unwrap();
-                                    i32::from_ne_bytes(bytes)
+                                    i32::from_ne_bytes(std::array::from_fn(|b| buffer[i * 4 + b]))
                                 });
-                                event(&mut shared.lock().unwrap(), data);
+                                event(&mut lock(shared), data);
                             }
                         }
                         Err(e)

@@ -210,7 +210,8 @@ impl EdgeProjection {
     /// coordinates; `None` behind the eye.
     fn raster_ndc(&self, p: DVec3) -> Option<(RasterPoint, DVec3)> {
         let clip = self.clip(p);
-        if !(clip.w > 1e-12) {
+        let in_front = clip.w > 1e-12;
+        if !in_front {
             return None;
         }
         let ndc = clip.truncate() / clip.w;
@@ -328,7 +329,7 @@ impl EdgeVisibility {
         let mut pairs: Vec<(usize, DVec3, DVec3, f64)> = Vec::new();
         let mut total = 0.0;
         for (index, source) in sources.iter().enumerate() {
-            for triple in source.points.chunks_exact(3) {
+            for triple in source.points.as_chunks::<3>().0 {
                 let (a, b) = (DVec3::from_array(triple[0]), DVec3::from_array(triple[1]));
                 if !a.is_finite() || !b.is_finite() || a == b {
                     continue;
@@ -574,8 +575,8 @@ fn join_pieces(pieces: Vec<[[f64; 2]; 2]>, tolerance: f64) -> Vec<Vec<[f64; 2]>>
     };
     let mut ends: HashMap<(i64, i64), Vec<(usize, usize)>> = HashMap::new();
     for (index, piece) in pieces.iter().enumerate() {
-        for end in 0..2 {
-            ends.entry(key(piece[end])).or_default().push((index, end));
+        for (end, point) in piece.iter().enumerate() {
+            ends.entry(key(*point)).or_default().push((index, end));
         }
     }
     let mut used = vec![false; pieces.len()];
@@ -595,11 +596,11 @@ fn join_pieces(pieces: Vec<[[f64; 2]; 2]>, tolerance: f64) -> Vec<Vec<[f64; 2]>>
         let mut line: std::collections::VecDeque<[f64; 2]> =
             pieces[start].iter().copied().collect();
         // Forward from the back, then backward from the front.
-        while let Some((index, end)) = next(*line.back().unwrap(), &used) {
+        while let Some((index, end)) = line.back().and_then(|&point| next(point, &used)) {
             used[index] = true;
             line.push_back(pieces[index][1 - end]);
         }
-        while let Some((index, end)) = next(*line.front().unwrap(), &used) {
+        while let Some((index, end)) = line.front().and_then(|&point| next(point, &used)) {
             used[index] = true;
             line.push_front(pieces[index][1 - end]);
         }
@@ -611,7 +612,8 @@ fn join_pieces(pieces: Vec<[[f64; 2]; 2]>, tolerance: f64) -> Vec<Vec<[f64; 2]>>
 /// Douglas–Peucker: drop the points of `line` within `chord` of the chord
 /// between the points kept around them.
 fn simplify(line: &[[f64; 2]], chord: f64) -> Vec<[f64; 2]> {
-    if line.len() <= 2 || !(chord > 0.0) {
+    let coarser = chord > 0.0;
+    if line.len() <= 2 || !coarser {
         return line.to_vec();
     }
     let mut keep = vec![false; line.len()];

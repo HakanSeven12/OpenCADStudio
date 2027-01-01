@@ -877,10 +877,14 @@ impl Ribbon {
                 match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
-                    | RibbonItem::LargeTool(tool) => tips.push(self.tool_tip(scope, tool)),
+                    | RibbonItem::LargeTool(tool)
+                    | RibbonItem::MediumTool { tool, .. } => {
+                        tips.push(self.tool_tip(scope, tool))
+                    }
                     RibbonItem::Dropdown { id, .. }
                     | RibbonItem::LabeledDropdown { id, .. }
-                    | RibbonItem::LargeDropdown { id, .. } => {
+                    | RibbonItem::LargeDropdown { id, .. }
+                    | RibbonItem::MediumDropdown { id, .. } => {
                         tips.push(self.dropdown_tip(scope, id))
                     }
                     RibbonItem::ToolGrid { columns } => tips.extend(
@@ -987,10 +991,14 @@ impl Ribbon {
                 Part::Item { item, .. } => match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
-                    | RibbonItem::LargeTool(tool) => tips.push(self.tool_tip(scope, tool)),
+                    | RibbonItem::LargeTool(tool)
+                    | RibbonItem::MediumTool { tool, .. } => {
+                        tips.push(self.tool_tip(scope, tool))
+                    }
                     RibbonItem::Dropdown { id, items, .. }
                     | RibbonItem::LabeledDropdown { id, items, .. }
-                    | RibbonItem::LargeDropdown { id, items, .. } => {
+                    | RibbonItem::LargeDropdown { id, items, .. }
+                    | RibbonItem::MediumDropdown { id, items, .. } => {
                         let held = if slide {
                             items.first().map_or("", |(command, _, _)| *command)
                         } else {
@@ -1096,6 +1104,7 @@ impl Ribbon {
                         RibbonItem::Tool(tool)
                         | RibbonItem::LabeledTool(tool)
                         | RibbonItem::LargeTool(tool)
+                        | RibbonItem::MediumTool { tool, .. }
                             if tool.id == target =>
                         {
                             return crate::t!(tool.label).into_owned();
@@ -1103,6 +1112,7 @@ impl Ribbon {
                         RibbonItem::Dropdown { id, items, .. }
                         | RibbonItem::LabeledDropdown { id, items, .. }
                         | RibbonItem::LargeDropdown { id, items, .. }
+                        | RibbonItem::MediumDropdown { id, items, .. }
                             if *id == target =>
                         {
                             return items
@@ -1181,6 +1191,7 @@ impl Ribbon {
                     RibbonItem::Dropdown { id, items, .. }
                     | RibbonItem::LabeledDropdown { id, items, .. }
                     | RibbonItem::LargeDropdown { id, items, .. }
+                    | RibbonItem::MediumDropdown { id, items, .. }
                         if *id == open =>
                     {
                         Some((*id, items))
@@ -1248,6 +1259,7 @@ impl Ribbon {
         };
         let mut out = match &self.keytips {
             Some(state) => json!({
+                "ok": true,
                 "active": true,
                 "level": if state.top { "tabs" } else if self.open_dropdown.is_some() { "items" } else { "tab" },
                 "tab": self.modules.get(self.active).map(|m| m.id()),
@@ -1256,7 +1268,7 @@ impl Ribbon {
                 "typed": state.typed,
                 "tips": self.keytip_list().iter().filter(|tip| tip.code.is_some()).map(entry).collect::<Vec<_>>(),
             }),
-            None => json!({"active": false}),
+            None => json!({"ok": true, "active": false}),
         };
         if all {
             let tabs: Vec<_> = (0..self.modules.len())
@@ -1463,16 +1475,25 @@ pub fn text_width(content: &str, size: f32, font: iced::Font) -> f32 {
     .width
 }
 
+/// The size, font and colour of a text drawn on the ribbon.
+struct TextLook {
+    size: f32,
+    font: iced::Font,
+    color: Color,
+}
+
 fn draw_text(
     renderer: &mut Renderer,
     content: &str,
     at: Point,
-    size: f32,
-    font: iced::Font,
-    color: Color,
-    centered: bool,
+    look: TextLook,
     clip: Rectangle,
 ) {
+    let TextLook {
+        size,
+        font,
+        color,
+    } = look;
     renderer.fill_text(
         advanced_text::Text {
             content: content.to_string(),
@@ -1480,11 +1501,7 @@ fn draw_text(
             size: Pixels(size),
             line_height: advanced_text::LineHeight::default(),
             font,
-            align_x: if centered {
-                advanced_text::Alignment::Center
-            } else {
-                advanced_text::Alignment::Left
-            },
+            align_x: advanced_text::Alignment::Left,
             align_y: iced::alignment::Vertical::Center,
             shaping: advanced_text::Shaping::Advanced,
             wrapping: advanced_text::Wrapping::None,
@@ -1630,10 +1647,11 @@ impl overlay::Overlay<Message, Theme, Renderer> for KeyTipOverlay<'_> {
                         renderer,
                         done,
                         Point::new(left, pill.center_y() - 0.5),
-                        PILL_TEXT,
-                        font,
-                        ink.scale_alpha(0.45),
-                        false,
+                        TextLook {
+                            size: PILL_TEXT,
+                            font,
+                            color: ink.scale_alpha(0.45),
+                        },
                         clip,
                     );
                 }
@@ -1641,10 +1659,11 @@ impl overlay::Overlay<Message, Theme, Renderer> for KeyTipOverlay<'_> {
                     renderer,
                     rest,
                     Point::new(left + done_w, pill.center_y() - 0.5),
-                    PILL_TEXT,
-                    font,
-                    ink,
-                    false,
+                    TextLook {
+                        size: PILL_TEXT,
+                        font,
+                        color: ink,
+                    },
                     clip,
                 );
                 shown.push(anchor.clone());
@@ -1698,10 +1717,11 @@ fn draw_bar(renderer: &mut Renderer, theme: &Theme, parts: &[String; 3]) {
             renderer,
             part,
             Point::new(x, y),
-            BAR_TEXT,
-            part_font,
-            color,
-            false,
+            TextLook {
+                size: BAR_TEXT,
+                font: part_font,
+                color,
+            },
             bar,
         );
         x += text_width(part, BAR_TEXT, part_font) + 18.0;

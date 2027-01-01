@@ -290,9 +290,12 @@ fn bodies_of(part: &[Triangle]) -> Vec<Body> {
     bodies
 }
 
+/// Adds a face's edges to the list.
+type EdgesOf<'a> = dyn Fn(&[u32; 3], &mut Vec<(u32, u32)>) + 'a;
+
 /// Which faces to turn so that all of a closed body run alike; none when that
 /// cannot be done.
-fn turns(all: &[u32], faces: &[[u32; 3]], around: &HashMap<(u32, u32), Vec<(u32, bool)>>, edges: &dyn Fn(&[u32; 3], &mut Vec<(u32, u32)>)) -> Option<HashMap<u32, bool>> {
+fn turns(all: &[u32], faces: &[[u32; 3]], around: &HashMap<(u32, u32), Vec<(u32, bool)>>, edges: &EdgesOf) -> Option<HashMap<u32, bool>> {
     let mut turned: HashMap<u32, bool> = HashMap::from([(all[0], false)]);
     let mut waiting = vec![all[0]];
     let mut some = Vec::new();

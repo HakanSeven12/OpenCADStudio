@@ -142,6 +142,20 @@ impl OpenCADStudio {
             return None;
         }
         let action = words.next().unwrap_or("");
+        // Separate splits an existing hatch there and then; for a new one it is
+        // a setting.
+        if action == "SEPARATE" {
+            let command = self.tabs.get(self.active_tab).and_then(|tab| tab.active_cmd.as_ref());
+            let editing = command
+                .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
+                .is_some();
+            if editing && self.running_hatch_settings().is_some() {
+                return Some(self.separate_hatch_now(true));
+            }
+            if self.running_hatch_settings().is_none() && self.selected_hatch().is_some() {
+                return Some(self.separate_hatch_now(false));
+            }
+        }
         // A hatch that is only selected: OK and Cancel let go of it, the
         // panel's switch stands alone, and a change starts its edit.
         if self.running_hatch_settings().is_none() && self.selected_hatch().is_some() {

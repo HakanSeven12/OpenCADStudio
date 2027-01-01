@@ -20,6 +20,8 @@ pub mod dimension;
 pub mod endpoint_join;
 pub mod helix;
 pub mod line_union;
+#[cfg(test)]
+mod measure_tests;
 pub mod lengthen;
 pub mod nurbs;
 #[cfg(feature = "nlib")]

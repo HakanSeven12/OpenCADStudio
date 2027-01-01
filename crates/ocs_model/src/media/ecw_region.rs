@@ -230,7 +230,7 @@ impl RegionDecoder for EcwRegionDecoder {
                         let mut row = vec![0; w as usize * channels];
                         for out in lines.chunks_exact_mut(line) {
                             reader.read_row(&mut row).map_err(|e| e.to_string())?;
-                            for (to, from) in out.chunks_exact_mut(4).zip(row.chunks_exact(channels))
+                            for (to, from) in out.as_chunks_mut::<4>().0.iter_mut().zip(row.chunks_exact(channels))
                             {
                                 let rgb = if channels == 1 { [from[0]; 3] } else { [from[0], from[1], from[2]] };
                                 to.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
@@ -273,9 +273,9 @@ mod tests {
                 fetch,
             )
             .unwrap();
-            for (p, pixel) in rgba.chunks_exact(4).enumerate() {
+            for (p, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
                 let p = p as u32;
-                assert_eq!(pixel, sample(x + p % w * step, y + p / w * step));
+                assert_eq!(*pixel, sample(x + p % w * step, y + p / w * step));
             }
         };
         check(220, 220, 80, 80, 1);

@@ -1,11 +1,9 @@
-use super::*;
+//! Tests for a double click that opens no editor: the entity the
+//! double click resolved reaches the loaded plugins once as an
+//! `EntityActivated` notification (notification gate: only endpoints whose
+//! manifest declares the gate version receive it). A double click that
+//! starts a command or takes an editor never sends it.
 
-/// Tests for a double click that opens no editor: the entity the
-/// double click resolved reaches the loaded plugins once as an
-/// `EntityActivated` notification (notification gate: only endpoints whose
-/// manifest declares the gate version receive it). A double click that
-/// starts a command or takes an editor never sends it.
-mod entity_activated_tests {
 use crate::app::{Message, OpenCADStudio};
 use crate::plugin::v4_support::take_test_dispatch_log;
 use crate::ui::command_line::CommandLineMsg;
@@ -190,5 +188,4 @@ fn a_double_click_on_an_unregistered_entity_reports_the_unknown_kind() {
         )],
         "an unregistered kind reports unknown"
     );
-}
 }

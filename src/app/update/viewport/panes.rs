@@ -116,17 +116,16 @@ impl OpenCADStudio {
             .then_some((table, cell))
     }
 
-    pub(in crate::app) fn selection_click_hit(
+    pub(super) fn selection_click_hit(
         &self,
         i: usize,
         p: Point,
         context: crate::command::PointPickContext,
         click_candidates: &crate::scene::pick::interaction_index::InteractionCandidates,
         candidate_handles: Option<&rustc_hash::FxHashSet<Handle>>,
-        t_arm: Option<Instant>,
-        candidate_ms: f64,
-        handles_ms: f64,
+        timing: ClickTiming,
     ) -> Option<Handle> {
+        let ClickTiming { armed: t_arm, candidate_ms, handles_ms } = timing;
         let crate::command::PointPickContext {
             view: view_rot,
             eye,
@@ -137,9 +136,7 @@ impl OpenCADStudio {
         let mut hit = scene::pick::hit_test::click_hit(
             p,
             click_candidates,
-            view_rot,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot, eye },
             self.tabs[i].scene.lineweights_shown(),
             pick_aperture,
             &self.tabs[i].scene.draw_depth_map(),
@@ -160,9 +157,7 @@ impl OpenCADStudio {
             hit = scene::pick::hit_test::click_hit_hatch(
                 p,
                 &hatches,
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 pick_aperture,
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles,
@@ -176,9 +171,7 @@ impl OpenCADStudio {
             hit = scene::pick::hit_test::click_hit_insert_hatch(
                 p,
                 self.tabs[i].scene.insert_hatches_for_click().as_ref(),
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 pick_aperture,
                 &self.tabs[i].scene.draw_depth_map(),
                 candidate_handles,
@@ -194,9 +187,7 @@ impl OpenCADStudio {
             hit = self.solid_select_hit(
                 i,
                 p,
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 candidate_handles,
                 pick_aperture,
             );
@@ -244,7 +235,14 @@ impl OpenCADStudio {
             bounds,
             aperture_px,
         };
-        self.selection_click_hit(i, p, context, &candidates, handles.as_ref(), None, 0.0, 0.0)
+        self.selection_click_hit(
+            i,
+            p,
+            context,
+            &candidates,
+            handles.as_ref(),
+            ClickTiming::default(),
+        )
     }
 
     /// The topmost object drawn under `p`.
@@ -275,9 +273,7 @@ impl OpenCADStudio {
         let hit = scene::pick::hit_test::click_hit(
             p,
             &candidates,
-            view_rot,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot, eye },
             scene.lineweights_shown(),
             aperture,
             &scene.draw_depth_map(),
@@ -445,16 +441,13 @@ impl OpenCADStudio {
                 (camera.view_proj_rte(bounds), camera.eye())
             }
         };
-        self.drafting_point(i, local, world, base, view_rot, eye, bounds)
+        self.drafting_point(i, local, world, base, PaneView { bounds, view_rot, eye })
             .map_or(world, |(point, _)| point)
     }
 
     pub(in crate::app) fn set_cursor_for_press(&mut self, position: Point) {
         let i = self.active_tab;
-        if let Some(command) = self.tabs[i].active_cmd.as_mut() {
-            if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
-            if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
-        }
+        self.push_modifier_keys_to_cmd(i);
         // This position supersedes anything the gate withheld; answering the
         // older one after the press would send the cursor backwards, the
         // hazard `on_snap_dwell_tick` documents for its own replay.

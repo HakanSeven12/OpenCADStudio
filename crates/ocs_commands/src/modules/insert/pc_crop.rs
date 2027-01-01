@@ -70,6 +70,12 @@ pub struct PointCloudCropCommand {
     view: (DVec3, DVec3),
 }
 
+impl Default for PointCloudCropCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PointCloudCropCommand {
     pub fn new() -> Self {
         Self {
@@ -235,7 +241,7 @@ impl PointCloudCropCommand {
         })
     }
 
-    fn to_keep(&mut self) -> CmdResult {
+    fn ask_keep(&mut self) -> CmdResult {
         self.step = Step::Keep;
         CmdResult::NeedPoint
     }
@@ -338,7 +344,7 @@ impl CadCommand for PointCloudCropCommand {
             }
             Step::RectSecond => {
                 self.points.push(pt);
-                self.to_keep()
+                self.ask_keep()
             }
             Step::PolyFirst => {
                 self.points = vec![pt];
@@ -356,7 +362,7 @@ impl CadCommand for PointCloudCropCommand {
             }
             Step::Radius => {
                 self.points.push(pt);
-                self.to_keep()
+                self.ask_keep()
             }
             _ => CmdResult::NeedPoint,
         }
@@ -380,7 +386,7 @@ impl CadCommand for PointCloudCropCommand {
                     Some(radius) => {
                         let center = self.points[0];
                         self.points.push(center + self.view.0 * radius);
-                        self.to_keep()
+                        self.ask_keep()
                     }
                     None => CmdResult::ReportError(REQUIRED.to_string()),
                 }
@@ -393,7 +399,7 @@ impl CadCommand for PointCloudCropCommand {
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
             // A polygon of three points or more is closed by Enter.
-            Step::PolyNext if self.points.len() >= 3 => self.to_keep(),
+            Step::PolyNext if self.points.len() >= 3 => self.ask_keep(),
             Step::Keep => self.keep(""),
             Step::Select => CmdResult::Cancel,
             _ => CmdResult::ReportError(REQUIRED.to_string()),
@@ -455,6 +461,16 @@ impl CadCommand for PointCloudCropCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PointCloudCropCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::RectSecond)
     }
 }
 

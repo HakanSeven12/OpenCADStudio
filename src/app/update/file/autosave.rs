@@ -191,7 +191,7 @@ impl OpenCADStudio {
                     (time, entry.path())
                 })
                 .collect();
-        copies.sort_by(|a, b| b.0.cmp(&a.0));
+        copies.sort_by_key(|copy| std::cmp::Reverse(copy.0));
         copies.into_iter().map(|(_, path)| path).collect()
     }
 
@@ -246,12 +246,14 @@ impl OpenCADStudio {
             let target = self.autosave_target(i);
             tasks.push(self.queue_native_save(
                 i,
-                target,
-                version,
-                crate::app::SavePurpose::Autosave,
-                crate::app::SaveContinuation::None,
-                false,
-                false,
+                crate::app::NativeSave {
+                    path: target,
+                    version,
+                    purpose: crate::app::SavePurpose::Autosave,
+                    continuation: crate::app::SaveContinuation::None,
+                    set_current_path: false,
+                    check_external_change: false,
+                },
             ));
         }
         Task::batch(tasks)
@@ -626,10 +628,6 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(dir) = autosave_session_dir() {
             let _ = std::fs::remove_file(dir.join(format!("{}.tabs", autosave_session())));
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        for path in &self.sheet_sets.sheet_set.locks {
-            crate::app::commands::sheet_set::release_lock(path);
         }
         // Web counterpart: drop each open tab's OPFS snapshot, plus any
         // removes a save deferred while a snapshot round was still writing.

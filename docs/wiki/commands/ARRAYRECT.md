@@ -18,9 +18,10 @@ A preview of the copies follows each value you enter. The array is created after
 |---|---|
 | **Associative** (`AS`) | Switches between an associative array (Yes) and separate copies (No). The button shows the current setting. |
 | **Basepoint** (`B`) | Asks for the base point of an associative array: pick it, or type it in the current UCS. Enter keeps the point the array would use anyway. |
+| **Levels** (`L`) | Asks how many levels the array has and how far apart they are, along the Z axis of the current UCS. Then the command goes on with the question it was at. |
 
 ## Notes
-- `ARRAY` runs the same command.
+- [`ARRAY`](ARRAY-Command) asks for the type of array first.
 - Rows run along the Y axis and columns along the X axis of the current UCS. Negative spacing places copies in the other direction.
 - The counts, spacings and the Associative setting are remembered for the next time.
 - An associative array is one object. Select it to change counts and spacing with its grips or in the Properties palette, and use [`ARRAYEDIT`](ARRAYEDIT-Command) to edit its source objects or single items.

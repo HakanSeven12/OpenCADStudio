@@ -464,6 +464,11 @@ mod tests {
             self.sysvars.get(&name.to_ascii_uppercase()).cloned()
         }
         fn set_system_variable(&mut self, name: &str, value: ocs_plugin_api::host::HostSettingValue) -> Result<ocs_plugin_api::host::HostSettingValue, String> {
+            let text = match &value {
+                ocs_plugin_api::host::HostSettingValue::Number(n) => n.to_string(),
+                ocs_plugin_api::host::HostSettingValue::Text(t) => t.clone(),
+            };
+            self.commands.push(format!("SETVAR {} {text}", name.to_ascii_uppercase()));
             self.sysvars.insert(name.to_ascii_uppercase(), value.clone());
             Ok(value)
         }
@@ -1177,6 +1182,41 @@ mod tests {
         }
     }
 
+    /// A civil surface: found by its type, its name and levels.
+    #[test]
+    fn civil_surfaces_answer_through_vla() {
+        use ocs_plugin_api::host::codec::classes::aec::civil as c3d;
+        let mut host = MockHost::new();
+        let square = |z: [f64; 4]| {
+            let at = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+            [0, 1, 2, 3].map(|i| ocs_plugin_api::host::codec::types::Vector3::new(at[i].0, at[i].1, z[i]))
+        };
+        let mut add = |name: &str, z: [f64; 4]| {
+            c3d::add_tin_surface_from_triangles(&mut host.doc, name, &square(z), &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap()
+        };
+        let base = add("EG", [100.0, 110.0, 110.0, 100.0]);
+        add("FG", [105.0; 4]);
+        let plugin = OpenCadLispPlugin;
+        let load = format!("(setq eg (vlax-ename->vla-object (handent \"{:X}\")))", base.value());
+        assert!(plugin.dispatch(&mut host, &load));
+        let cases = [
+            ("(sslength (ssget \"X\" '((0 . \"AECC_TIN_SURFACE\"))))", "2"),
+            ("(cdr (assoc 0 (entget (vlax-vla-object->ename eg))))", "\"AECC_TIN_SURFACE\""),
+            ("(list (vla-get-name eg) (vla-get-objectname eg))", "(\"EG\" \"AeccDbSurfaceTin\")"),
+            ("(vlax-invoke eg 'FindElevationAtXY 2.5 7)", "102.5"),
+            ("(vlax-invoke-method eg 'FindElevationAtXY 10 10)", "110.0"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'vlax-invoke (list eg 'FindElevationAtXY 11 5)))", "T"),
+            ("(list (vlax-get eg 'MinElevation) (vlax-get-property (vlax-get eg 'Statistics) 'MaxElevation))", "(100.0 110.0)"),
+            ("(vl-catch-all-error-p (vl-catch-all-apply 'vlax-get (list eg 'CutVolume)))", "T"),
+            ("(list (vlax-property-available-p eg 'AREA3D) (vlax-method-applicable-p eg 'FindElevationAtXY))", "(T T)"),
+        ];
+        for (expr, want) in cases {
+            host.outputs.clear();
+            assert!(plugin.dispatch(&mut host, expr), "{expr}: {:?}", host.errors);
+            assert_eq!(host.outputs.last().map(|s| s.as_str()), Some(want), "{expr}");
+        }
+    }
+
     #[test]
     fn view_variables_come_from_the_host_view() {
         use ocs_plugin_api::host::HostSettingValue::{Number, Text};
@@ -1679,7 +1719,7 @@ mod tests {
         // 1. OCS command line should ONLY receive the concise function error, with no multi-line output clutter
         assert_eq!(
             host.errors,
-            vec!["OpenCAD LISP Error in CALC-OFFSET: Type error in +: expected number, got \"not-a-number\" [(+ BASE DELTA)]".to_string()],
+            vec!["OpenCAD LISP Error in CALC-OFFSET: Type error in +: expected number, got \"not-a-number\" [(+ BASE DELTA)] (line 3)".to_string()],
             "Expected concise function error on OCS command line, got: {:?}",
             host.errors
         );
@@ -2405,6 +2445,123 @@ mod tests {
             "expected (command \"LINE\") to invoke native host LINE, got {:?}",
             host.commands
         );
+    }
+
+    #[test]
+    fn activex_submodules_end_to_end_parity() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, code: &str| {
+            host.outputs.clear();
+            assert!(plugin.dispatch(host, code), "failed: {code}");
+            host.outputs.last().cloned().unwrap_or_default().trim().to_string()
+        };
+
+        // activex_block: layout blocks return IsLayout=:vlax-true, IsXRef=:vlax-false, Origin=(0 0 0).
+        assert!(plugin.dispatch(&mut host, "(setq _doc (vla-get-ActiveDocument (vlax-get-acad-object)))"));
+        assert!(plugin.dispatch(&mut host, r#"(setq _mb (vla-get-Block (vla-item (vla-get-Layouts _doc) "Model")))"#));
+        assert_eq!(show(&mut host, "(vla-get-IsLayout _mb)"), ":vlax-true");
+        assert_eq!(show(&mut host, "(vla-get-IsXRef _mb)"), ":vlax-false");
+        assert_eq!(show(&mut host, "(vla-get-Origin _mb)"), "(0.0 0.0 0.0)");
+
+        // activex_groups & activex_layouts: Variant(SafeArray) works for AppendItems, RemoveItems, CopyObjects.
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _ms (vla-get-ModelSpace _doc)
+                       _ln (vla-AddLine _ms (vlax-3d-point 0 0 0) (vlax-3d-point 5 0 0))
+                       _grp (vla-Add (vla-get-Groups _doc) "G_PARITY")
+                       _sa (vlax-make-safearray vlax-vbObject '(0 . 0)))
+                 (vlax-safearray-put-element _sa 0 _ln)
+                 (vla-AppendItems _grp (vlax-make-variant _sa)))"#
+        ));
+        assert_eq!(show(&mut host, "(vla-get-Count _grp)"), "1");
+        assert!(plugin.dispatch(&mut host, "(vla-RemoveItems _grp (vlax-make-variant _sa))"));
+        assert_eq!(show(&mut host, "(vla-get-Count _grp)"), "0");
+
+        // activex_layouts: CopyObjects accepts Variant(SafeArray) and PaperSpace owner.
+        assert!(plugin.dispatch(&mut host, "(setq _copied (vla-CopyObjects _doc (vlax-make-variant _sa) (vla-get-PaperSpace _doc)))"));
+        assert_eq!(show(&mut host, "(length (vlax-safearray->list _copied))"), "1");
+
+        // activex_hatch: AppendOuterLoop accepts SafeArray and Variant(SafeArray).
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _cir (vla-AddCircle _ms (vlax-3d-point 0 0 0) 5.0)
+                       _h (vla-AddHatch _ms 1 "SOLID" :vlax-false)
+                       _hsa (vlax-make-safearray vlax-vbObject '(0 . 0)))
+                 (vlax-safearray-put-element _hsa 0 _cir)
+                 (vla-AppendOuterLoop _h (vlax-make-variant _hsa))
+                 (vla-Evaluate _h))"#
+        ));
+        assert_eq!(show(&mut host, "(vla-get-NumberOfLoops _h)"), "1");
+    }
+
+    #[test]
+    fn activex_bulged_offset_and_3d_ocs_host_roundtrip() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, code: &str| {
+            host.outputs.clear();
+            assert!(plugin.dispatch(host, code), "failed: {code}");
+            host.outputs.last().cloned().unwrap_or_default().trim().to_string()
+        };
+
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _ms (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))))
+                 (setq _el (vla-AddEllipse _ms '(95.0 5.0 0.0) '(6.0 0.0 0.0) 0.5))
+                 (vla-Rotate3D _el '(95.0 5.0 0.0) '(101.0 5.0 0.0) (/ pi 2.0))
+                 (setq _st (vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0 0.0 10.0)))
+                 (vla-put-Closed _st :vlax-true)
+                 (vla-SetBulge _st 1 1.0)
+                 (vla-SetBulge _st 3 1.0)
+                 (setq _st_out (car (vlax-safearray->list (vla-Offset _st 1.0))))
+                 (setq _c (vla-AddCircle _ms '(5.0 0.0 0.0) 2.0))
+                 (vla-Rotate3D _c '(0.0 0.0 0.0) '(0.0 1.0 0.0) (/ pi 2.0))
+                 (setq _arc (vla-AddArc _ms '(0.0 0.0 4.0) 5.0 0.0 (/ pi 2.0)))
+                 (setq _arcm (vla-Mirror3D _arc '(0.0 0.0 0.0) '(1.0 0.0 0.0) '(0.0 1.0 0.0))))"#
+        ));
+        assert_eq!(show(&mut host, "(< (abs (+ (cadr (vla-get-Normal _el)) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (- (vla-GetBulge _st_out 1) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (- (car (vla-get-Normal _c)) 1.0)) 1e-6)"), "T");
+        assert_eq!(show(&mut host, "(< (abs (+ (caddr (vla-get-Normal _arcm)) 1.0)) 1e-6)"), "T");
+
+        // Verify every Space Add* constructor succeeds end-to-end through the real host ent_make pipeline.
+        for call in [
+            "(vla-AddLine _ms '(0 0 0) '(10 0 0))",
+            "(vla-AddCircle _ms '(0 0 0) 5.0)",
+            "(vla-AddArc _ms '(0 0 0) 5.0 0.0 1.5)",
+            "(vla-AddEllipse _ms '(0 0 0) '(6 0 0) 0.5)",
+            "(vla-AddRay _ms '(0 0 0) '(1 0 0))",
+            "(vla-AddXline _ms '(0 0 0) '(1 1 0))",
+            "(vla-AddSolid _ms '(0 0 0) '(1 0 0) '(0 1 0) '(1 1 0))",
+            "(vla-Add3DFace _ms '(0 0 0) '(1 0 0) '(1 1 0))",
+            "(vla-AddPolyline _ms '(0.0 0.0 0.0 5.0 0.0 0.0 5.0 5.0 0.0))",
+            "(vla-Add3DPoly _ms '(0.0 0.0 0.0 5.0 0.0 1.0 5.0 5.0 2.0))",
+            "(vla-AddSpline _ms '(0.0 0.0 0.0 5.0 5.0 0.0 10.0 0.0 0.0) '(1.0 0.0 0.0) '(1.0 0.0 0.0))",
+            r#"(vla-AddAttribute _ms 2.5 0 "Prompt:" '(0 0 0) "TAG1" "VAL1")"#,
+            "(vla-AddLeader _ms '(0.0 0.0 0.0 5.0 5.0 0.0) nil 2)",
+            r#"(vla-AddText _ms "Hello" '(0 0 0) 2.5)"#,
+            r#"(vla-AddMText _ms '(0 0 0) 10.0 "Multi")"#,
+            "(vla-AddPoint _ms '(1 2 3))",
+            "(vla-AddLightWeightPolyline _ms '(0.0 0.0 10.0 0.0 10.0 10.0))",
+            "(vla-AddTable _ms '(0 0 0) 3 2 5.0 10.0)",
+            r#"(vla-AddHatch _ms 1 "SOLID" :vlax-false)"#,
+            "(vla-AddDimAligned _ms '(0 0 0) '(10 0 0) '(5 3 0))",
+            "(vla-AddDimArc _ms '(0 0 0) '(5 0 0) '(0 5 0) '(4 4 0))",
+            "(vla-AddDimRotated _ms '(0 0 0) '(10 0 0) '(5 3 0) 0.0)",
+        ] {
+            host.errors.clear();
+            assert!(
+                plugin.dispatch(&mut host, call) && host.errors.is_empty(),
+                "Add* call failed: {call} -> {:?}",
+                host.errors
+            );
+        }
     }
 }
 

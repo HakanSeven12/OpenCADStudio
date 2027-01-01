@@ -172,11 +172,11 @@ fn quad_icon(icon: &QuadIcon) -> Element<'static, Message> {
 /// building a handle (`from_memory`) copies the bytes and hashes them, and
 /// this turns both into a once-per-artwork cost instead of per tile per
 /// frame — the renderer's parsed-tree cache then keeps per-handle ids.
-static OWNED_SVG_HANDLES: std::sync::OnceLock<
-    std::sync::Mutex<
-        rustc_hash::FxHashMap<usize, (std::sync::Arc<[u8]>, iced::advanced::svg::Handle)>,
-    >,
-> = std::sync::OnceLock::new();
+static OWNED_SVG_HANDLES: std::sync::OnceLock<std::sync::Mutex<HandlesByArtwork>> =
+    std::sync::OnceLock::new();
+
+type HandlesByArtwork =
+    rustc_hash::FxHashMap<usize, (std::sync::Arc<[u8]>, iced::advanced::svg::Handle)>;
 
 fn owned_svg_handle(bytes: &std::sync::Arc<[u8]>) -> iced::advanced::svg::Handle {
     let mut handles = OWNED_SVG_HANDLES

@@ -127,7 +127,7 @@ pub fn expand_stubs(wires: &[WireModel]) -> std::borrow::Cow<'_, [WireModel]> {
 /// block reference or dimension on one: a viewport freezing the layer of a
 /// reference inside a block hides all it draws.
 fn shown_on_a_hidden_layer(wire: &WireModel, hidden: &impl Fn(&str) -> bool) -> bool {
-    wire.effective_layer_str().is_some_and(|layer| hidden(layer))
+    wire.effective_layer_str().is_some_and(hidden)
         || wire
             .container_layers()
             .iter()
@@ -472,8 +472,8 @@ pub fn translated_prototype_wire(
         })));
     }
     if let Some(instance) = wire.render_instance.as_deref_mut() {
-        for axis in 0..3 {
-            instance.translation[axis] += delta[axis];
+        for (moved, delta) in instance.translation.iter_mut().zip(delta) {
+            *moved += delta;
         }
     }
     let geom = wire.geom_mut();
@@ -579,9 +579,11 @@ mod nested_stub_perf_tests {
 
     #[test]
     fn nested_stub_expands_only_local_leaves_and_combines_transforms() {
-        let mut leaf = WireModel::default();
-        leaf.name = "original".to_string().into();
-        leaf.aabb = [0.0, 0.0, 1.0, 1.0];
+        let mut leaf = WireModel {
+            name: "original".to_string().into(),
+            aabb: [0.0, 0.0, 1.0, 1.0],
+            ..Default::default()
+        };
         leaf.points = vec![[0.5, 0.5, 0.0]].into();
         leaf.key_vertices = vec![[0.5, 0.5, 0.0]];
         leaf.set_depth_override(Some(4.0));
@@ -631,8 +633,10 @@ mod nested_stub_perf_tests {
 
     #[test]
     fn nonstub_wire_is_untouched_by_near_query() {
-        let mut wire = WireModel::default();
-        wire.name = "plain".to_string().into();
+        let wire = WireModel {
+            name: "plain".to_string().into(),
+            ..Default::default()
+        };
         let mut result = Vec::new();
         expand_stub_near_into(&wire, Some([100.0, 100.0, 101.0, 101.0]), &mut result);
         assert_eq!(result.len(), 1);

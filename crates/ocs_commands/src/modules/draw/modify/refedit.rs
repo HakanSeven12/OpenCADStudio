@@ -15,7 +15,8 @@
 use crate::t;
 use document::{EntityType, Handle};
 use glam::DVec3;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -78,6 +79,9 @@ pub struct RefEditSession {
     /// are not displayed, objects not picked in Nested mode) stay in the
     /// definition untouched.
     pub extracted: Vec<Handle>,
+    /// Definition handle and initial working copy. Preserve unchanged
+    /// pictures, and any object under a non-uniform placement, on Save.
+    pub initial_copies: HashMap<Handle, (Handle, Arc<EntityType>)>,
     /// Host objects moved into the working set with REFSET Add.
     pub added: HashSet<Handle>,
     /// Working-set objects moved out to the host with REFSET Remove.
@@ -303,10 +307,9 @@ pub fn nesting_chain(
         return chain;
     };
     for _ in 0..16 {
-        let level = chain
-            .last()
-            .expect("chain starts with the top level")
-            .clone();
+        let Some(level) = chain.last().cloned() else {
+            break;
+        };
         let nearest = level_hits(document, &level)
             .into_iter()
             .filter_map(|(h, paths)| paths_distance(&paths, point).map(|d| (h, d)))
@@ -879,11 +882,9 @@ pub fn inverse_placement(t: &document::types::Transform) -> Option<document::typ
     let r = linear.m;
     let tr = [m[0][3], m[1][3], m[2][3]];
     let mut out = Matrix4::identity();
-    for row in 0..3 {
-        for col in 0..3 {
-            out.m[row][col] = r[row][col];
-        }
-        out.m[row][3] = -(r[row][0] * tr[0] + r[row][1] * tr[1] + r[row][2] * tr[2]);
+    for (out_row, r_row) in out.m.iter_mut().zip(&r) {
+        out_row[..3].copy_from_slice(r_row);
+        out_row[3] = -(r_row[0] * tr[0] + r_row[1] * tr[1] + r_row[2] * tr[2]);
     }
     Some(document::types::Transform::from_matrix(out))
 }
@@ -902,7 +903,7 @@ fn keeps_circles(transform: &document::types::Transform, normal: document::types
 /// that an uneven scale makes of it, and an ellipse that comes out round back
 /// into a circle or an arc. A circle with a thickness stays one: an ellipse
 /// cannot hold the thickness.
-fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transform) {
+pub fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transform) {
     use document::entities::Ellipse;
     use document::types::{Matrix3, Vector3};
     let round = match &*entity {
@@ -949,7 +950,7 @@ fn place_reshaping(entity: &mut EntityType, transform: &document::types::Transfo
 }
 
 /// The circle or arc that an ellipse with equal axes draws.
-fn round_ellipse(entity: &EntityType) -> Option<EntityType> {
+pub fn round_ellipse(entity: &EntityType) -> Option<EntityType> {
     use document::entities::{Arc, Circle};
     use document::types::Matrix3;
     let EntityType::Ellipse(e) = entity else {

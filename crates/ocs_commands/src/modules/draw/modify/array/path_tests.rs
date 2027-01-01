@@ -4,7 +4,7 @@ use crate::scene::assoc_array::{path_items, path_params};
 use document::entities::{Arc, Circle, Line, LwPolyline, LwVertex, Ray};
 use document::types::Vector3;
 
-const CENTER: DVec3 = DVec3::new(6_517_637.1566, 6_568_363.3497, 0.0);
+const CENTER: DVec3 = DVec3::new(6_517_637.156_6, 6_568_363.349_7, 0.0);
 const RADIUS: f64 = 0.6;
 
 fn as_vector(p: DVec3) -> Vector3 {

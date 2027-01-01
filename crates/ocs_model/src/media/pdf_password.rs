@@ -381,13 +381,11 @@ impl Security {
                 }
                 let cipher = aes::Aes128::new_from_slice(&k[..16]).ok()?;
                 let mut iv: [u8; 16] = k[16..32].try_into().ok()?;
-                for block in k1.chunks_exact_mut(16) {
+                for block in k1.as_chunks_mut::<16>().0 {
                     for (b, v) in block.iter_mut().zip(iv) {
                         *b ^= v;
                     }
-                    let Ok(block): Result<&mut aes::Block, _> = block.try_into() else {
-                        return None;
-                    };
+                    let block: &mut aes::Block = block.into();
                     cipher.encrypt_block(&mut *block);
                     iv.copy_from_slice(block);
                 }

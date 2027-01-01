@@ -73,6 +73,7 @@ impl AreaCommand {
 
     fn option(label: String, keyword: &str) -> CmdOption {
         CmdOption {
+            source_label: None,
             label,
             keyword: keyword.to_string(),
         }
@@ -575,9 +576,13 @@ mod measurement_tests {
             entity: EntityType::Circle(document::Circle::from_coords(0.0, 0.0, 0.0, radius)),
             surface_area: None,
         };
-        command.selection_entities_mut().map(|c| c.inject_selection_entities(vec![circle(2.0)]));
+        if let Some(c) = command.selection_entities_mut() {
+            c.inject_selection_entities(vec![circle(2.0)]);
+        }
         let first = command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).unwrap();
-        command.selection_entities_mut().map(|c| c.inject_selection_entities(vec![circle(3.0)]));
+        if let Some(c) = command.selection_entities_mut() {
+            c.inject_selection_entities(vec![circle(3.0)]);
+        }
         let preview = command.live_readout().and_then(|c| c.measurement_readout(DVec3::X)).unwrap();
         assert_ne!(first, preview);
         let CmdResult::Measurement(result) = command.on_enter() else {
@@ -585,7 +590,9 @@ mod measurement_tests {
         };
         assert_eq!(preview, result);
         command.on_text_input("OBJECTS");
-        command.selection_entities_mut().map(|c| c.inject_selection_entities(Vec::new()));
+        if let Some(c) = command.selection_entities_mut() {
+            c.inject_selection_entities(Vec::new());
+        }
         assert!(command.live_readout().and_then(|c| c.measurement_readout(DVec3::ZERO)).is_none());
     }
     /// AREA's result is a command-line result: DIMZIN 0 leaves the zero

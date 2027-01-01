@@ -61,8 +61,7 @@ pub fn format_date(format: &str, (year, month, day): Day) -> String {
         } else if let Some(r) = rest.strip_prefix("DD") {
             out.push_str(&format!("{day:02}"));
             rest = r;
-        } else {
-            let c = rest.chars().next().unwrap();
+        } else if let Some(c) = rest.chars().next() {
             out.push(c);
             rest = &rest[c.len_utf8()..];
         }
@@ -104,8 +103,7 @@ pub fn parse_date(format: &str, text: &str) -> Option<Day> {
             day = Some(v);
             rest_t = &rest_t[n..];
             rest_f = r;
-        } else {
-            let c = rest_f.chars().next().unwrap();
+        } else if let Some(c) = rest_f.chars().next() {
             rest_t = rest_t.strip_prefix(c)?;
             rest_f = &rest_f[c.len_utf8()..];
         }

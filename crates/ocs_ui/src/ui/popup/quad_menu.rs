@@ -631,18 +631,18 @@ mod quad_tests {
 
         // None matches only universal panels.
         assert!(QuadTarget::None.matches_applies(&[]));
-        assert!(QuadTarget::None.matches_applies(&[any.clone()]));
-        assert!(!QuadTarget::None.matches_applies(&[line.clone()]));
+        assert!(QuadTarget::None.matches_applies(std::slice::from_ref(&any)));
+        assert!(!QuadTarget::None.matches_applies(std::slice::from_ref(&line)));
 
         let hovered = QuadTarget::Hovered {
             handle: Handle::new(7),
             type_key: line.clone(),
             kind_key: None,
         };
-        assert!(hovered.matches_applies(&[line.clone()]));
-        assert!(hovered.matches_applies(&[any.clone()]));
+        assert!(hovered.matches_applies(std::slice::from_ref(&line)));
+        assert!(hovered.matches_applies(std::slice::from_ref(&any)));
         assert!(hovered.matches_applies(&[circle.clone(), line.clone()]));
-        assert!(!hovered.matches_applies(&[circle.clone()]));
+        assert!(!hovered.matches_applies(std::slice::from_ref(&circle)));
         // Type keys are matched case-insensitively (plugin class ids may drift).
         assert!(hovered.matches_applies(&["line".to_string()]));
 
@@ -650,8 +650,8 @@ mod quad_tests {
             handles: vec![Handle::new(1), Handle::new(2)],
             type_keys: vec![line.clone(), circle.clone()],
         };
-        assert!(selection.matches_applies(&[circle.clone()]));
-        assert!(selection.matches_applies(&[any.clone()]));
+        assert!(selection.matches_applies(std::slice::from_ref(&circle)));
+        assert!(selection.matches_applies(std::slice::from_ref(&any)));
         assert!(!selection.matches_applies(&["Table".to_string()]));
 
         assert!(!hovered.is_none());

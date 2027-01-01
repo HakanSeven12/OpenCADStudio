@@ -254,6 +254,31 @@ pub fn segment_index_points(entity: &EntityType, index: usize) -> Option<Vec<[f6
     (points.len() >= 2).then_some(points)
 }
 
+/// The number of segments of a polyline; 0 for an object without segments.
+pub fn part_count(entity: &EntityType) -> usize {
+    Path::of(entity).map_or(0, |path| (0..path.count()).filter(|&index| path.segment(index).len() >= 2).count())
+}
+
+/// The length along segment `index` of a polyline.
+pub fn part_length(entity: &EntityType, index: usize) -> Option<f64> {
+    let path = Path::of(entity)?;
+    (path.segment(index).len() >= 2).then(|| path.segment_length(index))
+}
+
+pub fn part_is_arc(entity: &EntityType, index: usize) -> bool {
+    match Path::of(entity) {
+        Some(Path::Planar(PlanarCurve { curve: Curve::Polyline(polyline), .. }, _)) => {
+            polyline.vertices.get(index).is_some_and(|vertex| vertex.bulge != 0.0)
+        }
+        _ => false,
+    }
+}
+
+/// The segment of a polyline nearest `point`, seen in plan.
+pub fn nearest_part(entity: &EntityType, point: DVec3) -> Option<usize> {
+    Path::of(entity)?.part_at(&SubPick { to_screen: &|p| [p.x, p.y], at: [point.x, point.y], reach: 0.0, modes: SubModes(SubModes::EDGES) })
+}
+
 /// The segment of `curve` nearest `point`, seen in plan.
 fn nearest_segment(curve: &PlanarCurve, point: DVec3) -> Option<usize> {
     Path::Planar(curve.clone(), Vec::new()).part_at(&SubPick {
@@ -1107,7 +1132,7 @@ impl Scene {
         }
         let segments = (0..n).take_while(|&k| !path.segment(k).is_empty()).count();
         let closed = segments == n && n > 0;
-        let kept = |vertices: &mut Vec<usize>| vertices.retain(|k| !picked.contains(&(k % n | VERTEX)));
+        let kept = |vertices: &mut Vec<usize>| vertices.retain(|k| !picked.contains(&((k % n) | VERTEX)));
         if !picked.iter().any(|key| key & VERTEX == 0) {
             let mut vertices: Vec<usize> = (0..n).collect();
             kept(&mut vertices);
@@ -1302,7 +1327,7 @@ fn polyline_of(entity: &EntityType, picked: &[usize], closed: bool) -> Option<En
     match (&mut piece, entity) {
         (EntityType::LwPolyline(out), EntityType::LwPolyline(from)) => {
             out.is_closed = closed;
-            out.vertices = picked.iter().map(|k| from.vertices[k % from.vertices.len()].clone()).collect();
+            out.vertices = picked.iter().map(|k| from.vertices[k % from.vertices.len()]).collect();
             (0..=last).filter(|&k| straight(k)).for_each(|k| out.vertices[k].bulge = 0.0);
         }
         (EntityType::Polyline2D(out), EntityType::Polyline2D(from)) => {

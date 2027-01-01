@@ -115,8 +115,9 @@ impl V4Client {
             VecDeque::<(Option<u64>, HostNotification)>::new(),
         ));
         let notifications_for_loop = Arc::clone(&notifications);
+        let limit = notify_queue_size();
         std::thread::spawn(move || {
-            reader_thread(reader, shared_for_reader, runner_tx, notifications)
+            reader_thread(reader, shared_for_reader, runner_tx, notifications, limit)
         });
 
         Ok(Self {
@@ -214,6 +215,7 @@ impl V4Client {
     }
 }
 
+/// Read once when a connection starts, not for every notification.
 fn notify_queue_size() -> usize {
     std::env::var("OCS_PLUGIN_NOTIFY_QUEUE_SIZE")
         .ok()
@@ -231,6 +233,7 @@ fn reader_thread(
     shared: Arc<Shared>,
     runner_tx: mpsc::Sender<RunnerFrame>,
     notifications: Arc<Mutex<NotificationQueue>>,
+    limit: usize,
 ) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut last_drop_log: Option<Instant> = None;
@@ -270,7 +273,7 @@ fn reader_thread(
                             !matches!(n, HostNotification::SelectionChangedV4 { .. })
                         });
                         queue.push_front((envelope.command_id, envelope.payload));
-                    } else if queue.len() >= notify_queue_size() {
+                    } else if queue.len() >= limit {
                         // Full: drop the newest (this one), as a bounded
                         // channel's `try_send` does; the queued items, a
                         // fronted selection change among them, stay.
@@ -1820,6 +1823,17 @@ impl HostApi for V4PluginHostApi {
         )
     }
 
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        match self.request(PluginRequest::EntityBounds {
+            entity: Box::new(entity.clone()),
+        }) {
+            Ok(PluginResponse::EntityBounds(result)) => result,
+            Ok(PluginResponse::Error(error)) => Err(error),
+            Ok(other) => Err(format!("unexpected EntityBounds response: {other:?}")),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,
@@ -2017,6 +2031,12 @@ impl V4Client {
     /// Test-only constructor that splits `stream` into a reader/writer pair
     /// and starts the reader thread without performing a handshake.
     pub(crate) fn from_stream_for_test(stream: Stream) -> Self {
+        Self::from_stream_with_limit(stream, DEFAULT_NOTIFY_QUEUE_SIZE)
+    }
+
+    /// `limit` is handed over, not set in the environment: that is shared by
+    /// all tests running at the same time.
+    fn from_stream_with_limit(stream: Stream, limit: usize) -> Self {
         let reader = stream.try_clone().expect("try_clone");
         let (runner_tx, runner_rx) = mpsc::channel();
         let shared = Arc::new(Shared {
@@ -2030,7 +2050,7 @@ impl V4Client {
         ));
         let notifications_for_loop = Arc::clone(&notifications);
         std::thread::spawn(move || {
-            reader_thread(reader, shared_for_reader, runner_tx, notifications)
+            reader_thread(reader, shared_for_reader, runner_tx, notifications, limit)
         });
         Self {
             shared,
@@ -2279,11 +2299,8 @@ mod tests {
 
     #[test]
     fn v4_client_notification_queue_drops_newest_on_overflow() {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let prev = std::env::var("OCS_PLUGIN_NOTIFY_QUEUE_SIZE").ok();
-        std::env::set_var("OCS_PLUGIN_NOTIFY_QUEUE_SIZE", "1");
         let (host_stream, mut runner_stream) = connect_pair();
-        let client = V4Client::from_stream_for_test(host_stream);
+        let client = V4Client::from_stream_with_limit(host_stream, 1);
 
         // Send two notifications; the bounded queue has capacity 1, so the
         // second one should be dropped.
@@ -2309,11 +2326,6 @@ mod tests {
         let second = client.try_recv_notification();
         assert_eq!(first.map(|(id, _)| id), Some(Some(1)));
         assert_eq!(second, None);
-
-        match prev {
-            Some(v) => std::env::set_var("OCS_PLUGIN_NOTIFY_QUEUE_SIZE", v),
-            None => std::env::remove_var("OCS_PLUGIN_NOTIFY_QUEUE_SIZE"),
-        }
     }
 
     #[test]

@@ -358,7 +358,7 @@ pub fn apply(
                 DynamicBlockData::PropertiesTable(Box::new(table)),
             )),
         );
-        authoring::append_single(&mut working, graph, slots, handle);
+        authoring::append_single(&mut working, graph, slots, handle)?;
         handle
     };
     let old_fields = previous.as_ref().map(|view| view.table.fields.as_slice());
@@ -485,13 +485,13 @@ fn ensure_grip(
                 edge: slots.edge,
             },
             handle,
-        );
+        )?;
     }
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&graph).unwrap() else {
-        unreachable!()
+    let Some(ObjectType::DynamicBlock(object)) = document.objects.get_mut(&graph) else {
+        return Err("The table parameter node is unavailable.");
     };
     let DynamicBlockData::EvaluationGraph(native) = &mut object.data else {
-        unreachable!()
+        return Err("The table parameter node is unavailable.");
     };
     let parameter_node = native
         .nodes
@@ -621,8 +621,8 @@ pub fn repair_grip_graph(
     authoring::graph::link(&mut graph, g, p)?;
     authoring::graph::link(&mut graph, p, x)?;
     authoring::graph::link(&mut graph, p, y)?;
-    let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&graph_handle).unwrap() else {
-        unreachable!()
+    let Some(ObjectType::DynamicBlock(object)) = doc.objects.get_mut(&graph_handle) else {
+        return Ok(false);
     };
     object.data = DynamicBlockData::EvaluationGraph(graph);
     Ok(true)

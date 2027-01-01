@@ -28,6 +28,8 @@ At the opposite-corner prompt:
 - The default height comes from the current text style. With an annotative style, the height is scaled by the current annotation scale.
 - After an option you return to the corner prompt, so you can set several options before you pick the box.
 
+- Justification can also be chosen in the text editor. The box stays where you drew it and the text goes to its place in it: over a cell of a title block, **Middle Center** puts the text in the middle of the cell.
+
 ### Typed values in the text editor
 - The **height**, the **box width**, the column **height**, **width** and **gutter**, and the distances of the **Paragraph** window (tab stops, indents, spacing, and an exact or at-least line spacing) are lengths in the drawing unit. A unit name converts (`25cm` in a metre drawing), and arithmetic works (`=3/2`).
 - The **width factor**, **tracking**, **line spacing factor**, **border offset factor** and the **stack size** are numbers: arithmetic works, a unit name does not. A multiple line spacing may end in `x` (`1.5x`).

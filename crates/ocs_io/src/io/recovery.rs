@@ -45,19 +45,82 @@ pub struct RecoveryReport {
     pub created_unix_seconds: u64,
 }
 
+/// The counts of the drawing's own read.
+fn push_read_stats(lines: &mut Vec<String>, stats: &document::ReadStats) {
+    lines.push(format!(
+        "Format: {}",
+        stats
+            .source_format
+            .map(|format| format.to_string())
+            .unwrap_or_else(|| "unknown".to_string())
+    ));
+    lines.push(format!("Format version: {}", stats.source_version));
+    lines.push(format!(
+        "Maintenance version: {}",
+        stats.maintenance_version
+    ));
+    lines.push(format!("Recovery mode: {}", stats.recovery_mode));
+    lines.push(format!("Stream completed: {}", stats.stream_completed));
+    lines.push(format!("Source sections: {}", stats.source_sections));
+    lines.push(format!("Observed source records: {}", stats.source_records));
+    lines.push(format!(
+        "Successfully decoded source records: {}",
+        stats.decoded_source_records
+    ));
+    lines.push(format!(
+        "Known skipped source records: {}",
+        stats.skipped_source_records
+    ));
+    lines.push(format!("Output entities: {}", stats.output_entities));
+    lines.push(format!("Output objects: {}", stats.output_objects));
+    lines.push(format!(
+        "Output table records: {}",
+        stats.output_table_records
+    ));
+}
+
+/// A drawing that opened after its reader had to repair something.
+pub struct RecoveredOpen<'a> {
+    pub tab_id: u64,
+    pub path: &'a Path,
+    pub size_bytes: u64,
+    pub source_sha256: Option<String>,
+    pub read_stats: Option<document::ReadStats>,
+    pub entities_scanned: usize,
+    pub references: &'a [XrefInfo],
+    pub notifications: &'a document::notification::NotificationCollection,
+    pub save_as_required: bool,
+    pub timings: OpenTimings,
+    pub total_ms: u32,
+}
+
+/// A drawing that did not open.
+pub struct FailedOpen {
+    pub path: Option<PathBuf>,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub source_sha256: Option<String>,
+    pub read_stats: Option<document::ReadStats>,
+    pub failure_phase: String,
+    pub error: String,
+    pub total_ms: u32,
+}
+
 impl RecoveryReport {
     pub fn recovered(
-        tab_id: u64,
-        path: &Path,
-        size_bytes: u64,
-        source_sha256: Option<String>,
-        read_stats: Option<document::ReadStats>,
-        entities_scanned: usize,
-        references: &[XrefInfo],
-        notifications: &document::notification::NotificationCollection,
-        save_as_required: bool,
-        timings: OpenTimings,
-        total_ms: u32,
+        RecoveredOpen {
+            tab_id,
+            path,
+            size_bytes,
+            source_sha256,
+            read_stats,
+            entities_scanned,
+            references,
+            notifications,
+            save_as_required,
+            timings,
+            total_ms,
+        }: RecoveredOpen,
     ) -> Self {
         let references_loaded = references
             .iter()
@@ -182,14 +245,16 @@ impl RecoveryReport {
     }
 
     pub fn failed(
-        path: Option<PathBuf>,
-        file_name: String,
-        size_bytes: u64,
-        source_sha256: Option<String>,
-        read_stats: Option<document::ReadStats>,
-        failure_phase: String,
-        error: String,
-        total_ms: u32,
+        FailedOpen {
+            path,
+            file_name,
+            size_bytes,
+            source_sha256,
+            read_stats,
+            failure_phase,
+            error,
+            total_ms,
+        }: FailedOpen,
     ) -> Self {
         let created_unix_seconds = unix_seconds();
         Self {
@@ -270,36 +335,7 @@ impl RecoveryReport {
         lines.push(String::new());
         lines.push("Summary".to_string());
         if let Some(stats) = &self.read_stats {
-            lines.push(format!(
-                "Format: {}",
-                stats
-                    .source_format
-                    .map(|format| format.to_string())
-                    .unwrap_or_else(|| "unknown".to_string())
-            ));
-            lines.push(format!("Format version: {}", stats.source_version));
-            lines.push(format!(
-                "Maintenance version: {}",
-                stats.maintenance_version
-            ));
-            lines.push(format!("Recovery mode: {}", stats.recovery_mode));
-            lines.push(format!("Stream completed: {}", stats.stream_completed));
-            lines.push(format!("Source sections: {}", stats.source_sections));
-            lines.push(format!("Observed source records: {}", stats.source_records));
-            lines.push(format!(
-                "Successfully decoded source records: {}",
-                stats.decoded_source_records
-            ));
-            lines.push(format!(
-                "Known skipped source records: {}",
-                stats.skipped_source_records
-            ));
-            lines.push(format!("Output entities: {}", stats.output_entities));
-            lines.push(format!("Output objects: {}", stats.output_objects));
-            lines.push(format!(
-                "Output table records: {}",
-                stats.output_table_records
-            ));
+            push_read_stats(&mut lines, stats);
         }
         lines.push(format!("Entities scanned: {}", self.entities_scanned));
         lines.push(format!(
@@ -322,6 +358,37 @@ impl RecoveryReport {
             "Save as new file required: {}",
             if self.save_as_required { "yes" } else { "no" }
         ));
+        self.push_references(&mut lines);
+        lines.push(String::new());
+        lines.push("Timing".to_string());
+        lines.push(format!("Parse: {} ms", self.timings.parse_ms));
+        lines.push(format!("Validation: {} ms", self.timings.purge_ms));
+        lines.push(format!("References: {} ms", self.timings.xref_ms));
+        lines.push(format!("Scene caches: {} ms", self.timings.caches_ms));
+        lines.push(format!("Geometry prep: {} ms", self.timings.finalize_ms));
+        lines.push(format!("Total: {} ms", self.total_ms));
+        self.push_diagnostics(&mut lines);
+        if let Some(error) = &self.error {
+            lines.push(String::new());
+            lines.push("Failure".to_string());
+            if let Some(phase) = &self.failure_phase {
+                lines.push(format!("Phase: {phase}"));
+            }
+            lines.push(redact_source_path(error, self.source_path.as_deref()));
+        }
+        lines.push(String::new());
+        lines.push("The source file was not modified by this operation.".to_string());
+        if self.save_as_required {
+            lines.push(
+                "Save the repaired drawing as a new file before continuing work.".to_string(),
+            );
+        }
+        lines.push(String::new());
+        lines.join("\n")
+    }
+
+    /// The references of the drawing and what was read from each.
+    fn push_references(&self, lines: &mut Vec<String>) {
         if !self.reference_details.is_empty() {
             lines.push(String::new());
             lines.push("References".to_string());
@@ -354,14 +421,10 @@ impl RecoveryReport {
                 }
             }
         }
-        lines.push(String::new());
-        lines.push("Timing".to_string());
-        lines.push(format!("Parse: {} ms", self.timings.parse_ms));
-        lines.push(format!("Validation: {} ms", self.timings.purge_ms));
-        lines.push(format!("References: {} ms", self.timings.xref_ms));
-        lines.push(format!("Scene caches: {} ms", self.timings.caches_ms));
-        lines.push(format!("Geometry prep: {} ms", self.timings.finalize_ms));
-        lines.push(format!("Total: {} ms", self.total_ms));
+    }
+
+    /// What the readers reported.
+    fn push_diagnostics(&self, lines: &mut Vec<String>) {
         if !self.diagnostics.is_empty() {
             lines.push(String::new());
             lines.push("Diagnostics".to_string());
@@ -393,23 +456,6 @@ impl RecoveryReport {
                 }
             }
         }
-        if let Some(error) = &self.error {
-            lines.push(String::new());
-            lines.push("Failure".to_string());
-            if let Some(phase) = &self.failure_phase {
-                lines.push(format!("Phase: {phase}"));
-            }
-            lines.push(redact_source_path(error, self.source_path.as_deref()));
-        }
-        lines.push(String::new());
-        lines.push("The source file was not modified by this operation.".to_string());
-        if self.save_as_required {
-            lines.push(
-                "Save the repaired drawing as a new file before continuing work.".to_string(),
-            );
-        }
-        lines.push(String::new());
-        lines.join("\n")
     }
 
     pub fn suggested_download_name(&self) -> String {
@@ -657,7 +703,7 @@ fn write_unique(directory: &Path, file_name: &str, body: &str) -> Result<PathBuf
 
 #[cfg(test)]
 mod tests {
-    use super::{report_id, RecoveryReport, RecoveryStatus};
+    use super::{report_id, FailedOpen, RecoveryReport, RecoveryStatus};
 
     #[test]
     fn report_id_includes_timestamp_and_source_fingerprint() {
@@ -673,16 +719,16 @@ mod tests {
 
     #[test]
     fn failed_report_uses_current_timestamp_in_report_id() {
-        let report = RecoveryReport::failed(
-            None,
-            "invalid.dwg".to_string(),
-            42,
-            None,
-            None,
-            "parse".to_string(),
-            "invalid drawing".to_string(),
-            7,
-        );
+        let report = RecoveryReport::failed(FailedOpen {
+            path: None,
+            file_name: "invalid.dwg".to_string(),
+            size_bytes: 42,
+            source_sha256: None,
+            read_stats: None,
+            failure_phase: "parse".to_string(),
+            error: "invalid drawing".to_string(),
+            total_ms: 7,
+        });
 
         assert_eq!(report.status, RecoveryStatus::Failed);
         assert!(report.created_unix_seconds > 0);

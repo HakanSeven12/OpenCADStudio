@@ -103,7 +103,7 @@ fn nodes_of(count: usize) -> (usize, usize) {
         // 17 points: a node with halves of 8 and 9
         return (1, 1 + half + more);
     }
-    if count % 2 == 0 {
+    if count.is_multiple_of(2) {
         (1 + 2 * half, 1 + half + more)
     } else {
         (1 + half + more, 1 + 2 * more)

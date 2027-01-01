@@ -2,8 +2,8 @@
 // transparent or draw every pixel in its stored colour.
 //
 //   Select image(s):
-//   Enter transparency mode [ON/OFF] <OFF>:     (the default is the first
-//                                                image's current mode)
+//   Enter transparency mode [ON/OFF/WHITE/SOURCE] <OFF>:
+//   The default is the first image's current on/off state.
 
 use document::Handle;
 use glam::DVec3;
@@ -14,6 +14,12 @@ pub struct TransparencyCommand {
     handles: Vec<Handle>,
     /// `None` while images are being selected; then the default mode.
     default_on: Option<bool>,
+}
+
+impl Default for TransparencyCommand {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TransparencyCommand {
@@ -32,13 +38,11 @@ impl TransparencyCommand {
         }
     }
 
-    fn apply(&mut self, on: bool) -> CmdResult {
-        let command = if on {
-            "TRANSPARENCY ON"
-        } else {
-            "TRANSPARENCY OFF"
-        };
-        CmdResult::Relaunch(command.to_string(), std::mem::take(&mut self.handles))
+    fn apply(&mut self, mode: &str) -> CmdResult {
+        CmdResult::Relaunch(
+            format!("TRANSPARENCY {mode}"),
+            std::mem::take(&mut self.handles),
+        )
     }
 }
 
@@ -50,15 +54,22 @@ impl CadCommand for TransparencyCommand {
     fn prompt(&self) -> String {
         match self.default_on {
             None => crate::t!("Select image(s):").into_owned(),
-            Some(true) => crate::t!("Enter transparency mode [ON/OFF] <ON>:").into_owned(),
-            Some(false) => crate::t!("Enter transparency mode [ON/OFF] <OFF>:").into_owned(),
+            Some(true) => {
+                crate::t!("Enter transparency mode [ON/OFF/WHITE/SOURCE] <ON>:").into_owned()
+            }
+            Some(false) => {
+                crate::t!("Enter transparency mode [ON/OFF/WHITE/SOURCE] <OFF>:").into_owned()
+            }
         }
     }
 
     fn options(&self) -> Vec<CmdOption> {
         match self.default_on {
             None => Vec::new(),
-            Some(_) => vec![CmdOption::new("ON", "ON"), CmdOption::new("OFF", "OFF")],
+            Some(_) => ["ON", "OFF", "WHITE", "SOURCE"]
+                .into_iter()
+                .map(|mode| CmdOption::new(mode, mode))
+                .collect(),
         }
     }
 
@@ -67,11 +78,11 @@ impl CadCommand for TransparencyCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let default_on = self.default_on?;
-        Some(match text.trim().to_uppercase().as_str() {
-            "" => self.apply(default_on),
-            "ON" => self.apply(true),
-            "OFF" => self.apply(false),
+        self.default_on?;
+        let mode = text.trim().to_ascii_uppercase();
+        Some(match mode.as_str() {
+            "" => self.on_enter(),
+            "ON" | "OFF" | "WHITE" | "SOURCE" => self.apply(&mode),
             _ => CmdResult::ReportError("Invalid option keyword.".to_string()),
         })
     }
@@ -88,7 +99,7 @@ impl CadCommand for TransparencyCommand {
                 "TRANSPARENCY MODE".to_string(),
                 std::mem::take(&mut self.handles),
             ),
-            Some(on) => self.apply(on),
+            Some(on) => self.apply(if on { "ON" } else { "OFF" }),
         }
     }
 
@@ -108,5 +119,27 @@ impl crate::command::SelectionGathering for TransparencyCommand {
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         self.handles = handles;
         CmdResult::NeedPoint
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mode_prompt_dispatches_both_mosaic_options() {
+        for option in ["WHITE", "SOURCE"] {
+            let handles = vec![Handle::new(42)];
+            let mut command = TransparencyCommand::mode(handles.clone(), false);
+            assert!(command.prompt().contains(option));
+            let button = command
+                .options()
+                .into_iter()
+                .find(|item| item.keyword == option)
+                .unwrap();
+            let chosen = command.on_text_input(&button.keyword.to_ascii_lowercase());
+            assert!(matches!(chosen, Some(CmdResult::Relaunch(name, proposed))
+                if name == format!("TRANSPARENCY {option}") && proposed == handles));
+        }
     }
 }

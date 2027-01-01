@@ -14,4 +14,5 @@ related: EDITCORRIDORPROPERTIES, REBUILDCORRIDOR, SECTIONVOLUMES
 - The list gives each point's offset from the baseline (negative to the left), its elevation and its codes.
 - Adding or removing a section is one undo step, and the corridor is built again.
 - A corridor whose rebuild here would lose some of its sections can be looked at but not changed. When it cannot be rebuilt whole, the sections shown are those the drawing holds.
+- Where a strip takes its crossfall from two strings (see EDITCORRIDORPROPERTIES), a cross marks where each string crosses the section, a dashed line joins them, and the slope it gives the strip is written over it and under the list.
 - The widths and slopes of a single section cannot be changed: change the assembly, or give the region a target.

@@ -198,68 +198,272 @@ impl OpenCADStudio {
     }
 }
 
-/// An integer OLE variable: its range and the message a value outside it
-/// gets (the prompt then asks again).
-fn integer_range(name: &str) -> Option<(i16, i16, &'static str)> {
-    Some(match name {
-        "OLEHIDE" | "OLEQUALITY" => (0, 3, "Requires an integer between 0 and 3."),
-        "OLESTARTUP" => (0, 1, "Requires 0 or 1 only."),
-        "OLEFRAME" => (0, 2, "Requires an integer between 0 and 2."),
-        _ => return None,
-    })
+/// The table read from the document in an OLE object, and where the object is.
+struct OleTable {
+    source: Handle,
+    extracted: ExtractedTable,
+    top_left: document::Vector3,
+    frame_width: f64,
+    layer: String,
+    owner: Handle,
+}
+
+/// `table` with the column widths and row heights of the document, as wide as
+/// the frame of its OLE object.
+fn fit_ole_table(
+    mut table: document::entities::Table,
+    extracted: &ExtractedTable,
+    frame_width: f64,
+    top_left: document::Vector3,
+    document: &document::Document,
+) -> document::entities::Table {
+    let total_col_twips: f64 = extracted.col_twips.iter().copied().filter(|w| *w > 0.0).sum();
+    let used_twips_scaling = extracted.col_twips.len() == table.columns.len()
+        && !table.columns.is_empty()
+        && total_col_twips > 1e-6
+        && frame_width > 1e-6;
+    if used_twips_scaling {
+        size_by_twips(&mut table, extracted, frame_width, total_col_twips);
+        crate::entities::table::settle_table(&mut table, document);
+        return table;
+    }
+    let current_total: f64 = table.columns.iter().map(|c| c.width).sum();
+    if extracted.col_twips.len() == table.columns.len()
+        && !table.columns.is_empty()
+        && total_col_twips > 1e-6
+        && current_total > 1e-6
+    {
+        for (col, tw) in table.columns.iter_mut().zip(&extracted.col_twips) {
+            if *tw > 0.0 {
+                col.width = (*tw / total_col_twips) * current_total;
+            }
+        }
+    }
+    if extracted.row_twips.len() == table.rows.len()
+        && total_col_twips > 1e-6
+        && current_total > 1e-6
+    {
+        for (row, tw_h) in table.rows.iter_mut().zip(&extracted.row_twips) {
+            if *tw_h > 0.0 {
+                let min_h = (*tw_h / total_col_twips) * current_total;
+                row.height = row.height.max(min_h);
+            }
+        }
+    }
+    crate::entities::table::settle_table(&mut table, document);
+    if frame_width > 1e-6 {
+        let total_width: f64 = table.columns.iter().map(|col| col.width).sum();
+        if total_width > 1e-6 {
+            let factor = frame_width / total_width;
+            if (factor - 1.0).abs() > 1e-9 {
+                let tx = crate::entities::transform::EntityTransform::Scale {
+                    center: glam::DVec3::new(top_left.x, top_left.y, top_left.z),
+                    factor,
+                };
+                if let Some(prepared) = crate::entities::table::scaling::prepare(&table, document, &tx) {
+                    table = prepared;
+                }
+                use crate::entities::traits::Transformable as _;
+                table.apply_transform(&tx);
+            }
+            crate::entities::table::settle_table(&mut table, document);
+        }
+    }
+    table
+}
+
+/// The rows and columns as the document measures them, in twips over the frame
+/// width, and the cells' text and margins to go with them.
+fn size_by_twips(
+    table: &mut document::entities::Table,
+    extracted: &ExtractedTable,
+    frame_width: f64,
+    total_col_twips: f64,
+) {
+    let ncols = table.columns.len() as f64;
+    let fallback_twip = total_col_twips / ncols;
+    let raw_twips: Vec<f64> = extracted
+        .col_twips
+        .iter()
+        .map(|&tw| if tw > 0.0 { tw } else { fallback_twip })
+        .collect();
+    let norm_total: f64 = raw_twips.iter().sum();
+    let units_per_twip = frame_width / norm_total;
+    for (col, tw) in table.columns.iter_mut().zip(raw_twips) {
+        col.width = tw * units_per_twip;
+    }
+    if extracted.row_twips.len() == table.rows.len() {
+        for (row, &tw_h) in table.rows.iter_mut().zip(&extracted.row_twips) {
+            row.height = if tw_h > 0.0 {
+                (tw_h * units_per_twip).max(1e-3)
+            } else {
+                1e-3
+            };
+        }
+    }
+    let raw_units_per_twip = frame_width / total_col_twips;
+    for (ri, row) in table.rows.iter_mut().enumerate() {
+        for (ci, cell) in row.cells.iter_mut().enumerate() {
+            style_ole_cell(cell, extracted, (ri, ci), raw_units_per_twip);
+        }
+    }
+    let default_h = (200.0 * 0.72 * raw_units_per_twip).max(1e-3);
+    let legacy = table
+        .legacy_style_override
+        .get_or_insert_with(Default::default);
+    legacy.horizontal_cell_margin = Some(default_h * 0.25);
+    legacy.vertical_cell_margin = Some(default_h * 0.20);
+}
+
+/// The text height, margins, alignment and rotation of the document's cell.
+fn style_ole_cell(
+    cell: &mut document::entities::table::TableCell,
+    extracted: &ExtractedTable,
+    (ri, ci): (usize, usize),
+    raw_units_per_twip: f64,
+) {
+    use document::entities::table::CellStylePropertyFlags as P;
+    let text_twips = extracted
+        .cell_text_twips
+        .get(ri)
+        .and_then(|r| r.get(ci))
+        .copied()
+        .flatten()
+        .unwrap_or(200.0);
+    let cad_text_h = (text_twips * 0.72 * raw_units_per_twip).max(1e-3);
+    let h_margin = (cad_text_h * 0.25).max(1e-3);
+    let v_margin = (cad_text_h * 0.20).max(1e-3);
+    let alignment = extracted
+        .cell_alignments
+        .get(ri)
+        .and_then(|r| r.get(ci))
+        .copied()
+        .flatten();
+    let rotation = extracted
+        .cell_rotations_rad
+        .get(ri)
+        .and_then(|r| r.get(ci))
+        .copied()
+        .flatten();
+
+    let mut style = cell.style.clone().unwrap_or_default();
+    style.text_height = cad_text_h;
+    style.margin_left = h_margin;
+    style.margin_right = h_margin;
+    style.margin_top = v_margin;
+    style.margin_bottom = v_margin;
+    style.property_flags.insert(
+        P::TEXT_HEIGHT
+            | P::MARGIN_LEFT
+            | P::MARGIN_RIGHT
+            | P::MARGIN_TOP
+            | P::MARGIN_BOTTOM,
+    );
+    if let Some(a) = alignment {
+        style.alignment = a;
+        style.property_flags.insert(P::ALIGNMENT);
+    }
+    if let Some(rot) = rotation {
+        style.rotation = rot;
+        style.property_flags.insert(P::ROTATION);
+    }
+    cell.style = Some(style);
+
+    for content in &mut cell.contents {
+        content.text_height = cad_text_h;
+        content.format_property_flags |= P::TEXT_HEIGHT.bits() as i32;
+        if let Some(a) = alignment {
+            content.alignment = a;
+            content.format_property_flags |= P::ALIGNMENT.bits() as i32;
+        }
+        if let Some(rot) = rotation {
+            content.rotation = rot;
+            content.format_property_flags |= P::ROTATION.bits() as i32;
+        }
+    }
+}
+
+/// The variables of OLE objects.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OleVariable {
+    Hide,
+    Quality,
+    Startup,
+    Frame,
+    Scale,
+}
+
+impl OleVariable {
+    const NAMES: [(&'static str, Self); 5] = [
+        ("OLEHIDE", Self::Hide),
+        ("OLEQUALITY", Self::Quality),
+        ("OLESTARTUP", Self::Startup),
+        ("OLEFRAME", Self::Frame),
+        ("MSOLESCALE", Self::Scale),
+    ];
+
+    /// The variable called `name`, in capitals.
+    fn named(name: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|known| known.0 == name).map(|known| known.1)
+    }
+
+    /// An integer variable: its range and the message a value outside it
+    /// gets (the prompt then asks again).
+    fn integer_range(self) -> Option<(i16, i16, &'static str)> {
+        match self {
+            Self::Hide | Self::Quality => Some((0, 3, "Requires an integer between 0 and 3.")),
+            Self::Startup => Some((0, 1, "Requires 0 or 1 only.")),
+            Self::Frame => Some((0, 2, "Requires an integer between 0 and 2.")),
+            Self::Scale => None,
+        }
+    }
+}
+
+/// The name a line starts with, in capitals and without its prefixes (`_`,
+/// `.`), and what follows it.
+fn ole_words(cmd: &str) -> (String, &str) {
+    let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
+    let verb = verb.trim_start_matches(['_', '.']).to_ascii_uppercase();
+    (verb, rest.trim())
 }
 
 impl OpenCADStudio {
     pub(super) fn dispatch_ole(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (verb, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
-        let verb = verb.trim_start_matches(['_', '.']).to_ascii_uppercase();
-        let rest = rest.trim();
+        let (verb, rest) = ole_words(cmd);
         if verb == "SETVAR" {
             let (name, value) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
             let name = name.to_ascii_uppercase();
-            if integer_range(&name).is_some() || name == "MSOLESCALE" {
-                if value.trim().is_empty() {
-                    return Some(Task::none());
-                }
-                return Some(self.set_ole_variable(i, &name, Some(value.trim())));
+            let variable = OleVariable::named(&name)?;
+            if value.trim().is_empty() {
+                return Some(Task::none());
             }
-            return None;
+            return Some(self.set_ole_variable(i, variable, &name, Some(value.trim())));
         }
-        match verb.as_str() {
-            "OLEOPEN" => Some(self.run_ole_open(i, rest)),
-            "OLETOTABLE" => Some(self.run_ole_to_table(i, rest)),
-            "OLEEXPORT" => Some(self.run_ole_export(i, rest)),
-            "INSERTOBJ" => Some(Task::perform(
-                crate::io::pick_insert_object(),
-                |v0| Message::FileImport(FileImportMsg::InsertObjectResult(v0)),
-            )),
-            // Linked OLE objects and their sources; nothing when there are none.
-            "OLELINKS" => {
-                let links: Vec<String> = self.tabs[i]
-                    .scene
-                    .session.document
-                    .entities()
-                    .filter_map(|entity| match entity {
-                        EntityType::Ole2Frame(ole)
-                            if ole.ole_object_type == document::entities::OleObjectType::Link =>
-                        {
-                            Some(ole.source_application.clone())
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                for (n, source) in links.iter().enumerate() {
-                    self.command_line
-                        .push_output(&format!("{}.  {source}", n + 1));
+        let variable = OleVariable::named(&verb)?;
+        let value = (!rest.is_empty()).then_some(rest);
+        Some(self.set_ole_variable(i, variable, &verb, value))
+    }
+
+    /// OLELINKS: linked OLE objects and their sources; nothing when there are none.
+    fn list_ole_links(&mut self, i: usize) -> Task<Message> {
+        let links: Vec<String> = self.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter_map(|entity| match entity {
+                EntityType::Ole2Frame(ole)
+                    if ole.ole_object_type == document::entities::OleObjectType::Link =>
+                {
+                    Some(ole.source_application.clone())
                 }
-                Some(Task::none())
-            }
-            name if integer_range(name).is_some() || name == "MSOLESCALE" => {
-                let value = (!rest.is_empty()).then_some(rest);
-                Some(self.set_ole_variable(i, name, value))
-            }
-            _ => None,
+                _ => None,
+            })
+            .collect();
+        for (n, source) in links.iter().enumerate() {
+            self.command_line
+                .push_output(&format!("{}.  {source}", n + 1));
         }
+        Task::none()
     }
 
     fn start_ole_selection(&mut self, i: usize, action: &'static str) -> Task<Message> {
@@ -335,20 +539,7 @@ impl OpenCADStudio {
         }
         let erase_source = match rest.trim().to_ascii_uppercase().as_str() {
             "" => {
-                let prompt = crate::tr!("ole-props", "erase-source");
-                let flow: crate::command::PromptFlow = Box::new(move |answers| {
-                    let mut q = crate::command::PromptAnswers::new(answers);
-                    match q.yes_no(prompt.clone(), true) {
-                        Ok(true) => crate::command::PromptStep::Run("OLETOTABLE YES".into()),
-                        Ok(false) => crate::command::PromptStep::Run("OLETOTABLE NO".into()),
-                        Err(step) => step,
-                    }
-                });
-                use crate::command::CadCommand as _;
-                let c = crate::command::ScriptPromptCommand::new("OLETOTABLE", flow);
-                self.command_line.push_info(&c.prompt());
-                self.command_line.set_step_options(c.options());
-                self.tabs[i].active_cmd = Some(Box::new(c));
+                self.ask_erase_ole_source(i);
                 return Task::none();
             }
             "YES" | "Y" => true,
@@ -359,8 +550,76 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
+        let extracted_tables = self.extract_ole_tables(i, ole_handles);
+        if extracted_tables.is_empty() {
+            return Task::none();
+        }
+        self.push_undo_snapshot(i, "OLETOTABLE");
+        let mut created = Vec::with_capacity(extracted_tables.len());
+        let mut converted_ole_handles = Vec::with_capacity(extracted_tables.len());
+        for OleTable { source, extracted, top_left, frame_width, layer, owner } in extracted_tables {
+            let mut table = crate::app::annotation_data::pasted_table(
+                &self.tabs[i].scene.session.document,
+                &extracted.rows,
+            );
+            table.insertion_point = top_left;
+            table.common.layer = layer;
+            if !owner.is_null() {
+                table.common.owner_handle = owner;
+            }
+            for merge in &extracted.merges {
+                if merge.bottom_row < table.rows.len()
+                    && merge.right_col < table.columns.len()
+                    && (merge.bottom_row > merge.top_row || merge.right_col > merge.left_col)
+                {
+                    table.merge_cells(*merge);
+                }
+            }
+            let document = &self.tabs[i].scene.session.document;
+            let table = fit_ole_table(table, &extracted, frame_width, top_left, document);
+            let handle = self.tabs[i].scene.add_entity(EntityType::Table(Box::new(table)));
+            created.push(handle);
+            converted_ole_handles.push(source);
+        }
+        if erase_source && !converted_ole_handles.is_empty() {
+            self.tabs[i].scene.erase_entities(&converted_ole_handles);
+        }
+        {
+            let sel = &mut self.tabs[i].scene.session.selection_set.selected;
+            sel.clear();
+            sel.extend(created.iter().copied());
+        }
+        self.tabs[i].dirty = true;
+        self.refresh_properties();
+        self.command_line.push_output(
+            crate::tf!("OLETOTABLE: created {} table(s).", created.len()).as_ref(),
+        );
+        Task::none()
+    }
+
+    /// OLETOTABLE asks whether the OLE object goes once its table is made.
+    fn ask_erase_ole_source(&mut self, i: usize) {
+        let prompt = crate::tr!("ole-props", "erase-source");
+        let flow: crate::command::PromptFlow = Box::new(move |answers| {
+            let mut q = crate::command::PromptAnswers::new(answers);
+            match q.yes_no(prompt.clone(), true) {
+                Ok(true) => crate::command::PromptStep::Run("OLETOTABLE YES".into()),
+                Ok(false) => crate::command::PromptStep::Run("OLETOTABLE NO".into()),
+                Err(step) => step,
+            }
+        });
+        use crate::command::CadCommand as _;
+        let c = crate::command::ScriptPromptCommand::new("OLETOTABLE", flow);
+        self.command_line.push_info(&c.prompt());
+        self.command_line.set_step_options(c.options());
+        self.tabs[i].active_cmd = Some(Box::new(c));
+    }
+
+    /// The tables of the documents in the OLE objects `handles`; an object
+    /// without one is reported.
+    fn extract_ole_tables(&mut self, i: usize, handles: Vec<Handle>) -> Vec<OleTable> {
         let mut extracted_tables = Vec::new();
-        for handle in ole_handles {
+        for handle in handles {
             let Some(EntityType::Ole2Frame(ole)) =
                 self.tabs[i].scene.session.document.get_entity(handle)
             else {
@@ -380,14 +639,14 @@ impl OpenCADStudio {
                         frame_min.y + frame_height,
                         frame_min.z,
                     );
-                    extracted_tables.push((
-                        handle,
+                    extracted_tables.push(OleTable {
+                        source: handle,
                         extracted,
                         top_left,
                         frame_width,
-                        ole.common.layer.clone(),
-                        ole.common.owner_handle,
-                    ));
+                        layer: ole.common.layer.clone(),
+                        owner: ole.common.owner_handle,
+                    });
                 }
                 Err(error) => {
                     self.command_line
@@ -395,210 +654,13 @@ impl OpenCADStudio {
                 }
             }
         }
-        if extracted_tables.is_empty() {
-            return Task::none();
-        }
-        self.push_undo_snapshot(i, "OLETOTABLE");
-        let mut created = Vec::with_capacity(extracted_tables.len());
-        let mut converted_ole_handles = Vec::with_capacity(extracted_tables.len());
-        for (source_handle, extracted, top_left, frame_width, layer, owner_handle) in
-            extracted_tables
-        {
-            let mut table = crate::app::annotation_data::pasted_table(
-                &self.tabs[i].scene.session.document,
-                &extracted.rows,
-            );
-            table.insertion_point = top_left;
-            table.common.layer = layer;
-            if !owner_handle.is_null() {
-                table.common.owner_handle = owner_handle;
-            }
-            for merge in &extracted.merges {
-                if merge.bottom_row < table.rows.len()
-                    && merge.right_col < table.columns.len()
-                    && (merge.bottom_row > merge.top_row || merge.right_col > merge.left_col)
-                {
-                    table.merge_cells(*merge);
-                }
-            }
-            let total_col_twips: f64 = extracted.col_twips.iter().copied().filter(|w| *w > 0.0).sum();
-            let used_twips_scaling = extracted.col_twips.len() == table.columns.len()
-                && !table.columns.is_empty()
-                && total_col_twips > 1e-6
-                && frame_width > 1e-6;
-            if used_twips_scaling {
-                let ncols = table.columns.len() as f64;
-                let fallback_twip = total_col_twips / ncols;
-                let raw_twips: Vec<f64> = extracted
-                    .col_twips
-                    .iter()
-                    .map(|&tw| if tw > 0.0 { tw } else { fallback_twip })
-                    .collect();
-                let norm_total: f64 = raw_twips.iter().sum();
-                let units_per_twip = frame_width / norm_total;
-                for (col, tw) in table.columns.iter_mut().zip(raw_twips) {
-                    col.width = tw * units_per_twip;
-                }
-                if extracted.row_twips.len() == table.rows.len() {
-                    for (row, &tw_h) in table.rows.iter_mut().zip(&extracted.row_twips) {
-                        row.height = if tw_h > 0.0 {
-                            (tw_h * units_per_twip).max(1e-3)
-                        } else {
-                            1e-3
-                        };
-                    }
-                }
-                let raw_units_per_twip = frame_width / total_col_twips;
-                {
-                    use document::entities::table::CellStylePropertyFlags as P;
-                    for (ri, row) in table.rows.iter_mut().enumerate() {
-                        for (ci, cell) in row.cells.iter_mut().enumerate() {
-                            let text_twips = extracted
-                                .cell_text_twips
-                                .get(ri)
-                                .and_then(|r| r.get(ci))
-                                .copied()
-                                .flatten()
-                                .unwrap_or(200.0);
-                            let cad_text_h = (text_twips * 0.72 * raw_units_per_twip).max(1e-3);
-                            let h_margin = (cad_text_h * 0.25).max(1e-3);
-                            let v_margin = (cad_text_h * 0.20).max(1e-3);
-                            let alignment = extracted
-                                .cell_alignments
-                                .get(ri)
-                                .and_then(|r| r.get(ci))
-                                .copied()
-                                .flatten();
-                            let rotation = extracted
-                                .cell_rotations_rad
-                                .get(ri)
-                                .and_then(|r| r.get(ci))
-                                .copied()
-                                .flatten();
-
-                            let mut style = cell.style.clone().unwrap_or_default();
-                            style.text_height = cad_text_h;
-                            style.margin_left = h_margin;
-                            style.margin_right = h_margin;
-                            style.margin_top = v_margin;
-                            style.margin_bottom = v_margin;
-                            style.property_flags.insert(
-                                P::TEXT_HEIGHT
-                                    | P::MARGIN_LEFT
-                                    | P::MARGIN_RIGHT
-                                    | P::MARGIN_TOP
-                                    | P::MARGIN_BOTTOM,
-                            );
-                            if let Some(a) = alignment {
-                                style.alignment = a;
-                                style.property_flags.insert(P::ALIGNMENT);
-                            }
-                            if let Some(rot) = rotation {
-                                style.rotation = rot;
-                                style.property_flags.insert(P::ROTATION);
-                            }
-                            cell.style = Some(style);
-
-                            for content in &mut cell.contents {
-                                content.text_height = cad_text_h;
-                                content.format_property_flags |= P::TEXT_HEIGHT.bits() as i32;
-                                if let Some(a) = alignment {
-                                    content.alignment = a;
-                                    content.format_property_flags |= P::ALIGNMENT.bits() as i32;
-                                }
-                                if let Some(rot) = rotation {
-                                    content.rotation = rot;
-                                    content.format_property_flags |= P::ROTATION.bits() as i32;
-                                }
-                            }
-                        }
-                    }
-                }
-                let default_h = (200.0 * 0.72 * raw_units_per_twip).max(1e-3);
-                let legacy = table
-                    .legacy_style_override
-                    .get_or_insert_with(Default::default);
-                legacy.horizontal_cell_margin = Some(default_h * 0.25);
-                legacy.vertical_cell_margin = Some(default_h * 0.20);
-                crate::entities::table::settle_table(
-                    &mut table,
-                    &self.tabs[i].scene.session.document,
-                );
-            } else {
-                let current_total: f64 = table.columns.iter().map(|c| c.width).sum();
-                if extracted.col_twips.len() == table.columns.len()
-                    && !table.columns.is_empty()
-                    && total_col_twips > 1e-6
-                    && current_total > 1e-6
-                {
-                    for (col, tw) in table.columns.iter_mut().zip(&extracted.col_twips) {
-                        if *tw > 0.0 {
-                            col.width = (*tw / total_col_twips) * current_total;
-                        }
-                    }
-                }
-                if extracted.row_twips.len() == table.rows.len()
-                    && total_col_twips > 1e-6
-                    && current_total > 1e-6
-                {
-                    for (row, tw_h) in table.rows.iter_mut().zip(&extracted.row_twips) {
-                        if *tw_h > 0.0 {
-                            let min_h = (*tw_h / total_col_twips) * current_total;
-                            row.height = row.height.max(min_h);
-                        }
-                    }
-                }
-                crate::entities::table::settle_table(
-                    &mut table,
-                    &self.tabs[i].scene.session.document,
-                );
-                if frame_width > 1e-6 {
-                    let total_width: f64 = table.columns.iter().map(|col| col.width).sum();
-                    if total_width > 1e-6 {
-                        let factor = frame_width / total_width;
-                        if (factor - 1.0).abs() > 1e-9 {
-                            let tx = crate::entities::transform::EntityTransform::Scale {
-                                center: glam::DVec3::new(top_left.x, top_left.y, top_left.z),
-                                factor,
-                            };
-                            if let Some(prepared) = crate::entities::table::scaling::prepare(
-                                &table,
-                                &self.tabs[i].scene.session.document,
-                                &tx,
-                            ) {
-                                table = prepared;
-                            }
-                            use crate::entities::traits::Transformable as _;
-                            table.apply_transform(&tx);
-                        }
-                        crate::entities::table::settle_table(
-                            &mut table,
-                            &self.tabs[i].scene.session.document,
-                        );
-                    }
-                }
-            }
-            let handle = self.tabs[i].scene.add_entity(EntityType::Table(Box::new(table)));
-            created.push(handle);
-            converted_ole_handles.push(source_handle);
-        }
-        if erase_source && !converted_ole_handles.is_empty() {
-            self.tabs[i].scene.erase_entities(&converted_ole_handles);
-        }
-        {
-            let sel = &mut self.tabs[i].scene.session.selection_set.selected;
-            sel.clear();
-            sel.extend(created.iter().copied());
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_properties();
-        self.command_line.push_output(
-            crate::tf!("OLETOTABLE: created {} table(s).", created.len()).as_ref(),
-        );
-        Task::none()
+        extracted_tables
     }
 
     fn run_ole_export(&mut self, i: usize, rest: &str) -> Task<Message> {
+        use crate::io::ole_embed::{
+            embedded_picture, extract_ole_file, EmbeddedFileKind, ExtractedOleFile,
+        };
         if self.tabs[i].scene.selected_handles_in_order().is_empty() {
             return self.start_ole_selection(i, "OLEEXPORT");
         }
@@ -607,7 +669,11 @@ impl OpenCADStudio {
             else {
                 return None;
             };
-            crate::io::ole_embed::extract_ole_file(ole)
+            let picture = || {
+                let kind = EmbeddedFileKind::Package;
+                embedded_picture(ole).map(|file| ExtractedOleFile { file, kind })
+            };
+            extract_ole_file(ole).or_else(picture)
         }) else {
             self.command_line.push_error(
                 crate::t!("OLEEXPORT: no embedded OLE file selected.").as_ref(),
@@ -691,22 +757,28 @@ impl OpenCADStudio {
         }
     }
 
-    fn ole_variable(&self, i: usize, name: &str) -> String {
+    fn ole_variable(&self, i: usize, variable: OleVariable) -> String {
         let document = &self.tabs[i].scene.session.document;
-        match name {
-            "OLEHIDE" => self.prefs.ole_hide.to_string(),
-            "OLEQUALITY" => self.prefs.ole_quality.to_string(),
-            "OLESTARTUP" => i16::from(document.header.ole_startup).to_string(),
-            "OLEFRAME" => ole2frame::frame_mode(document).to_string(),
-            _ => crate::entities::prompt_values::decimal(ms_ole_scale(document)),
+        match variable {
+            OleVariable::Hide => self.prefs.ole_hide.to_string(),
+            OleVariable::Quality => self.prefs.ole_quality.to_string(),
+            OleVariable::Startup => i16::from(document.header.ole_startup).to_string(),
+            OleVariable::Frame => ole2frame::frame_mode(document).to_string(),
+            OleVariable::Scale => crate::entities::prompt_values::decimal(ms_ole_scale(document)),
         }
     }
 
     /// Shows the prompt, or takes `value`: a refused value says why and asks
     /// again, except a negative MSOLESCALE, which ends the command.
-    fn set_ole_variable(&mut self, i: usize, name: &str, value: Option<&str>) -> Task<Message> {
+    fn set_ole_variable(
+        &mut self,
+        i: usize,
+        variable: OleVariable,
+        name: &str,
+        value: Option<&str>,
+    ) -> Task<Message> {
         let ask = |app: &mut Self| {
-            let current = app.ole_variable(i, name);
+            let current = app.ole_variable(i, variable);
             app.command_line
                 .push_output(&crate::ui::command_line::value_prompt(name, &current));
             app.pending.pending_setvar = Some(name.to_string());
@@ -715,7 +787,7 @@ impl OpenCADStudio {
             ask(self);
             return Task::none();
         };
-        if name == "MSOLESCALE" {
+        let Some((min, max, message)) = variable.integer_range() else {
             // This path reads the typed text itself, not through SETVAR's
             // reader: arithmetic works here too (`=1/2`).
             let scale = crate::entities::entry::parse_entry(
@@ -742,9 +814,6 @@ impl OpenCADStudio {
                 }
             }
             return Task::none();
-        }
-        let Some((min, max, message)) = integer_range(name) else {
-            return Task::none();
         };
         let Some(v) = value
             .parse::<i16>()
@@ -755,8 +824,8 @@ impl OpenCADStudio {
             ask(self);
             return Task::none();
         };
-        match name {
-            "OLEHIDE" => {
+        match variable {
+            OleVariable::Hide => {
                 if v != self.prefs.ole_hide {
                     self.prefs.ole_hide = v;
                     self.sync_display_options();
@@ -766,17 +835,17 @@ impl OpenCADStudio {
                     self.save_config();
                 }
             }
-            "OLEQUALITY" => {
+            OleVariable::Quality => {
                 if v != self.prefs.ole_quality {
                     self.prefs.ole_quality = v.clamp(0, 3);
                     self.save_config();
                 }
             }
-            "OLESTARTUP" => {
+            OleVariable::Startup => {
                 self.tabs[i].scene.session.document.header.ole_startup = v == 1;
                 self.tabs[i].dirty = true;
             }
-            _ => {
+            OleVariable::Frame => {
                 let document = &mut self.tabs[i].scene.session.document;
                 if ole2frame::frame_mode(document) != v {
                     crate::io::set_drawing_variable(document, "OLEFRAME", &v.to_string());
@@ -784,8 +853,27 @@ impl OpenCADStudio {
                     self.tabs[i].dirty = true;
                 }
             }
+            // Set above.
+            OleVariable::Scale => {}
         }
         Task::none()
+    }
+
+    /// An OLE object placed now is at 100 % of the size it is given and takes
+    /// OLEQUALITY (automatic: high graphics for a picture).
+    pub(in crate::app) fn ole_frame_placed(&mut self, i: usize, handle: Handle) {
+        let tab = &mut self.tabs[i];
+        if let Some(EntityType::Ole2Frame(ole)) =
+            tab.scene.session.document.get_entity_mut(handle)
+        {
+            ole.lock_aspect = self.prefs.ole_quality.min(2) as u8;
+            let (_, w, h) = ole2frame::frame_box(ole);
+            let state = FrameState {
+                base: Some((w, h)),
+                lock_aspect: true,
+            };
+            tab.ole_frames.insert(handle.value(), state);
+        }
     }
 
     /// Width, Height and the scale rows of OLE objects. The upper-left corner
@@ -1243,6 +1331,60 @@ struct WordCellInfo {
     rotation_rad: Option<f64>,
 }
 
+/// One row of a Word table, a value for each grid column.
+#[derive(Default)]
+struct WordRow {
+    text: Vec<String>,
+    text_twips: Vec<Option<f64>>,
+    alignments: Vec<Option<i32>>,
+    rotations: Vec<Option<f64>>,
+}
+
+impl WordRow {
+    /// `n` grid columns without a cell of their own.
+    fn skip(&mut self, n: usize) {
+        self.text.resize(self.text.len() + n, String::new());
+        self.text_twips.resize(self.text_twips.len() + n, None);
+        self.alignments.resize(self.alignments.len() + n, None);
+        self.rotations.resize(self.rotations.len() + n, None);
+    }
+
+    /// A cell over `grid_span` columns: its values are in the first one.
+    fn push(&mut self, info: WordCellInfo, grid_span: usize) {
+        self.text.push(info.text);
+        self.text_twips.push(info.text_twips);
+        self.alignments.push(info.alignment);
+        self.rotations.push(info.rotation_rad);
+        self.skip(grid_span - 1);
+    }
+
+    /// The text of a cell merged into the one at `column`: an empty cell
+    /// takes it with its format, another gets it as a line more.
+    fn continue_cell(&mut self, column: usize, info: WordCellInfo) {
+        if info.text.trim().is_empty() {
+            return;
+        }
+        let Some(anchor) = self.text.get_mut(column) else {
+            return;
+        };
+        if anchor.trim().is_empty() {
+            *anchor = info.text;
+            if let Some(slot) = self.text_twips.get_mut(column) {
+                *slot = info.text_twips;
+            }
+            if let Some(slot) = self.alignments.get_mut(column) {
+                *slot = info.alignment;
+            }
+            if let Some(slot) = self.rotations.get_mut(column) {
+                *slot = info.rotation_rad;
+            }
+        } else {
+            anchor.push('\n');
+            anchor.push_str(&info.text);
+        }
+    }
+}
+
 fn map_word_alignment(v_align: &str, h_align: &str) -> i32 {
     let v_offset = match v_align {
         "center" => 3,
@@ -1455,16 +1597,13 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
         })
         .unwrap_or_default();
 
-    let mut table_rows: Vec<Vec<String>> = Vec::new();
-    let mut cell_text_twips: Vec<Vec<Option<f64>>> = Vec::new();
-    let mut cell_alignments: Vec<Vec<Option<i32>>> = Vec::new();
-    let mut cell_rotations_rad: Vec<Vec<Option<f64>>> = Vec::new();
+    let mut rows: Vec<WordRow> = Vec::new();
     let mut row_twips: Vec<f64> = Vec::new();
     let mut merges: Vec<CellRange> = Vec::new();
     let mut active_vmerges: Vec<Option<ActiveVMerge>> = Vec::new();
 
     for tr in tbl.children().filter(|n| n.tag_name().name() == "tr") {
-        let row_idx = table_rows.len();
+        let row_idx = rows.len();
         let tr_pr = tr.children().find(|n| n.tag_name().name() == "trPr");
         let grid_before = tr_pr
             .and_then(|pr| pr.children().find(|n| n.tag_name().name() == "gridBefore"))
@@ -1475,10 +1614,8 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
             .and_then(|h| attr_f64(h, "val"))
             .unwrap_or(0.0);
 
-        let mut row_cells: Vec<String> = vec![String::new(); grid_before];
-        let mut row_text_twips: Vec<Option<f64>> = vec![None; grid_before];
-        let mut row_alignments: Vec<Option<i32>> = vec![None; grid_before];
-        let mut row_rotations: Vec<Option<f64>> = vec![None; grid_before];
+        let mut row = WordRow::default();
+        row.skip(grid_before);
         let mut col_idx = grid_before;
 
         for tc in tr.children().filter(|n| n.tag_name().name() == "tc") {
@@ -1511,14 +1648,7 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
                     for slot in &mut active_vmerges[col_idx..=right_col] {
                         *slot = Some(active);
                     }
-                    row_cells.push(info.text);
-                    row_cells.resize(row_cells.len() + grid_span - 1, String::new());
-                    row_text_twips.push(info.text_twips);
-                    row_text_twips.resize(row_text_twips.len() + grid_span - 1, None);
-                    row_alignments.push(info.alignment);
-                    row_alignments.resize(row_alignments.len() + grid_span - 1, None);
-                    row_rotations.push(info.rotation_rad);
-                    row_rotations.resize(row_rotations.len() + grid_span - 1, None);
+                    row.push(info, grid_span);
                 }
                 Some(false) => {
                     if let Some(m) = active_vmerges[col_idx].as_mut() {
@@ -1538,49 +1668,12 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
                                 right_col: right_c,
                             });
                         }
-                        if !info.text.trim().is_empty() {
-                            if let Some(anchor) =
-                                table_rows.get_mut(top_r).and_then(|r| r.get_mut(left_c))
-                            {
-                                if anchor.trim().is_empty() {
-                                    *anchor = info.text;
-                                    if let Some(slot) = cell_text_twips
-                                        .get_mut(top_r)
-                                        .and_then(|r| r.get_mut(left_c))
-                                    {
-                                        *slot = info.text_twips;
-                                    }
-                                    if let Some(slot) = cell_alignments
-                                        .get_mut(top_r)
-                                        .and_then(|r| r.get_mut(left_c))
-                                    {
-                                        *slot = info.alignment;
-                                    }
-                                    if let Some(slot) = cell_rotations_rad
-                                        .get_mut(top_r)
-                                        .and_then(|r| r.get_mut(left_c))
-                                    {
-                                        *slot = info.rotation_rad;
-                                    }
-                                } else {
-                                    anchor.push('\n');
-                                    anchor.push_str(&info.text);
-                                }
-                            }
+                        if let Some(top) = rows.get_mut(top_r) {
+                            top.continue_cell(left_c, info);
                         }
-                        row_cells.resize(row_cells.len() + grid_span, String::new());
-                        row_text_twips.resize(row_text_twips.len() + grid_span, None);
-                        row_alignments.resize(row_alignments.len() + grid_span, None);
-                        row_rotations.resize(row_rotations.len() + grid_span, None);
+                        row.skip(grid_span);
                     } else {
-                        row_cells.push(info.text);
-                        row_cells.resize(row_cells.len() + grid_span - 1, String::new());
-                        row_text_twips.push(info.text_twips);
-                        row_text_twips.resize(row_text_twips.len() + grid_span - 1, None);
-                        row_alignments.push(info.alignment);
-                        row_alignments.resize(row_alignments.len() + grid_span - 1, None);
-                        row_rotations.push(info.rotation_rad);
-                        row_rotations.resize(row_rotations.len() + grid_span - 1, None);
+                        row.push(info, grid_span);
                         if grid_span > 1 {
                             merges.push(CellRange::new(row_idx, col_idx, row_idx, right_col));
                         }
@@ -1590,14 +1683,7 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
                     for c in col_idx..=right_col {
                         close_active_vmerge(&mut active_vmerges, c, &mut merges);
                     }
-                    row_cells.push(info.text);
-                    row_cells.resize(row_cells.len() + grid_span - 1, String::new());
-                    row_text_twips.push(info.text_twips);
-                    row_text_twips.resize(row_text_twips.len() + grid_span - 1, None);
-                    row_alignments.push(info.alignment);
-                    row_alignments.resize(row_alignments.len() + grid_span - 1, None);
-                    row_rotations.push(info.rotation_rad);
-                    row_rotations.resize(row_rotations.len() + grid_span - 1, None);
+                    row.push(info, grid_span);
                     if grid_span > 1 {
                         merges.push(CellRange::new(row_idx, col_idx, row_idx, right_col));
                     }
@@ -1608,16 +1694,24 @@ fn parse_single_docx_table(tbl: roxmltree::Node<'_, '_>, styles: &DocxStyles) ->
         for c in col_idx..active_vmerges.len() {
             close_active_vmerge(&mut active_vmerges, c, &mut merges);
         }
-        if !row_cells.is_empty() {
-            table_rows.push(row_cells);
-            cell_text_twips.push(row_text_twips);
-            cell_alignments.push(row_alignments);
-            cell_rotations_rad.push(row_rotations);
+        if !row.text.is_empty() {
+            rows.push(row);
             row_twips.push(tr_height);
         }
     }
     for c in 0..active_vmerges.len() {
         close_active_vmerge(&mut active_vmerges, c, &mut merges);
+    }
+
+    let mut table_rows = Vec::with_capacity(rows.len());
+    let mut cell_text_twips = Vec::with_capacity(rows.len());
+    let mut cell_alignments = Vec::with_capacity(rows.len());
+    let mut cell_rotations_rad = Vec::with_capacity(rows.len());
+    for row in rows {
+        table_rows.push(row.text);
+        cell_text_twips.push(row.text_twips);
+        cell_alignments.push(row.alignments);
+        cell_rotations_rad.push(row.rotations);
     }
 
     trim_extracted_table(
@@ -1936,9 +2030,47 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["OLEOPEN", "OLEEXPORT", "OLETOTABLE"],
-    |app, cmd, i| app.dispatch_ole(cmd, i)
+    &["OLEOPEN"],
+    |app, _cmd, i| Some(app.run_ole_open(i, ""))
 ));
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ole_words(cmd).0 == "OLEOPEN",
+    start: |app, cmd, i| Some(app.run_ole_open(i, ole_words(cmd).1)),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OLEEXPORT"],
+    |app, _cmd, i| Some(app.run_ole_export(i, ""))
+));
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ole_words(cmd).0 == "OLEEXPORT",
+    start: |app, cmd, i| Some(app.run_ole_export(i, ole_words(cmd).1)),
+});
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["OLETOTABLE"],
+    |app, _cmd, i| Some(app.run_ole_to_table(i, ""))
+));
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ole_words(cmd).0 == "OLETOTABLE",
+    start: |app, cmd, i| Some(app.run_ole_to_table(i, ole_words(cmd).1)),
+});
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ole_words(cmd).0 == "INSERTOBJ",
+    start: |_app, _cmd, _i| Some(Task::perform(
+        crate::io::pick_insert_object(),
+        |v0| Message::FileImport(FileImportMsg::InsertObjectResult(v0)),
+    )),
+});
+
+inventory::submit!(crate::app::commands::AppCommandMatch {
+    matches: |cmd| ole_words(cmd).0 == "OLELINKS",
+    start: |app, _cmd, i| Some(app.list_ole_links(i)),
+});
 
 inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 260,

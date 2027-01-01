@@ -7,7 +7,7 @@ use document::{Document, EntityType, Handle};
 use glam::DVec3;
 
 use super::multileader_plane_tests::{assert_stands, planes, points};
-use super::tessellate::tessellate;
+use super::tessellate::{tessellate, WireDraw};
 use crate::display::wire_model::WireModel;
 use crate::entities::bounds::entity_bounds_in;
 use crate::entities::transform::WorkingPlane;
@@ -18,17 +18,7 @@ fn drawn(entity: &EntityType, scale: f32) -> Vec<WireModel> {
         &Document::default(),
         Handle::default(),
         entity,
-        false,
-        [1.0; 4],
-        0.0,
-        [0.0; 8],
-        1.0,
-        scale,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        false,
-        Default::default(),
+        WireDraw { anno_scale: scale, ..WireDraw::new([1.0; 4], [0.0, 0.0, 0.0, 1.0]) },
     )
 }
 

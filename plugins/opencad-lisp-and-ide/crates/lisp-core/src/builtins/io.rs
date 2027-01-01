@@ -367,7 +367,12 @@ pub fn register(env: &mut Env) {
         }
         let text = match &args[0] {
             Value::Str(s) => s.clone(),
-            other => other.to_string(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "string",
+                    actual: other.to_string(),
+                })
+            }
         };
         let stdout_line = format!("{}\n", text);
         write_to_dest(
@@ -418,7 +423,7 @@ pub fn register(env: &mut Env) {
         }
 
         match std::fs::read(&filename).map(|b| decode_lsp_bytes(&b)) {
-            Ok(code) => crate::eval_str(&code, env_rc),
+            Ok(code) => crate::eval_file(&code, &filename, env_rc),
             Err(e) => {
                 if args.len() == 2 {
                     Ok(args[1].clone())
@@ -461,7 +466,10 @@ pub fn register(env: &mut Env) {
         let resolved = if let Some(find_fn) = find_fn {
             match crate::eval::apply(&find_fn, &[Value::Str(filename.clone())], env_rc) {
                 Ok(Value::Str(found)) if !found.is_empty() => found,
-                _ if !filename.ends_with(".lsp") && !filename.ends_with(".lisp") => {
+                _ if {
+                    let lower = filename.to_ascii_lowercase();
+                    !lower.ends_with(".lsp") && !lower.ends_with(".lisp")
+                } => {
                     let with_ext = format!("{filename}.lsp");
                     match crate::eval::apply(&find_fn, &[Value::Str(with_ext)], env_rc) {
                         Ok(Value::Str(found)) if !found.is_empty() => found,
@@ -479,6 +487,122 @@ pub fn register(env: &mut Env) {
             return Ok(Value::Nil);
         }
         Err(LispError::Eval("LOAD is not defined".to_string()))
+    });
+
+    // `(autoload filename cmdlist)`: registers lazy `C:<cmd>` stubs in the global environment
+    // that load `filename` (via `FINDFILE` + `LOAD`) and invoke the defined command on first call.
+    env.def_subr("AUTOLOAD", |args, env_rc| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "2 (filename cmdlist)",
+                actual: args.len(),
+            });
+        }
+        let filename = match &args[0] {
+            Value::Str(s) => s.clone(),
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "filename string",
+                    actual: other.to_string(),
+                });
+            }
+        };
+        let cmds: Vec<String> = match &args[1] {
+            Value::Nil => Vec::new(),
+            list @ Value::Cons(_) => {
+                let items = list
+                    .to_vec()
+                    .ok_or_else(|| crate::builtins::list::bad_list(list))?;
+                let mut names = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Value::Str(s) => names.push(s),
+                        other => {
+                            return Err(LispError::TypeError {
+                                expected: "string",
+                                actual: other.to_string(),
+                            });
+                        }
+                    }
+                }
+                names
+            }
+            other => {
+                return Err(LispError::TypeError {
+                    expected: "list of command name strings",
+                    actual: other.to_string(),
+                });
+            }
+        };
+        // Find the root (global) environment.
+        let mut root = env_rc.clone();
+        loop {
+            let parent = root.borrow().parent.clone();
+            match parent {
+                Some(p) => root = p,
+                None => break,
+            }
+        }
+        for cmd in cmds {
+            let upper = cmd.to_ascii_uppercase();
+            let sym_name = if upper.starts_with("C:") {
+                upper
+            } else {
+                format!("C:{upper}")
+            };
+            let sym = crate::ast::Symbol::new(&sym_name);
+            let file_for_stub = filename.clone();
+            let sym_name_for_stub = sym_name.clone();
+            root.borrow_mut().def_subr(sym.as_str(), move |call_args, call_env| {
+                let mut top = call_env.clone();
+                loop {
+                    let parent = top.borrow().parent.clone();
+                    match parent {
+                        Some(p) => top = p,
+                        None => break,
+                    }
+                }
+                let prev = top.borrow().get(&sym);
+                top.borrow_mut().set_local(sym, Value::Nil);
+                let load_fn = call_env.borrow().get(&crate::ast::Symbol::new("LOAD"));
+                let Some(load_fn) = load_fn else {
+                    if let Some(p) = prev {
+                        top.borrow_mut().set_local(sym, p);
+                    }
+                    return Err(LispError::Eval("LOAD is not defined".to_string()));
+                };
+                if let Err(err) = crate::eval::apply(
+                    &load_fn,
+                    &[Value::Str(file_for_stub.clone())],
+                    call_env,
+                ) {
+                    if let Some(p) = prev {
+                        top.borrow_mut().set_local(sym, p);
+                    }
+                    return Err(err);
+                }
+                let loaded = call_env.borrow().get(&sym);
+                match loaded {
+                    Some(func) if !func.is_nil() => {
+                        crate::eval::apply(&func, call_args, call_env)
+                    }
+                    _ => {
+                        if let Some(p) = prev {
+                            top.borrow_mut().set_local(sym, p);
+                        }
+                        Err(LispError::Eval(format!(
+                            "autoload: '{file_for_stub}' did not define {sym_name_for_stub}"
+                        )))
+                    }
+                }
+            });
+            // Bound again as DEFUN binds it, so that the command can be typed.
+            let stub = root.borrow().get(&sym);
+            if let Some(stub) = stub {
+                crate::env::Env::setq(&root, sym, stub);
+            }
+        }
+        Ok(Value::Nil)
     });
 
     env.def_subr("READ-CHAR", |args, _| {

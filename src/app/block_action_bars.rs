@@ -227,7 +227,10 @@ impl OpenCADStudio {
         }
         let i = self.active_tab;
         let tab = &self.tabs[i];
-        let definition = tab.active_block_edit_session().unwrap().br_handle;
+        let Some(session) = tab.active_block_edit_session() else {
+            return Task::none();
+        };
+        let definition = session.br_handle;
         let groups = bars::groups(&tab.scene.session.document, definition);
         let selected = tab.selected_authoring.and_then(|selected| {
             groups

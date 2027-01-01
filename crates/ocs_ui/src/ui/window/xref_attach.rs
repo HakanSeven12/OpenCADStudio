@@ -5,7 +5,7 @@
 use std::fmt;
 
 use iced::widget::{
-    Space, button, column, combo_box, container, image, pick_list, row, text, text_input,
+    Column, Space, button, column, combo_box, container, image, pick_list, row, text, text_input,
 };
 use iced::{Element, Fill, Length, Theme};
 
@@ -276,57 +276,10 @@ pub fn view_window<'a>(
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     // ── Name ────────────────────────────────────────────────────────────
-    let name_combo = combo_box(
-        &state.name_combo,
-        "",
-        if state.name.is_empty() {
-            None
-        } else {
-            Some(&state.name)
-        },
-        |chosen: String| msg(XrefAttachMsg::Name(chosen)),
-    )
-    .size(11)
-    .padding([3, 6])
-    .width(Fill);
-    let name_section = column![
-        text(t!("Name:")).size(11).style(muted_style),
-        row![
-            name_combo,
-            button(text(t!("Browse...")).size(11))
-                .on_press(msg(XrefAttachMsg::Browse))
-                .style(button_style(false))
-                .padding([4, 12])
-                .width(Length::Fixed(96.0)),
-        ]
-        .spacing(8)
-        .align_y(iced::Center),
-    ]
-    .spacing(3);
+    let name_section = name_section(state);
 
     // ── Preview + reference type ────────────────────────────────────────
-    let preview_body: Element<'a, Message> = match &state.preview {
-        Some(handle) => image(handle.clone()).width(Fill).height(Fill).into(),
-        None => Space::new().width(Fill).height(Fill).into(),
-    };
-    let preview = group(
-        t!("Preview").into_owned(),
-        container(preview_body)
-            .width(Fill)
-            .height(Length::Fixed(132.0))
-            .style(|theme: &Theme| container::Style {
-                background: Some(iced::Background::Color(
-                    theme.palette().background.base.color,
-                )),
-                border: iced::Border {
-                    width: 1.0,
-                    radius: 2.0.into(),
-                    color: theme.palette().background.strong.color,
-                },
-                ..Default::default()
-            }),
-        Length::Shrink,
-    );
+    let preview = preview_group(state);
     let reference_type = group(
         t!("Reference Type").into_owned(),
         column![
@@ -345,8 +298,123 @@ pub fn view_window<'a>(
         .width(Length::FillPortion(1));
 
     // ── Scale + insertion point ─────────────────────────────────────────
+    let scale = scale_group(state);
+    let insertion = insertion_group(state);
+    let middle = column![scale, insertion]
+        .spacing(6)
+        .width(Length::FillPortion(1));
+
+    // ── Path type, rotation, block unit ─────────────────────────────────
+    let path_type = group(
+        t!("Path type").into_owned(),
+        pick_list(Some(state.path_type), PathTypeChoice::ALL, |choice| {
+            choice.to_string()
+        })
+        .on_select(|v| msg(XrefAttachMsg::PathType(v)))
+        .text_size(11)
+        .padding([3, 6])
+        .width(Fill),
+        Length::Shrink,
+    );
+    let rotation = rotation_group(state);
+    let block_unit = block_unit_group(state);
+    let right = column![path_type, rotation, block_unit]
+        .spacing(6)
+        .width(Length::FillPortion(1));
+
+    let body = row![left, middle, right].spacing(6).width(Fill);
+
+    // ── Details ─────────────────────────────────────────────────────────
+    let details = details_section(state);
+
+    // ── Footer ──────────────────────────────────────────────────────────
+    let details_label = if state.details {
+        t!("Hide Details")
+    } else {
+        t!("Show Details")
+    };
+    let footer = row![
+        dialog_button(
+            details_label,
+            msg(XrefAttachMsg::Details(!state.details)),
+            false,
+        ),
+        Space::new().width(Fill),
+        dialog_button(t!("OK"), msg(XrefAttachMsg::Apply), true),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(t!("Help"), msg(XrefAttachMsg::Help), false),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+
+    column![name_section, body, details, footer]
+        .spacing(6)
+        .padding([8, 10])
+        .width(sizing.width)
+        .into()
+}
+
+/// The reference and the button that picks its file.
+fn name_section<'a>(state: &'a XrefAttachState) -> Column<'a, Message> {
+    let name_combo = combo_box(
+        &state.name_combo,
+        "",
+        if state.name.is_empty() {
+            None
+        } else {
+            Some(&state.name)
+        },
+        |chosen: String| msg(XrefAttachMsg::Name(chosen)),
+    )
+    .size(11)
+    .padding([3, 6])
+    .width(Fill);
+    column![
+        text(t!("Name:")).size(11).style(muted_style),
+        row![
+            name_combo,
+            button(text(t!("Browse...")).size(11))
+                .on_press(msg(XrefAttachMsg::Browse))
+                .style(button_style(false))
+                .padding([4, 12])
+                .width(Length::Fixed(96.0)),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    ]
+    .spacing(3)
+}
+
+/// A picture of the chosen drawing.
+fn preview_group<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
+    let preview_body: Element<'a, Message> = match &state.preview {
+        Some(handle) => image(handle.clone()).width(Fill).height(Fill).into(),
+        None => Space::new().width(Fill).height(Fill).into(),
+    };
+    group(
+        t!("Preview").into_owned(),
+        container(preview_body)
+            .width(Fill)
+            .height(Length::Fixed(132.0))
+            .style(|theme: &Theme| container::Style {
+                background: Some(iced::Background::Color(
+                    theme.palette().background.base.color,
+                )),
+                border: iced::Border {
+                    width: 1.0,
+                    radius: 2.0.into(),
+                    color: theme.palette().background.strong.color,
+                },
+                ..Default::default()
+            }),
+        Length::Shrink,
+    )
+}
+
+/// The reference's scale, typed or shown in the drawing.
+fn scale_group<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
     let scale_enabled = !state.scale_on_screen;
-    let scale = group(
+    group(
         t!("Scale").into_owned(),
         column![
             labeled_checkbox(t!("Specify On-screen"), state.scale_on_screen, |v| msg(
@@ -379,9 +447,13 @@ pub fn view_window<'a>(
         ]
         .spacing(5),
         Length::Shrink,
-    );
+    )
+}
+
+/// Where the reference goes, typed or shown in the drawing.
+fn insertion_group<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
     let insert_enabled = !state.insert_on_screen;
-    let insertion = group(
+    group(
         t!("Insertion point").into_owned(),
         column![
             labeled_checkbox(t!("Specify On-screen"), state.insert_on_screen, |v| msg(
@@ -411,23 +483,11 @@ pub fn view_window<'a>(
         ]
         .spacing(5),
         Length::Shrink,
-    );
-    let middle = column![scale, insertion]
-        .spacing(6)
-        .width(Length::FillPortion(1));
+    )
+}
 
-    // ── Path type, rotation, block unit ─────────────────────────────────
-    let path_type = group(
-        t!("Path type").into_owned(),
-        pick_list(Some(state.path_type), PathTypeChoice::ALL, |choice| {
-            choice.to_string()
-        })
-        .on_select(|v| msg(XrefAttachMsg::PathType(v)))
-        .text_size(11)
-        .padding([3, 6])
-        .width(Fill),
-        Length::Shrink,
-    );
+/// The reference's rotation, typed or shown in the drawing.
+fn rotation_group<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
     let angle = text_input("", &state.rotation)
         .size(11)
         .padding([3, 6])
@@ -442,7 +502,7 @@ pub fn view_window<'a>(
             field_style,
         )
     };
-    let rotation = group(
+    group(
         t!("Rotation").into_owned(),
         column![
             labeled_checkbox(t!("Specify On-screen"), state.rotation_on_screen, |v| msg(
@@ -460,7 +520,11 @@ pub fn view_window<'a>(
         ]
         .spacing(5),
         Length::Shrink,
-    );
+    )
+}
+
+/// The unit of the chosen drawing and what it scales the reference by.
+fn block_unit_group<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
     // A factor other than 1 resizes the reference; say so, as a source whose
     // header names the wrong unit lands at the wrong size.
     let scaled = !state.ignore_units
@@ -479,15 +543,12 @@ pub fn view_window<'a>(
     if scaled {
         unit_rows = unit_rows.push(text(t!("Scaled by the unit factor")).size(11).style(muted_style));
     }
-    let block_unit = group(t!("Block Unit").into_owned(), unit_rows, Length::Shrink);
-    let right = column![path_type, rotation, block_unit]
-        .spacing(6)
-        .width(Length::FillPortion(1));
+    group(t!("Block Unit").into_owned(), unit_rows, Length::Shrink)
+}
 
-    let body = row![left, middle, right].spacing(6).width(Fill);
-
-    // ── Details ─────────────────────────────────────────────────────────
-    let details: Element<'a, Message> = if state.details {
+/// Where the file was found and the path that is saved.
+fn details_section<'a>(state: &'a XrefAttachState) -> Element<'a, Message> {
+    if state.details {
         group(
             t!("Location").into_owned(),
             column![
@@ -503,33 +564,7 @@ pub fn view_window<'a>(
         )
     } else {
         Space::new().height(0).into()
-    };
-
-    // ── Footer ──────────────────────────────────────────────────────────
-    let details_label = if state.details {
-        t!("Hide Details")
-    } else {
-        t!("Show Details")
-    };
-    let footer = row![
-        dialog_button(
-            details_label,
-            msg(XrefAttachMsg::Details(!state.details)),
-            false,
-        ),
-        Space::new().width(Fill),
-        dialog_button(t!("OK"), msg(XrefAttachMsg::Apply), true),
-        dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button(t!("Help"), msg(XrefAttachMsg::Help), false),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
-
-    column![name_section, body, details, footer]
-        .spacing(6)
-        .padding([8, 10])
-        .width(sizing.width)
-        .into()
+    }
 }
 
 #[cfg(test)]

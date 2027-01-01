@@ -32,224 +32,272 @@ impl OpenCADStudio {
     pub(super) fn update_file_open(&mut self, msg: FileOpenMsg) -> Task<Message> {
         match msg {
             FileOpenMsg::OpenFile => self.on_open_file(),
-            FileOpenMsg::OpenPathPicked(None) => Task::none(),
+            FileOpenMsg::OpenPathPicked(None) => {
+                // Without a dialog the file can still be named.
+                self.report_missing_file_dialog();
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::sys::dialog_watch::last_failed() && self.tabs[self.active_tab].active_cmd.is_none() {
+                    self.ask_drawing_to_open();
+                }
+                Task::none()
+            }
             FileOpenMsg::OpenUrl(url) => crate::sys::open_url(&url, self.windows.main_window),
-            FileOpenMsg::OpenRecent(path) => {
-                // Opened from the application menu, which closes.
-                self.ribbon.close_app_menu();
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    // Recents are read from disk every save → the path may be
-                    // stale. Skip silently if the file no longer exists; the
-                    // entry stays in the list so the user can clean it up.
-                    match std::fs::metadata(&path) {
-                        Ok(m) => self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some(
-                            (path, m.len()),
-                        )))),
-                        Err(_) => {
-                            self.command_line.push_error(
-                                crate::tf!("Recent file no longer exists: {}", path.display())
-                                    .as_ref(),
-                            );
-                            Task::none()
-                        }
-                    }
-                }
+            FileOpenMsg::OpenRecent(path) => self.on_file_open_open_recent(path),
+            FileOpenMsg::OpenExternal(path) => self.on_file_open_open_external(path),
+            FileOpenMsg::OpenPathPicked(Some((path, size_bytes))) => self.on_file_open_open_path_picked(path, size_bytes),
+            FileOpenMsg::OpenCancel => self.on_file_open_open_cancel(),
+            FileOpenMsg::OpenFolder(path) => Self::on_file_open_open_folder(path),
+        }
+    }
 
-                #[cfg(target_arch = "wasm32")]
-                {
-                    if let Some(idx) = self.tab_showing(&path) {
-                        return self.update(Message::Tab(TabMsg::Switch(idx)));
-                    }
-                    let name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.to_string_lossy().into_owned());
-                    // The start page stays clickable under the open overlay,
-                    // so a recent can race an in-flight open and clobber it
-                    // (its WebFileOpened then fails the id check and the
-                    // bytes are lost) — refuse like on_open_file does.
-                    if self.file_jobs.opening.is_some() {
-                        self.command_line
-                            .push_info(crate::t!("An open is already in progress.").as_ref());
-                        return Task::none();
-                    }
-                    let state = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                        crate::app::OPEN_PHASE_READING,
-                    ));
-                    let open_id = self.next_open_id();
-                    self.file_jobs.opening = Some(crate::app::OpenProgress {
-                        id: open_id,
-                        name,
-                        source_path: Some(path.clone()),
-                        size_bytes: 0,
-                        state: state.clone(),
-                        started: Instant::now(),
-                        recovery_error: None,
-                        recovery_read_stats: None,
-                        recovery_bytes: None,
-                    });
-                    Task::perform(
-                        crate::loader::open_recent_web(path, state),
-                        move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
-                    )
-                }
-            }
-            FileOpenMsg::OpenExternal(path) => {
-                // A second launch forwarded this drawing. Route it through
-                // `OpenRecent` so the redirect and a cold start share one path:
-                // it stats the file and reports a missing one visibly, instead
-                // of a boot that appears to do nothing.
-                //
-                // Raising is best-effort and cannot be made reliable from here.
-                // `gain_focus` reaches winit's `focus_window`, which on Wayland
-                // has an empty body — it is `request_user_attention` that walks
-                // the xdg-activation path, and it mints its token without a seat
-                // serial, which a compositor may refuse to honour. So expect an
-                // attention mark rather than a raise on Wayland; X11 does raise.
-                // A real raise needs the activation token from the launching
-                // process, and neither iced 0.14 nor winit 0.30 can apply one to
-                // an existing window.
-                let raise = match self.windows.main_window {
-                    Some(id) => Task::batch([
-                        iced::window::gain_focus(id),
-                        iced::window::request_user_attention(
-                            id,
-                            Some(iced::window::UserAttention::Critical),
-                        ),
-                    ]),
-                    None => Task::none(),
-                };
-                if self.file_jobs.opening.is_some()
-                    || self.dialog_open(super::super::ModalKind::Recovery)
-                {
-                    self.pending.pending_opens.push_back(path);
-                    raise
-                } else if let Some(idx) = self.tab_showing(&path) {
-                    Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
-                } else {
-                    Task::batch([
-                        raise,
-                        self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path))),
-                    ])
-                }
-            }
-            FileOpenMsg::OpenPathPicked(Some((path, size_bytes))) => {
-                // A file of another type is no damaged drawing: say so, and
-                // leave the current one open. An automation client gets the
-                // reader's own refusal below.
-                if !crate::io::opens_as_drawing(&path)
-                    && !crate::app::control::controlled_open_pending(self)
-                {
-                    self.refuse_open_type(&path);
-                    return self.drain_pending_open();
-                }
-                // SDI 1: one drawing at a time, so the current one closes first.
-                let i = self.active_tab;
-                let sdi_close = if self.sdi && !self.tabs[i].is_start {
-                    if self.tabs[i].dirty {
-                        self.command_line.push_error(
-                            crate::tf!(
-                                "SDI: save or close \"{}\" before opening another drawing.",
-                                self.tabs[i].tab_title
-                            )
+    /// Open a path from the Start tab's recent-documents list (skips the
+    /// file picker; the path is already known).
+    fn on_file_open_open_recent(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        // Opened from the application menu, which closes.
+        self.ribbon.close_app_menu();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // Recents are read from disk every save → the path may be
+            // stale. Skip silently if the file no longer exists; the
+            // entry stays in the list so the user can clean it up.
+            match std::fs::metadata(&path) {
+                Ok(m) => self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some(
+                    (path, m.len()),
+                )))),
+                Err(_) => {
+                    self.command_line.push_error(
+                        crate::tf!("Recent file no longer exists: {}", path.display())
                             .as_ref(),
-                        );
-                        return Task::none();
-                    }
-                    self.on_tab_close(i)
-                } else {
+                    );
+                    self.stop_script_after_failed_open();
                     Task::none()
-                };
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "unknown".into());
-                let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                    super::super::OPEN_PHASE_READING,
-                ));
-                #[cfg(not(target_arch = "wasm32"))]
-                progress.defer_solids.store(
-                    self.solids_mesh_in_background(),
-                    std::sync::atomic::Ordering::Relaxed,
-                );
-                let open_id = self.next_open_id();
-                self.file_jobs.opening = Some(super::super::OpenProgress {
-                    id: open_id,
-                    name: name.clone(),
-                    source_path: Some(path.clone()),
-                    size_bytes,
-                    state: progress.clone(),
-                    started: Instant::now(),
-                    recovery_error: None,
-                    recovery_read_stats: None,
-                    #[cfg(target_arch = "wasm32")]
-                    recovery_bytes: None,
-                    #[cfg(not(target_arch = "wasm32"))]
-                    fingerprint: crate::io::edit_lock::FileFingerprint::capture(&path).ok(),
-                });
-                let size_label = format_size(size_bytes);
+                }
+            }
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(idx) = self.tab_showing(&path) {
+                return self.update(Message::Tab(TabMsg::Switch(idx)));
+            }
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            // The start page stays clickable under the open overlay,
+            // so a recent can race an in-flight open and clobber it
+            // (its WebFileOpened then fails the id check and the
+            // bytes are lost) — refuse like on_open_file does.
+            if self.file_jobs.opening.is_some() {
                 self.command_line
-                    .push_info(crate::tf!("Opening \"{name}\" ({size_label})…").as_ref());
-                let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
-                    self.theme
-                        .model_space
-                        .resolve_model_bg(&self.theme.active_theme)
-                });
-                let paper_bg = self
-                    .theme
-                    .default_paper_bg_color
-                    .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
-                let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
-                Task::batch([
-                    sdi_close,
-                    Task::perform(
-                        crate::loader::open_path_with_phase(path, progress, view_backgrounds),
-                        move |result| {
-                            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
-                        },
-                    ),
-                ])
+                    .push_info(crate::t!("An open is already in progress.").as_ref());
+                return Task::none();
             }
-            FileOpenMsg::OpenCancel => {
-                #[cfg(target_arch = "wasm32")]
-                crate::io::cancel_active_parse_workers();
-                #[cfg(target_arch = "wasm32")]
-                let cancelled_id = self.file_jobs.opening.as_ref().map(|opening| opening.id);
-                if let Some(p) = self.file_jobs.opening.take() {
-                    self.command_line
-                        .push_info(crate::tf!("Open cancelled: \"{}\"", p.name).as_ref());
-                }
-                // A cancelled recovered open keeps its snapshot (re-offered
-                // next boot — it is the only copy); the remaining queued
-                // snapshots can still be offered this session. Match on the
-                // open's id so cancelling an unrelated open leaves a pending
-                // restore marker alone.
-                #[cfg(target_arch = "wasm32")]
-                if cancelled_id.is_some_and(|id| {
-                    self.web
-                        .web_autosave_consumed
-                        .as_ref()
-                        .is_some_and(|(_, recorded)| *recorded == id)
-                }) && self.web.web_autosave_consumed.take().is_some()
-                {
-                    self.queue_next_web_autosave_prompt();
-                }
-                self.drain_pending_open()
+            let state = std::sync::Arc::new(crate::io::OpenProgressState::new(
+                crate::app::OPEN_PHASE_READING,
+            ));
+            let open_id = self.next_open_id();
+            self.file_jobs.opening = Some(crate::app::OpenProgress {
+                id: open_id,
+                name,
+                source_path: Some(path.clone()),
+                size_bytes: 0,
+                state: state.clone(),
+                started: Instant::now(),
+                recovery_error: None,
+                recovery_read_stats: None,
+                recovery_bytes: None,
+            });
+            Task::perform(
+                crate::loader::open_recent_web(path, state),
+                move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
+            )
+        }
+    }
+
+    /// A second launch handed us a drawing to open (single instance). Queued
+    /// behind any open already in flight — see `pending_opens`.
+    fn on_file_open_open_external(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        // A second launch forwarded this drawing. Route it through
+        // `OpenRecent` so the redirect and a cold start share one path:
+        // it stats the file and reports a missing one visibly, instead
+        // of a boot that appears to do nothing.
+        //
+        // Raising is best-effort and cannot be made reliable from here.
+        // `gain_focus` reaches winit's `focus_window`, which on Wayland
+        // has an empty body — it is `request_user_attention` that walks
+        // the xdg-activation path, and it mints its token without a seat
+        // serial, which a compositor may refuse to honour. So expect an
+        // attention mark rather than a raise on Wayland; X11 does raise.
+        // A real raise needs the activation token from the launching
+        // process, and neither iced 0.14 nor winit 0.30 can apply one to
+        // an existing window.
+        let raise = match self.windows.main_window {
+            Some(id) => Task::batch([
+                iced::window::gain_focus(id),
+                iced::window::request_user_attention(
+                    id,
+                    Some(iced::window::UserAttention::Critical),
+                ),
+            ]),
+            None => Task::none(),
+        };
+        if self.file_jobs.opening.is_some()
+            || self.dialog_open(super::super::ModalKind::Recovery)
+        {
+            self.pending.pending_opens.push_back(path);
+            raise
+        } else if let Some(idx) = self.tab_showing(&path) {
+            Task::batch([raise, self.update(Message::Tab(TabMsg::Switch(idx)))])
+        } else {
+            Task::batch([
+                raise,
+                self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path))),
+            ])
+        }
+    }
+
+    /// File picker returned. `Some((path, size_in_bytes))` → start loading;
+    /// `None` → user cancelled the dialog (no overlay shown).
+    fn on_file_open_open_path_picked(
+        &mut self,
+        path: std::path::PathBuf,
+        size_bytes: u64,
+    ) -> Task<Message> {
+        // A file of another type is no damaged drawing: say so, and
+        // leave the current one open. An automation client gets the
+        // reader's own refusal below.
+        if !crate::io::opens_as_drawing(&path)
+            && !crate::app::control::controlled_open_pending(self)
+        {
+            self.refuse_open_type(&path);
+            self.stop_script_after_failed_open();
+            return self.drain_pending_open();
+        }
+        // SDI 1: one drawing at a time, so the current one closes first.
+        let i = self.active_tab;
+        let sdi_close = if self.sdi && !self.tabs[i].is_start {
+            if self.tabs[i].dirty {
+                self.command_line.push_error(
+                    crate::tf!(
+                        "SDI: save or close \"{}\" before opening another drawing.",
+                        self.tabs[i].tab_title
+                    )
+                    .as_ref(),
+                );
+                self.stop_script_after_failed_open();
+                return Task::none();
             }
-            FileOpenMsg::OpenFolder(path) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    // The fonts folder exists only once something is put in it.
-                    let _ = std::fs::create_dir_all(&path);
-                    crate::sys::open_local_path(std::path::Path::new(&path), None)
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = path;
-                    Task::none()
-                }
-            }
+            self.on_tab_close(i)
+        } else {
+            Task::none()
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "unknown".into());
+        let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
+            super::super::OPEN_PHASE_READING,
+        ));
+        #[cfg(not(target_arch = "wasm32"))]
+        progress.defer_solids.store(
+            self.solids_mesh_in_background(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        let open_id = self.next_open_id();
+        self.file_jobs.opening = Some(super::super::OpenProgress {
+            id: open_id,
+            name: name.clone(),
+            source_path: Some(path.clone()),
+            size_bytes,
+            state: progress.clone(),
+            started: Instant::now(),
+            recovery_error: None,
+            recovery_read_stats: None,
+            #[cfg(target_arch = "wasm32")]
+            recovery_bytes: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            fingerprint: crate::io::edit_lock::FileFingerprint::capture(&path).ok(),
+        });
+        let size_label = format_size(size_bytes);
+        self.command_line
+            .push_info(crate::tf!("Opening \"{name}\" ({size_label})…").as_ref());
+        let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
+            self.theme
+                .model_space
+                .resolve_model_bg(&self.theme.active_theme)
+        });
+        let paper_bg = self
+            .theme
+            .default_paper_bg_color
+            .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
+        let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
+        let opened = move |result| {
+            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+        };
+        // RECOVER asked for this drawing: read past what is damaged.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.file_jobs.recover.take().as_ref() == Some(&path) {
+            let read = crate::loader::recover_path_with_phase(
+                path,
+                progress,
+                view_backgrounds,
+                String::new(),
+                None,
+            );
+            return Task::batch([sdi_close, Task::perform(read, opened)]);
+        }
+        Task::batch([
+            sdi_close,
+            Task::perform(
+                crate::loader::open_path_with_phase(path, progress, view_backgrounds),
+                opened,
+            ),
+        ])
+    }
+
+    /// User clicked Cancel on the loading overlay. The parser thread keeps
+    /// running but its result is discarded.
+    fn on_file_open_open_cancel(&mut self) -> Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        crate::io::cancel_active_parse_workers();
+        #[cfg(target_arch = "wasm32")]
+        let cancelled_id = self.file_jobs.opening.as_ref().map(|opening| opening.id);
+        if let Some(p) = self.file_jobs.opening.take() {
+            self.command_line
+                .push_info(crate::tf!("Open cancelled: \"{}\"", p.name).as_ref());
+            self.stop_script_after_failed_open();
+        }
+        // A cancelled recovered open keeps its snapshot (re-offered
+        // next boot — it is the only copy); the remaining queued
+        // snapshots can still be offered this session. Match on the
+        // open's id so cancelling an unrelated open leaves a pending
+        // restore marker alone.
+        #[cfg(target_arch = "wasm32")]
+        if cancelled_id.is_some_and(|id| {
+            self.web
+                .web_autosave_consumed
+                .as_ref()
+                .is_some_and(|(_, recorded)| *recorded == id)
+        }) && self.web.web_autosave_consumed.take().is_some()
+        {
+            self.queue_next_web_autosave_prompt();
+        }
+        self.drain_pending_open()
+    }
+
+    /// Reveal one of the application's own folders in the system file manager.
+    fn on_file_open_open_folder(path: String) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The fonts folder exists only once something is put in it.
+            let _ = std::fs::create_dir_all(&path);
+            crate::sys::open_local_path(std::path::Path::new(&path), None)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = path;
+            Task::none()
         }
     }
 }
@@ -280,19 +328,7 @@ impl OpenCADStudio {
             #[cfg(not(target_arch = "wasm32"))]
             FileImportMsg::DocxDropEmbed => self.choose_docx_drop(true),
             #[cfg(not(target_arch = "wasm32"))]
-            FileImportMsg::DocxEmbedReady(id, generation, ticket, result) => {
-                if self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id) {
-                    self.dialogs.import_dialogs.docx_drop_read = None;
-                }
-                if self.import_target(id, generation) != Some(self.active_tab)
-                    || !self.window_read_current(ticket, crate::app::ModalKind::DocxDrop)
-                {
-                    return Task::none();
-                }
-                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
-                    result,
-                )))
-            }
+            FileImportMsg::DocxEmbedReady(id, generation, ticket, result) => self.on_file_import_docx_embed_ready(id, generation, ticket, result),
             #[cfg(not(target_arch = "wasm32"))]
             FileImportMsg::DocxImportPicked(id, generation, path) => {
                 if self.import_target(id, generation) == Some(self.active_tab) {
@@ -303,33 +339,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            FileImportMsg::DocxImportReady(id, generation, ticket, result) => {
-                let from_drop = self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id);
-                if from_drop {
-                    self.dialogs.import_dialogs.docx_drop_read = None;
-                }
-                if self.import_target(id, generation) != Some(self.active_tab)
-                    || !self.window_read_current(ticket, crate::app::ModalKind::PdfImportFile)
-                {
-                    return Task::none();
-                }
-                match result {
-                    Ok((path, bytes)) => {
-                        let task =
-                            self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
-                        if from_drop {
-                            self.dialogs.import_dialogs.docx_drop_read =
-                                Some(self.file_jobs.import_window_read);
-                        }
-                        task
-                    }
-                    Err(error) => {
-                        self.command_line
-                            .push_error(&format!("DOCXIMPORT: {error}"));
-                        Task::none()
-                    }
-                }
-            }
+            FileImportMsg::DocxImportReady(id, generation, ticket, result) => self.on_file_import_docx_import_ready(id, generation, ticket, result),
             #[cfg(not(target_arch = "wasm32"))]
             FileImportMsg::SpreadsheetDropTable => self.choose_spreadsheet_drop(false),
             #[cfg(not(target_arch = "wasm32"))]
@@ -339,19 +349,7 @@ impl OpenCADStudio {
                 self.finish_spreadsheet_table_drop(id, generation, ticket, result)
             }
             #[cfg(not(target_arch = "wasm32"))]
-            FileImportMsg::SpreadsheetEmbedReady(id, generation, ticket, result) => {
-                if self.dialogs.import_dialogs.spreadsheet_drop_read == Some(ticket.id) {
-                    self.dialogs.import_dialogs.spreadsheet_drop_read = None;
-                }
-                if self.import_target(id, generation) != Some(self.active_tab)
-                    || !self.window_read_current(ticket, crate::app::ModalKind::SpreadsheetDrop)
-                {
-                    return Task::none();
-                }
-                self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
-                    result,
-                )))
-            }
+            FileImportMsg::SpreadsheetEmbedReady(id, generation, ticket, result) => self.on_file_import_spreadsheet_embed_ready(id, generation, ticket, result),
             FileImportMsg::AttOutSave(text, Some(path)) => {
                 self.on_attout_save(text, path);
                 Task::none()
@@ -417,23 +415,109 @@ impl OpenCADStudio {
             // name (the native command reads the typed path inside
             // `set_centerline_setting` instead).
             #[cfg(target_arch = "wasm32")]
-            FileImportMsg::CenterlineLinetypeFilePicked(Some((name, source))) => {
-                let i = self.active_tab;
-                crate::io::linetypes::populate_document_from_source(
-                    &mut self.tabs[i].scene.session.document,
-                    &source,
-                    None,
-                );
-                self.tabs[i]
-                    .scene
-                    .set_centerline_setting("CENTERLTYPEFILE", &name);
-                self.tabs[i].dirty = true;
-                Task::none()
-            }
+            FileImportMsg::CenterlineLinetypeFilePicked(Some((name, source))) => self.on_file_import_centerline_linetype_file_picked(name, source),
             #[cfg(target_arch = "wasm32")]
             FileImportMsg::CenterlineLinetypeFilePicked(None) => Task::none(),
             FileImportMsg::PageSetupImportFile(path) => self.on_page_setup_import_file(path),
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_file_import_docx_embed_ready(
+        &mut self,
+        id: u64,
+        generation: u64,
+        ticket: crate::ui::window::import_dialogs::ReadTicket,
+        result: Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ) -> Task<Message> {
+        if self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id) {
+            self.dialogs.import_dialogs.docx_drop_read = None;
+        }
+        if self.import_target(id, generation) != Some(self.active_tab)
+            || !self.window_read_current(ticket, crate::app::ModalKind::DocxDrop)
+        {
+            return Task::none();
+        }
+        self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
+            result,
+        )))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_file_import_docx_import_ready(
+        &mut self,
+        id: u64,
+        generation: u64,
+        ticket: crate::ui::window::import_dialogs::ReadTicket,
+        result: Result<(std::path::PathBuf, std::sync::Arc<Vec<u8>>), String>,
+    ) -> Task<Message> {
+        let from_drop = self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id);
+        if from_drop {
+            self.dialogs.import_dialogs.docx_drop_read = None;
+        }
+        if self.import_target(id, generation) != Some(self.active_tab)
+            || !self.window_read_current(ticket, crate::app::ModalKind::PdfImportFile)
+        {
+            return Task::none();
+        }
+        match result {
+            Ok((path, bytes)) => {
+                let task =
+                    self.update(Message::Pdf(PdfMsg::ImportPickResult(Ok((path, bytes)))));
+                if from_drop {
+                    self.dialogs.import_dialogs.docx_drop_read =
+                        Some(self.file_jobs.import_window_read);
+                }
+                task
+            }
+            Err(error) => {
+                self.command_line
+                    .push_error(&format!("DOCXIMPORT: {error}"));
+                Task::none()
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_file_import_spreadsheet_embed_ready(
+        &mut self,
+        id: u64,
+        generation: u64,
+        ticket: crate::ui::window::import_dialogs::ReadTicket,
+        result: Result<crate::io::ole_embed::EmbeddedImage, String>,
+    ) -> Task<Message> {
+        if self.dialogs.import_dialogs.spreadsheet_drop_read == Some(ticket.id) {
+            self.dialogs.import_dialogs.spreadsheet_drop_read = None;
+        }
+        if self.import_target(id, generation) != Some(self.active_tab)
+            || !self.window_read_current(ticket, crate::app::ModalKind::SpreadsheetDrop)
+        {
+            return Task::none();
+        }
+        self.update(Message::FileImport(FileImportMsg::InsertObjectResult(
+            result,
+        )))
+    }
+
+    /// Web CENTERLTYPEFILE: the picked .lin/.dnl file's name and text.
+    /// `None` = cancelled.
+    #[cfg(target_arch = "wasm32")]
+    fn on_file_import_centerline_linetype_file_picked(
+        &mut self,
+        name: String,
+        source: String,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        crate::io::linetypes::populate_document_from_source(
+            &mut self.tabs[i].scene.session.document,
+            &source,
+            None,
+        );
+        self.tabs[i]
+            .scene
+            .set_centerline_setting("CENTERLTYPEFILE", &name);
+        self.tabs[i].dirty = true;
+        Task::none()
     }
 }
 
@@ -456,97 +540,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             #[cfg(not(target_arch = "wasm32"))]
-            DocumentFileMsg::FileDroppedOn(win_id, path) => {
-                self.windows.file_drop_hover_window = None;
-                // If dropped onto a detached document window, make that drawing
-                // active first so PDF/image/SVG/DOCX drops attach into it.
-                if let Some(tab_id) = self.doc_window_tab_id(win_id) {
-                    if let Some(idx) = self.tabs.iter().position(|tab| tab.id == tab_id) {
-                        if idx != self.active_tab {
-                            let _ = self.activate_tab_focus(idx);
-                        }
-                    }
-                }
-                self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)))
-            }
-            DocumentFileMsg::FileDropped(path) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.windows.file_drop_hover_window = None;
-                }
-                crate::servers::allow_chosen(&path);
-                // Desktop drag & drop (#344): accept the formats the Open
-                // dialog accepts — a drop has no picker filter, so anything
-                // else reports instead of failing silently in the parser.
-                let ext = path
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_lowercase())
-                    .unwrap_or_default();
-                #[cfg(not(target_arch = "wasm32"))]
-                if ext == "pdf"
-                    && self
-                        .tabs
-                        .get(self.active_tab)
-                        .is_some_and(|tab| !tab.is_start)
-                {
-                    return self.open_pdf_import_file(&path.to_string_lossy());
-                }
-                if ext == "scr" {
-                    return self.dispatch_command(&format!("SCRIPT \"{}\"", path.display()));
-                }
-                // A dropped LISP file loads as `(load "…")` does (#4882); the
-                // LISP string takes forward slashes, so no backslash escapes.
-                if matches!(ext.as_str(), "lsp" | "lisp") {
-                    let file = path.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
-                    return self.dispatch_command(&format!("(load \"{file}\")"));
-                }
-                if matches!(ext.as_str(), "svg" | "svgz") {
-                    return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if ext == "docx"
-                    && self
-                        .tabs
-                        .get(self.active_tab)
-                        .is_some_and(|tab| !tab.is_start)
-                {
-                    return self.offer_docx_drop(path);
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods")
-                    && self
-                        .tabs
-                        .get(self.active_tab)
-                        .is_some_and(|tab| !tab.is_start)
-                {
-                    return self.offer_spreadsheet_drop(path);
-                }
-                // A picture is attached as IMAGEATTACH attaches it.
-                if matches!(
-                    ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
-                ) || (cfg!(not(target_arch = "wasm32")) && ext == "ecw") {
-                    return self.read_image_for_attach(path);
-                }
-                if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
-                    && ocs_save::external_format(&ext).is_none()
-                {
-                    self.refuse_open_type(&path);
-                    return Task::none();
-                }
-                // A load or recovery report owns the open slot; queue another
-                // drop until that state is acknowledged.
-                if self.file_jobs.opening.is_some()
-                    || self.dialog_open(super::super::ModalKind::Recovery)
-                {
-                    self.pending.pending_opens.push_back(path);
-                    Task::none()
-                } else if let Some(idx) = self.tab_showing(&path) {
-                    self.update(Message::Tab(TabMsg::Switch(idx)))
-                } else {
-                    self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
-                }
-            }
+            DocumentFileMsg::FileDroppedOn(win_id, path) => self.on_document_file_file_dropped_on(win_id, path),
+            DocumentFileMsg::FileDropped(path) => self.on_document_file_file_dropped(path),
             DocumentFileMsg::FileOpened(open_id, Ok(drawing)) => {
                 if self.file_jobs.opening.as_ref().map(|opening| opening.id) != Some(open_id) {
                     return Task::none();
@@ -607,10 +602,18 @@ impl OpenCADStudio {
                 // prompt, so it takes the recovery read straight away, as a
                 // headless read does.
                 let controlled = crate::app::control::controlled_open_pending(self);
-                if e.recovery_available {
+                // An unattended script does not repair a drawing by itself.
+                if e.recovery_available && self.lifecycle.headless && !controlled {
+                    if let Some(opening) = self.file_jobs.opening.as_ref() {
+                        let name = opening.name.clone();
+                        self.command_line.push_error(
+                            crate::tf!("\"{name}\" is damaged and was not opened. RECOVER opens it with what can be read.").as_ref(),
+                        );
+                    }
+                } else if e.recovery_available {
                     if let Some(opening) = self.file_jobs.opening.as_mut() {
                         opening.recovery_error = Some(e.message);
-                        opening.recovery_read_stats = e.read_stats;
+                        opening.recovery_read_stats = e.read_stats.map(|stats| *stats);
                         if controlled {
                             return self.update(Message::Recovery(RecoveryMsg::Attempt));
                         }
@@ -618,6 +621,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                 }
+                self.stop_script_after_failed_open();
                 // If the user cancelled, the overlay was already cleared and
                 // we suppress the noise.
                 let opening = self.file_jobs.opening.take();
@@ -638,22 +642,22 @@ impl OpenCADStudio {
                             .load(std::sync::atomic::Ordering::Acquire),
                     )
                     .to_string();
-                    let mut report = crate::io::recovery::RecoveryReport::failed(
-                        opening.source_path,
-                        opening.name,
-                        opening.size_bytes,
-                        e.source_sha256,
-                        e.read_stats,
+                    let mut report = crate::io::recovery::RecoveryReport::failed(crate::io::recovery::FailedOpen {
+                        path: opening.source_path,
+                        file_name: opening.name,
+                        size_bytes: opening.size_bytes,
+                        source_sha256: e.source_sha256,
+                        read_stats: e.read_stats.map(|stats| *stats),
                         failure_phase,
-                        e.message,
+                        error: e.message,
                         total_ms,
-                    );
+                    });
                     report.persist(&crate::BUILD_INFO);
                     self.file_jobs.recovery_report = Some(report);
                     // The report modal holds the open queue; an automation
                     // client already has the error and must be able to open
                     // the next drawing.
-                    if !controlled {
+                    if !controlled && !self.lifecycle.headless {
                         self.active_modal = Some(super::super::ModalKind::Recovery);
                         return Task::none();
                     }
@@ -662,61 +666,167 @@ impl OpenCADStudio {
                 // behind it.
                 self.drain_pending_open()
             }
-            DocumentFileMsg::ClearScene => {
-                let i = self.active_tab;
-                if self.tabs[i]
-                    .ifccad_session
-                    .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_native_context)
-                {
-                    self.command_line.push_info(
-                        crate::t!("This drawing has retained IFCCAD content. Create a new drawing instead.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                self.push_undo_snapshot(i, "CLEAR");
-                // Undo brings the marks of plugins back with their objects.
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let marks = &self.tabs[i].scene.session.visibility.reference_only;
-                    let marked: Vec<document::Handle> = marks.handles().iter().copied().collect();
-                    for handle in marked {
-                        self.record_reference_designation_before_pending(i, handle, true);
-                    }
-                }
-                self.tabs[i].scene.reset_to_new_drawing();
-                self.tabs[i].note_drawing_cleared();
-                *self.tabs[i].properties = PropertiesPanel::empty();
-                let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-                let vp_info = self.tabs[i].scene.viewport_list();
-                self.tabs[i]
-                    .layers
-                    .sync_with_viewports(&doc_layers, vp_info);
-                self.command_line
-                    .push_output(crate::t!("Scene cleared. Standard linetypes loaded.").as_ref());
-                self.tabs[i].current_path = None;
-                self.tabs[i].dirty = true;
-                self.sync_ribbon_layers();
-                Task::none()
-            }
-            DocumentFileMsg::NewFromTemplate(Some(path)) => {
-                self.start_page.start_templates = None;
-                let task = self.update(Message::Tab(TabMsg::New));
-                let idx = self.active_tab;
-                match self.apply_template(&path.to_string_lossy()) {
-                    Ok(_) => {
-                        self.tabs[idx].dirty = false;
-                        self.refresh_layer_panel();
-                        self.sync_ribbon_styles();
-                    }
-                    Err(error) => self
-                        .command_line
-                        .push_error(error["error"].as_str().unwrap_or("template")),
-                }
-                task
-            }
+            DocumentFileMsg::ClearScene => self.on_document_file_clear_scene(),
+            DocumentFileMsg::NewFromTemplate(Some(path)) => self.on_document_file_new_from_template(path),
             DocumentFileMsg::NewFromTemplate(None) => Task::none(),
         }
+    }
+
+    /// A file was dragged from the desktop and dropped on a specific OS window.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_document_file_file_dropped_on(
+        &mut self,
+        win_id: iced::window::Id,
+        path: std::path::PathBuf,
+    ) -> Task<Message> {
+        self.windows.file_drop_hover_window = None;
+        // If dropped onto a detached document window, make that drawing
+        // active first so PDF/image/SVG/DOCX drops attach into it.
+        if let Some(tab_id) = self.doc_window_tab_id(win_id) {
+            if let Some(idx) = self.tabs.iter().position(|tab| tab.id == tab_id) {
+                if idx != self.active_tab {
+                    let _ = self.activate_tab_focus(idx);
+                }
+            }
+        }
+        self.update(Message::DocumentFile(DocumentFileMsg::FileDropped(path)))
+    }
+
+    /// A file was dragged from the desktop and dropped on the window (#344).
+    fn on_document_file_file_dropped(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.windows.file_drop_hover_window = None;
+        }
+        crate::servers::allow_chosen(&path);
+        // Desktop drag & drop (#344): accept the formats the Open
+        // dialog accepts — a drop has no picker filter, so anything
+        // else reports instead of failing silently in the parser.
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if ext == "pdf"
+            && self
+                .tabs
+                .get(self.active_tab)
+                .is_some_and(|tab| !tab.is_start)
+        {
+            return self.open_pdf_import_file(&path.to_string_lossy());
+        }
+        if ext == "scr" {
+            return self.dispatch_command(&format!("SCRIPT \"{}\"", path.display()));
+        }
+        // A dropped LISP file loads as `(load "…")` does (#4882); the
+        // LISP string takes forward slashes, so no backslash escapes.
+        if matches!(ext.as_str(), "lsp" | "lisp") {
+            let file = path.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
+            return self.dispatch_command(&format!("(load \"{file}\")"));
+        }
+        if matches!(ext.as_str(), "svg" | "svgz") {
+            return self.dispatch_command(&format!("_SVGINFILE {}", path.display()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if ext == "docx"
+            && self
+                .tabs
+                .get(self.active_tab)
+                .is_some_and(|tab| !tab.is_start)
+        {
+            return self.offer_docx_drop(path);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(ext.as_str(), "xlsx" | "xlsm" | "xlsb" | "xls" | "ods")
+            && self
+                .tabs
+                .get(self.active_tab)
+                .is_some_and(|tab| !tab.is_start)
+        {
+            return self.offer_spreadsheet_drop(path);
+        }
+        // A picture is attached as IMAGEATTACH attaches it.
+        if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff" | "webp" | "gif" | "jp2"
+        ) || (cfg!(not(target_arch = "wasm32")) && ext == "ecw") {
+            return self.read_image_for_attach(path);
+        }
+        if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
+            && ocs_save::external_format(&ext).is_none()
+        {
+            self.refuse_open_type(&path);
+            return Task::none();
+        }
+        // A load or recovery report owns the open slot; queue another
+        // drop until that state is acknowledged.
+        if self.file_jobs.opening.is_some()
+            || self.dialog_open(super::super::ModalKind::Recovery)
+        {
+            self.pending.pending_opens.push_back(path);
+            Task::none()
+        } else if let Some(idx) = self.tab_showing(&path) {
+            self.update(Message::Tab(TabMsg::Switch(idx)))
+        } else {
+            self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
+        }
+    }
+
+    /// Drop every entity from the active drawing.
+    fn on_document_file_clear_scene(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i]
+            .ifccad_session
+            .as_ref()
+            .is_some_and(ocs_save::IfccadSession::has_native_context)
+        {
+            self.command_line.push_info(
+                crate::t!("This drawing has retained IFCCAD content. Create a new drawing instead.").as_ref(),
+            );
+            return Task::none();
+        }
+        self.push_undo_snapshot(i, "CLEAR");
+        // Undo brings the marks of plugins back with their objects.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let marks = &self.tabs[i].scene.session.visibility.reference_only;
+            let marked: Vec<document::Handle> = marks.handles().iter().copied().collect();
+            for handle in marked {
+                self.record_reference_designation_before_pending(i, handle, true);
+            }
+        }
+        self.tabs[i].scene.reset_to_new_drawing();
+        self.tabs[i].note_drawing_cleared();
+        *self.tabs[i].properties = PropertiesPanel::empty();
+        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
+        let vp_info = self.tabs[i].scene.viewport_list();
+        self.tabs[i]
+            .layers
+            .sync_with_viewports(&doc_layers, vp_info);
+        self.command_line
+            .push_output(crate::t!("Scene cleared. Standard linetypes loaded.").as_ref());
+        self.tabs[i].current_path = None;
+        self.tabs[i].dirty = true;
+        self.sync_ribbon_layers();
+        Task::none()
+    }
+
+    /// NEW: the picked template a new drawing starts from (`None` = cancelled).
+    fn on_document_file_new_from_template(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        self.start_page.start_templates = None;
+        let task = self.update(Message::Tab(TabMsg::New));
+        let idx = self.active_tab;
+        match self.apply_template(&path.to_string_lossy()) {
+            Ok(_) => {
+                self.tabs[idx].dirty = false;
+                self.refresh_layer_panel();
+                self.sync_ribbon_styles();
+            }
+            Err(error) => self
+                .command_line
+                .push_error(error["error"].as_str().unwrap_or("template")),
+        }
+        task
     }
 }
 
@@ -850,192 +960,206 @@ impl OpenCADStudio {
                 self.drain_pending_open()
             }
             // Drawing Recovery (#5064): the window stays open for the rest.
-            RecoveryMsg::CopyOpen(path) => {
-                // A drawing opened again leaves the list; a copy stays, to
-                // be deleted once its work is saved.
-                self.file_jobs.recovery_drawings.retain(|drawing| *drawing != path);
-                if self.file_jobs.recovery_copies.is_empty()
-                    && self.file_jobs.recovery_drawings.is_empty()
-                {
-                    self.close_active_modal();
-                }
-                if self.file_jobs.opening.is_some() {
-                    self.pending.pending_opens.push_back(path);
-                    Task::none()
-                } else {
-                    self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
-                }
-            }
-            RecoveryMsg::CopyDelete(path) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Err(error) = std::fs::remove_file(&path) {
-                    self.command_line
-                        .push_error(&format!("{}: {error}", path.display()));
-                    return Task::none();
-                }
-                self.file_jobs.recovery_copies.retain(|copy| *copy != path);
-                if self.file_jobs.recovery_copies.is_empty()
-                    && self.file_jobs.recovery_drawings.is_empty()
-                {
-                    self.close_active_modal();
-                }
-                Task::none()
-            }
-            RecoveryMsg::Attempt => {
-                let open_id = self.next_open_id();
-                let Some(opening) = self.file_jobs.opening.as_mut() else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
-                    self.theme
-                        .model_space
-                        .resolve_model_bg(&self.theme.active_theme)
-                });
-                let paper_bg = self
-                    .theme
-                    .default_paper_bg_color
-                    .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
-                #[cfg(not(target_arch = "wasm32"))]
-                let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(path) = opening.source_path.clone() {
-                    let current_fingerprint =
-                        crate::io::edit_lock::FileFingerprint::capture(&path).ok();
-                    if current_fingerprint.as_ref() != opening.fingerprint.as_ref() {
-                        let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                            super::super::OPEN_PHASE_READING,
-                        ));
-                        opening.id = open_id;
-                        opening.state = progress.clone();
-                        opening.started = Instant::now();
-                        opening.recovery_error = None;
-                        opening.recovery_read_stats = None;
-                        opening.fingerprint = current_fingerprint;
-                        opening.size_bytes = std::fs::metadata(&path)
-                            .map(|metadata| metadata.len())
-                            .unwrap_or(0);
-                        self.close_active_modal();
-                        return Task::perform(
-                            crate::loader::open_path_with_phase(path, progress, view_backgrounds),
-                            move |result| {
-                                Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
-                            },
-                        );
-                    }
-                }
-                let Some(initial_error) = opening.recovery_error.take() else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let initial_stats = opening.recovery_read_stats.take();
-                let Some(path) = opening.source_path.clone() else {
-                    // Nothing on disk to read again: the open fails with the
-                    // strict read's error.
-                    self.file_jobs.opening = None;
-                    let e = initial_error;
-                    self.command_line
-                        .push_error(crate::tf!("Open failed: {e}").as_ref());
-                    self.close_active_modal();
-                    return self.drain_pending_open();
-                };
-                let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
-                    super::super::OPEN_PHASE_READING,
-                ));
-                opening.id = open_id;
-                opening.state = progress.clone();
-                opening.started = Instant::now();
-                #[cfg(target_arch = "wasm32")]
-                let recovery_bytes = opening.recovery_bytes.take();
-                self.close_active_modal();
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Task::perform(
-                        crate::loader::recover_path_with_phase(
-                            path,
-                            progress,
-                            view_backgrounds,
-                            initial_error,
-                            initial_stats,
-                        ),
-                        move |result| {
-                            Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
-                        },
-                    )
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let _ = (model_bg, paper_bg);
-                    let Some(bytes) = recovery_bytes else {
-                        self.file_jobs.opening = None;
-                        return self.drain_pending_open();
-                    };
-                    Task::perform(
-                        crate::loader::recover_web_bytes(
-                            path.to_string_lossy().into_owned(),
-                            bytes,
-                            progress,
-                            initial_error,
-                            initial_stats,
-                        ),
-                        move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
-                    )
-                }
-            }
+            RecoveryMsg::CopyOpen(path) => self.on_recovery_copy_open(path),
+            RecoveryMsg::CopyDelete(path) => self.on_recovery_copy_delete(path),
+            RecoveryMsg::Attempt => self.on_recovery_attempt(),
             RecoveryMsg::Decline => {
                 let declined = self.file_jobs.opening.take();
                 self.close_active_modal();
                 if let Some(opening) = declined {
                     self.command_line
                         .push_info(crate::tf!("Recovery cancelled: \"{}\"", opening.name).as_ref());
+                    self.stop_script_after_failed_open();
                 }
                 self.drain_pending_open()
             }
-            RecoveryMsg::SaveAs => {
-                if !self.pending.pending_opens.is_empty() {
-                    self.close_active_modal();
-                    return self.drain_pending_open();
-                }
-                let Some(tab_id) = self
-                    .file_jobs
-                    .recovery_report
-                    .as_ref()
-                    .and_then(|report| report.tab_id)
-                else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
-                let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-                    self.close_active_modal();
-                    return Task::none();
-                };
+            RecoveryMsg::SaveAs => self.on_recovery_save_as(),
+            RecoveryMsg::ShowLog => self.on_recovery_show_log(),
+        }
+    }
+
+    /// Drawing Recovery: open this recovery copy in a tab of its own.
+    fn on_recovery_copy_open(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        // A drawing opened again leaves the list; a copy stays, to
+        // be deleted once its work is saved.
+        self.file_jobs.recovery_drawings.retain(|drawing| *drawing != path);
+        if self.file_jobs.recovery_copies.is_empty()
+            && self.file_jobs.recovery_drawings.is_empty()
+        {
+            self.close_active_modal();
+        }
+        if self.file_jobs.opening.is_some() {
+            self.pending.pending_opens.push_back(path);
+            Task::none()
+        } else {
+            self.update(Message::FileOpen(FileOpenMsg::OpenRecent(path)))
+        }
+    }
+
+    /// Drawing Recovery: delete this recovery copy.
+    fn on_recovery_copy_delete(&mut self, path: std::path::PathBuf) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(error) = std::fs::remove_file(&path) {
+            self.command_line
+                .push_error(&format!("{}: {error}", path.display()));
+            return Task::none();
+        }
+        self.file_jobs.recovery_copies.retain(|copy| *copy != path);
+        if self.file_jobs.recovery_copies.is_empty()
+            && self.file_jobs.recovery_drawings.is_empty()
+        {
+            self.close_active_modal();
+        }
+        Task::none()
+    }
+
+    fn on_recovery_attempt(&mut self) -> Task<Message> {
+        let open_id = self.next_open_id();
+        let Some(opening) = self.file_jobs.opening.as_mut() else {
+            self.close_active_modal();
+            return Task::none();
+        };
+        let model_bg = self.theme.default_bg_color.unwrap_or_else(|| {
+            self.theme
+                .model_space
+                .resolve_model_bg(&self.theme.active_theme)
+        });
+        let paper_bg = self
+            .theme
+            .default_paper_bg_color
+            .unwrap_or_else(|| self.theme.model_space.resolve_paper_bg());
+        #[cfg(not(target_arch = "wasm32"))]
+        let view_backgrounds = (!self.lifecycle.headless).then_some((model_bg, paper_bg));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = opening.source_path.clone() {
+            let current_fingerprint =
+                crate::io::edit_lock::FileFingerprint::capture(&path).ok();
+            if current_fingerprint.as_ref() != opening.fingerprint.as_ref() {
+                let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
+                    super::super::OPEN_PHASE_READING,
+                ));
+                opening.id = open_id;
+                opening.state = progress.clone();
+                opening.started = Instant::now();
+                opening.recovery_error = None;
+                opening.recovery_read_stats = None;
+                opening.fingerprint = current_fingerprint;
+                opening.size_bytes = std::fs::metadata(&path)
+                    .map(|metadata| metadata.len())
+                    .unwrap_or(0);
                 self.close_active_modal();
-                self.active_tab = i;
-                self.open_save_dialog_window(i)
-            }
-            RecoveryMsg::ShowLog => {
-                let Some(report) = self.file_jobs.recovery_report.as_ref() else {
-                    return Task::none();
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    if let Some(path) = &report.log_path {
-                        if let Err(error) = crate::sys::reveal_in_file_manager(path) {
-                            self.command_line.push_error(
-                                crate::tf!("Could not show recovery log: {error}").as_ref(),
-                            );
-                        }
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let name = report.suggested_download_name();
-                    let body = report.log_text(&crate::BUILD_INFO);
-                    crate::sys::download_bytes(&name, body.as_bytes());
-                }
-                Task::none()
+                return Task::perform(
+                    crate::loader::open_path_with_phase(path, progress, view_backgrounds),
+                    move |result| {
+                        Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                    },
+                );
             }
         }
+        let Some(initial_error) = opening.recovery_error.take() else {
+            self.close_active_modal();
+            return Task::none();
+        };
+        let initial_stats = opening.recovery_read_stats.take();
+        let Some(path) = opening.source_path.clone() else {
+            // Nothing on disk to read again: the open fails with the
+            // strict read's error.
+            self.file_jobs.opening = None;
+            let e = initial_error;
+            self.command_line
+                .push_error(crate::tf!("Open failed: {e}").as_ref());
+            self.close_active_modal();
+            self.stop_script_after_failed_open();
+            return self.drain_pending_open();
+        };
+        let progress = std::sync::Arc::new(crate::io::OpenProgressState::new(
+            super::super::OPEN_PHASE_READING,
+        ));
+        opening.id = open_id;
+        opening.state = progress.clone();
+        opening.started = Instant::now();
+        #[cfg(target_arch = "wasm32")]
+        let recovery_bytes = opening.recovery_bytes.take();
+        self.close_active_modal();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Task::perform(
+                crate::loader::recover_path_with_phase(
+                    path,
+                    progress,
+                    view_backgrounds,
+                    initial_error,
+                    initial_stats,
+                ),
+                move |result| {
+                    Message::DocumentFile(DocumentFileMsg::FileOpened(open_id, result))
+                },
+            )
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (model_bg, paper_bg);
+            let Some(bytes) = recovery_bytes else {
+                self.file_jobs.opening = None;
+                return self.drain_pending_open();
+            };
+            Task::perform(
+                crate::loader::recover_web_bytes(
+                    path.to_string_lossy().into_owned(),
+                    bytes,
+                    progress,
+                    initial_error,
+                    initial_stats,
+                ),
+                move |outcome| Message::Web(WebMsg::FileOpened(open_id, outcome)),
+            )
+        }
+    }
+
+    fn on_recovery_save_as(&mut self) -> Task<Message> {
+        if !self.pending.pending_opens.is_empty() {
+            self.close_active_modal();
+            return self.drain_pending_open();
+        }
+        let Some(tab_id) = self
+            .file_jobs
+            .recovery_report
+            .as_ref()
+            .and_then(|report| report.tab_id)
+        else {
+            self.close_active_modal();
+            return Task::none();
+        };
+        let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+            self.close_active_modal();
+            return Task::none();
+        };
+        self.close_active_modal();
+        self.active_tab = i;
+        self.open_save_dialog_window(i)
+    }
+
+    fn on_recovery_show_log(&mut self) -> Task<Message> {
+        let Some(report) = self.file_jobs.recovery_report.as_ref() else {
+            return Task::none();
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(path) = &report.log_path {
+                if let Err(error) = crate::sys::reveal_in_file_manager(path) {
+                    self.command_line.push_error(
+                        crate::tf!("Could not show recovery log: {error}").as_ref(),
+                    );
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let name = report.suggested_download_name();
+            let body = report.log_text(&crate::BUILD_INFO);
+            crate::sys::download_bytes(&name, body.as_bytes());
+        }
+        Task::none()
     }
 }
 
@@ -1198,44 +1322,7 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_model_exchange(&mut self, msg: ModelExchangeMsg) -> Task<Message> {
         match msg {
-            ModelExchangeMsg::StlExport => {
-                let i = self.active_tab;
-                if self.tabs[i].scene.models.meshes.is_empty() {
-                    self.command_line
-                        .push_error(crate::t!("STLOUT: no 3D mesh data in this drawing.").as_ref());
-                    return Task::none();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Task::perform(
-                        async {
-                            crate::sys::file_dialog()
-                                .set_title(crate::t!("Export STL").as_ref())
-                                .set_file_name("export.stl")
-                                .add_filter(crate::t!("STL Files").as_ref(), &["stl"])
-                                .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                                .save_file()
-                                .await
-                                .map(|h| crate::sys::handle_path(&h))
-                        },
-                        |v0| Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0)),
-                    )
-                }
-                // Web: rfd's save dialog shows no UI, so skip straight to a
-                // virtual path — the browser download supplies the file name.
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let stem = self.tabs[i]
-                        .current_path
-                        .as_deref()
-                        .and_then(|p: &std::path::Path| p.file_stem())
-                        .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "drawing".into());
-                    Task::perform(crate::io::stl::pick_stl_path_owned(stem), |v0| {
-                        Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0))
-                    })
-                }
-            }
+            ModelExchangeMsg::StlExport => self.on_model_exchange_stl_export(),
             ModelExchangeMsg::StlExportPath(Some(path)) => self.on_stl_export_path_some(path),
             ModelExchangeMsg::StlExportPath(None) => Task::none(),
             ModelExchangeMsg::StlExportFinished(path, result) => {
@@ -1250,83 +1337,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             // ── STEP AP214 export ─────────────────────────────────────────
-            ModelExchangeMsg::StepExport => {
-                let i = self.active_tab;
-                if self.tabs[i].scene.models.meshes.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("STEPOUT: no 3D mesh data in this drawing.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Task::perform(
-                        async {
-                            crate::sys::file_dialog()
-                                .set_title(crate::t!("Export STEP AP214").as_ref())
-                                .set_file_name("export.step")
-                                .add_filter(crate::t!("STEP Files").as_ref(), &["step", "stp"])
-                                .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                                .save_file()
-                                .await
-                                .map(|h| crate::sys::handle_path(&h))
-                        },
-                        |v0| Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0)),
-                    )
-                }
-                // Web: rfd's save dialog shows no UI, so skip straight to a
-                // virtual path — the browser download supplies the file name.
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let stem = self.tabs[i]
-                        .current_path
-                        .as_deref()
-                        .and_then(|p: &std::path::Path| p.file_stem())
-                        .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "drawing".into());
-                    Task::perform(crate::io::step::pick_step_path_owned(stem), |v0| {
-                        Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0))
-                    })
-                }
-            }
+            ModelExchangeMsg::StepExport => self.on_model_exchange_step_export(),
             // ── FBX export ────────────────────────────────────────────────
-            ModelExchangeMsg::FbxExport => {
-                let i = self.active_tab;
-                if self.tabs[i].scene.models.meshes.is_empty() {
-                    self.command_line.push_error(
-                        crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref(),
-                    );
-                    return Task::none();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    Task::perform(
-                        async {
-                            crate::sys::file_dialog()
-                                .set_title(crate::t!("Export FBX").as_ref())
-                                .set_file_name("export.fbx")
-                                .add_filter(crate::t!("FBX Files").as_ref(), &["fbx"])
-                                .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                                .save_file()
-                                .await
-                                .map(|h| crate::sys::handle_path(&h))
-                        },
-                        |v0| Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0)),
-                    )
-                }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    let stem = self.tabs[i]
-                        .current_path
-                        .as_deref()
-                        .and_then(|p: &std::path::Path| p.file_stem())
-                        .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "drawing".into());
-                    Task::perform(crate::io::fbx::pick_fbx_path_owned(stem), |v0| {
-                        Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0))
-                    })
-                }
-            }
+            ModelExchangeMsg::FbxExport => self.on_model_exchange_fbx_export(),
             ModelExchangeMsg::FbxExportPath(Some(path)) => self.on_fbx_export_path_some(path),
             ModelExchangeMsg::FbxExportPath(None) => Task::none(),
             ModelExchangeMsg::FbxExportFinished(path, result) => {
@@ -1355,88 +1368,225 @@ impl OpenCADStudio {
             }
             // ── OBJ import ────────────────────────────────────────────────
             #[cfg(not(target_arch = "wasm32"))]
-            ModelExchangeMsg::ObjImport => Task::perform(
-                async {
-                    crate::sys::file_dialog()
-                        .set_title(crate::t!("Import OBJ Mesh").as_ref())
-                        .add_filter(crate::t!("Wavefront OBJ").as_ref(), &["obj", "OBJ"])
-                        .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
-                        .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                        .pick_file()
-                        .await
-                        .map(|h| crate::sys::handle_path(&h))
-                },
-                |v0| Message::ModelExchange(ModelExchangeMsg::ObjImportPath(v0)),
-            ),
+            ModelExchangeMsg::ObjImport => Self::on_model_exchange_obj_import(),
             // Web: the browser picker hands back a handle whose bytes must be
             // read directly — the name-only `PathBuf` it maps to cannot be
             // opened — so pick, read, and parse in one step and feed the
             // shared finished handler. A cancelled picker stays silent.
             #[cfg(target_arch = "wasm32")]
-            ModelExchangeMsg::ObjImport => {
-                let tab_id = self.tabs[self.active_tab].id;
-                Task::perform(
-                    async move {
-                        let handle = crate::sys::file_dialog()
-                            .set_title(crate::t!("Import OBJ Mesh").as_ref())
-                            .add_filter(crate::t!("Wavefront OBJ").as_ref(), &["obj", "OBJ"])
-                            .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
-                            .add_filter(crate::t!("All Files").as_ref(), &["*"])
-                            .pick_file()
-                            .await?;
-                        let path = crate::sys::handle_path(&handle);
-                        let bytes = handle.read().await;
-                        let result = crate::io::obj::parse_mesh_file(&path, &bytes, None, None)
-                            .ok_or_else(|| "no usable geometry in file".to_string());
-                        Some((tab_id, path, result))
-                    },
-                    |picked| match picked {
-                        Some((tab_id, path, result)) => Message::ModelExchange(
-                            ModelExchangeMsg::ObjImportFinished(tab_id, path, result),
-                        ),
-                        None => Message::Noop,
-                    },
-                )
-            }
+            ModelExchangeMsg::ObjImport => self.on_model_exchange_obj_import(),
             ModelExchangeMsg::ObjImportPath(Some(path)) => self.on_obj_import_path_some(path),
             ModelExchangeMsg::ObjImportPath(None) => Task::none(),
-            ModelExchangeMsg::ObjImportFinished(tab_id, path, result) => {
-                match result {
-                    Err(error) => self
-                        .command_line
-                        .push_error(crate::tf!("IMPORTOBJ: {error}").as_ref()),
-                    Ok(meshes) => {
-                        let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
-                            self.command_line.push_info(
-                                crate::t!("IMPORTOBJ: target drawing was closed.").as_ref(),
-                            );
-                            return Task::none();
-                        };
-                        let file_stem = path
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| "obj_mesh".into());
-                        self.push_undo_snapshot(i, "IMPORTOBJ");
-                        let count = meshes
-                            .into_iter()
-                            .map(|mesh| {
-                                self.tabs[i]
-                                    .scene
-                                    .add_entity(document::EntityType::Mesh(Box::new(mesh)))
-                            })
-                            .filter(|handle| !handle.is_null())
-                            .count();
-                        if count > 0 {
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(
-                                crate::tf!("IMPORTOBJ: imported \"{file_stem}\" as mesh.").as_ref(),
-                            );
-                        }
-                    }
+            ModelExchangeMsg::ObjImportFinished(tab_id, path, result) => self.on_model_exchange_obj_import_finished(tab_id, path, result),
+        }
+    }
+
+    /// Trigger STL export: collect meshes and show save dialog.
+    fn on_model_exchange_stl_export(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i].scene.models.meshes.is_empty() {
+            self.command_line
+                .push_error(crate::t!("STLOUT: no 3D mesh data in this drawing.").as_ref());
+            return Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Task::perform(
+                async {
+                    crate::sys::file_dialog()
+                        .set_title(crate::t!("Export STL").as_ref())
+                        .set_file_name("export.stl")
+                        .add_filter(crate::t!("STL Files").as_ref(), &["stl"])
+                        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                        .save_file()
+                        .await
+                        .map(|h| crate::sys::handle_path(&h))
+                },
+                |v0| Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0)),
+            )
+        }
+        // Web: rfd's save dialog shows no UI, so skip straight to a
+        // virtual path — the browser download supplies the file name.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let stem = self.tabs[i]
+                .current_path
+                .as_deref()
+                .and_then(|p: &std::path::Path| p.file_stem())
+                .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "drawing".into());
+            Task::perform(crate::io::stl::pick_stl_path_owned(stem), |v0| {
+                Message::ModelExchange(ModelExchangeMsg::StlExportPath(v0))
+            })
+        }
+    }
+
+    /// Trigger STEP AP214 export: show save dialog.
+    fn on_model_exchange_step_export(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i].scene.models.meshes.is_empty() {
+            self.command_line.push_error(
+                crate::t!("STEPOUT: no 3D mesh data in this drawing.").as_ref(),
+            );
+            return Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Task::perform(
+                async {
+                    crate::sys::file_dialog()
+                        .set_title(crate::t!("Export STEP AP214").as_ref())
+                        .set_file_name("export.step")
+                        .add_filter(crate::t!("STEP Files").as_ref(), &["step", "stp"])
+                        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                        .save_file()
+                        .await
+                        .map(|h| crate::sys::handle_path(&h))
+                },
+                |v0| Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0)),
+            )
+        }
+        // Web: rfd's save dialog shows no UI, so skip straight to a
+        // virtual path — the browser download supplies the file name.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let stem = self.tabs[i]
+                .current_path
+                .as_deref()
+                .and_then(|p: &std::path::Path| p.file_stem())
+                .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "drawing".into());
+            Task::perform(crate::io::step::pick_step_path_owned(stem), |v0| {
+                Message::ModelExchange(ModelExchangeMsg::StepExportPath(v0))
+            })
+        }
+    }
+
+    /// Trigger FBX export: show save dialog.
+    fn on_model_exchange_fbx_export(&mut self) -> Task<Message> {
+        let i = self.active_tab;
+        if self.tabs[i].scene.models.meshes.is_empty() {
+            self.command_line.push_error(
+                crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref(),
+            );
+            return Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Task::perform(
+                async {
+                    crate::sys::file_dialog()
+                        .set_title(crate::t!("Export FBX").as_ref())
+                        .set_file_name("export.fbx")
+                        .add_filter(crate::t!("FBX Files").as_ref(), &["fbx"])
+                        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                        .save_file()
+                        .await
+                        .map(|h| crate::sys::handle_path(&h))
+                },
+                |v0| Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0)),
+            )
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let stem = self.tabs[i]
+                .current_path
+                .as_deref()
+                .and_then(|p: &std::path::Path| p.file_stem())
+                .map(|s: &std::ffi::OsStr| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "drawing".into());
+            Task::perform(crate::io::fbx::pick_fbx_path_owned(stem), |v0| {
+                Message::ModelExchange(ModelExchangeMsg::FbxExportPath(v0))
+            })
+        }
+    }
+
+    /// Trigger OBJ import: show open-file dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn on_model_exchange_obj_import() -> Task<Message> {
+        Task::perform(
+            async {
+                crate::sys::file_dialog()
+                    .set_title(crate::t!("Import OBJ Mesh").as_ref())
+                    .add_filter(crate::t!("Wavefront OBJ").as_ref(), &["obj", "OBJ"])
+                    .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
+                    .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                    .pick_file()
+                    .await
+                    .map(|h| crate::sys::handle_path(&h))
+            },
+            |v0| Message::ModelExchange(ModelExchangeMsg::ObjImportPath(v0)),
+        )
+    }
+
+    /// Trigger OBJ import: show open-file dialog.
+    #[cfg(target_arch = "wasm32")]
+    fn on_model_exchange_obj_import(&mut self) -> Task<Message> {
+        let tab_id = self.tabs[self.active_tab].id;
+        Task::perform(
+            async move {
+                let handle = crate::sys::file_dialog()
+                    .set_title(crate::t!("Import OBJ Mesh").as_ref())
+                    .add_filter(crate::t!("Wavefront OBJ").as_ref(), &["obj", "OBJ"])
+                    .add_filter("glTF", &["gltf", "glb", "GLTF", "GLB"])
+                    .add_filter(crate::t!("All Files").as_ref(), &["*"])
+                    .pick_file()
+                    .await?;
+                let path = crate::sys::handle_path(&handle);
+                let bytes = handle.read().await;
+                let result = crate::io::obj::parse_mesh_file(&path, &bytes, None, None)
+                    .ok_or_else(|| "no usable geometry in file".to_string());
+                Some((tab_id, path, result))
+            },
+            |picked| match picked {
+                Some((tab_id, path, result)) => Message::ModelExchange(
+                    ModelExchangeMsg::ObjImportFinished(tab_id, path, result),
+                ),
+                None => Message::Noop,
+            },
+        )
+    }
+
+    fn on_model_exchange_obj_import_finished(
+        &mut self,
+        tab_id: u64,
+        path: std::path::PathBuf,
+        result: Result<Vec<document::entities::mesh::Mesh>, String>,
+    ) -> Task<Message> {
+        match result {
+            Err(error) => self
+                .command_line
+                .push_error(crate::tf!("IMPORTOBJ: {error}").as_ref()),
+            Ok(meshes) => {
+                let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+                    self.command_line.push_info(
+                        crate::t!("IMPORTOBJ: target drawing was closed.").as_ref(),
+                    );
+                    return Task::none();
+                };
+                let file_stem = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "obj_mesh".into());
+                self.push_undo_snapshot(i, "IMPORTOBJ");
+                let count = meshes
+                    .into_iter()
+                    .map(|mesh| {
+                        self.tabs[i]
+                            .scene
+                            .add_entity(document::EntityType::Mesh(Box::new(mesh)))
+                    })
+                    .filter(|handle| !handle.is_null())
+                    .count();
+                if count > 0 {
+                    self.tabs[i].dirty = true;
+                    self.command_line.push_output(
+                        crate::tf!("IMPORTOBJ: imported \"{file_stem}\" as mesh.").as_ref(),
+                    );
                 }
-                Task::none()
             }
         }
+        Task::none()
     }
 }
 
@@ -1751,6 +1901,7 @@ impl OpenCADStudio {
             ImageMsg::EmbedRead(tab_id, generation, result) => {
                 self.finish_embedded_image_read(tab_id, generation, result)
             }
+            ImageMsg::BindRead(read) => self.finish_image_bind(read),
             ImageMsg::EmbedPickResult(Ok(image)) => {
                 let i = self.active_tab;
                 self.start_image_embed_command(i, image);
@@ -1873,127 +2024,12 @@ impl OpenCADStudio {
                 self.refresh_xref_manager();
                 Task::none()
             }
-            XrefMsg::NameReleased(id) => {
-                self.xref_ui.xref_manager.keys_active = false;
-                if self.xref_ui.xref_manager.name_double_click(&id, self.cursor_pos) {
-                    return self.update_xref(XrefMsg::RenameStart(id));
-                }
-                Task::none()
-            }
-            XrefMsg::RenameStart(id) => {
-                use crate::ui::window::xref_manager::{can_rename, SelectExtend, RENAME_INPUT};
-                let manager = &mut self.xref_ui.xref_manager;
-                if manager.source_tab_id != Some(self.tabs[self.active_tab].id) {
-                    return Task::none();
-                }
-                let Some(index) = manager.row_index(&id) else {
-                    return Task::none();
-                };
-                let entry = &manager.entries[index];
-                if !can_rename(entry.kind, entry.parent_key.is_some())
-                    || !manager.display_rows().iter().any(|r| r.index == index)
-                {
-                    return Task::none();
-                }
-                let name = entry.name.clone();
-                manager.click_select(&id, SelectExtend::Single);
-                manager.show_preview = false;
-                manager.keys_active = false;
-                manager.rename = Some((id, name));
-                self.highlight_selected_references();
-                let input = iced::widget::Id::new(RENAME_INPUT);
-                iced::widget::operation::focus(input.clone())
-                    .chain(iced::widget::operation::select_all(input))
-            }
-            XrefMsg::RenameApply(id) => {
-                let i = self.active_tab;
-                let manager = &self.xref_ui.xref_manager;
-                let Some((target, draft)) = &manager.rename else {
-                    return Task::none();
-                };
-                if *target != id || manager.source_tab_id != Some(self.tabs[i].id) {
-                    return Task::none();
-                }
-                let Some(index) = manager.row_index(&id) else {
-                    return Task::none();
-                };
-                let entry = &manager.entries[index];
-                if manager.anchor != Some(index)
-                    || !crate::ui::window::xref_manager::can_rename(
-                        entry.kind,
-                        entry.parent_key.is_some(),
-                    )
-                {
-                    return Task::none();
-                }
-                let draft = draft.trim();
-                if draft == entry.name {
-                    self.xref_ui.xref_manager.rename = None;
-                    return Task::none();
-                }
-                let new_name = draft.to_owned();
-                let drawing = entry.kind == crate::io::xref_model::RefKind::DwgXref;
-                self.push_undo_snapshot(i, "XREF-RENAME");
-                match crate::io::xref::rename_reference(
-                    &mut self.tabs[i].scene.session.document,
-                    id.key,
-                    &new_name,
-                ) {
-                    Ok(()) => {
-                        if drawing {
-                            self.tabs[i].scene.bump_geometry();
-                            self.refresh_layer_panel();
-                            self.refresh_properties();
-                        }
-                        self.tabs[i].dirty = true;
-                        self.xref_ui.xref_manager.rename = None;
-                        self.refresh_xref_manager();
-                        self.highlight_selected_references();
-                    }
-                    Err(error) => {
-                        self.discard_last_undo_entry(i);
-                        self.command_line.push_error(&error);
-                    }
-                }
-                Task::none()
-            }
+            XrefMsg::NameReleased(id) => self.on_xref_name_released(id),
+            XrefMsg::RenameStart(id) => self.on_xref_rename_start(id),
+            XrefMsg::RenameApply(id) => self.on_xref_rename_apply(id),
             XrefMsg::DetailCopy(value) => iced::clipboard::write(value).discard(),
-            XrefMsg::DetailOpenLocation(location) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    // Use the scanner's resolved path even for the Saved Path cell.
-                    // A stored relative path may be relative to a nested owner.
-                    let result = std::path::absolute(location)
-                        .and_then(|path| std::fs::metadata(&path).map(|_| path))
-                        .map_err(|error| error.to_string())
-                        .and_then(|path| crate::sys::reveal_in_file_manager(&path));
-                    if let Err(error) = result {
-                        self.command_line.push_error(
-                            crate::tf!("Could not open file location: {error}").as_ref(),
-                        );
-                    }
-                }
-                #[cfg(target_arch = "wasm32")]
-                let _ = location;
-                Task::none()
-            }
-            XrefMsg::ManagerSelect(id) => {
-                use crate::ui::window::xref_manager::SelectExtend;
-                // Normal GUI list behavior off the globally tracked
-                // modifiers (same source as the layer list): plain click
-                // selects one row, Ctrl/Cmd toggles, Shift extends a range.
-                let extend = if self.keys.ctrl_down {
-                    SelectExtend::Toggle
-                } else if self.keys.shift_down {
-                    SelectExtend::Range
-                } else {
-                    SelectExtend::Single
-                };
-                self.xref_ui.xref_manager.click_select(&id, extend);
-                self.xref_ui.xref_manager.keys_active = true;
-                self.highlight_selected_references();
-                self.select_ifc_reference_details()
-            }
+            XrefMsg::DetailOpenLocation(location) => self.on_xref_detail_open_location(location),
+            XrefMsg::ManagerSelect(id) => self.on_xref_manager_select(id),
             XrefMsg::ManagerListScrolled(view) => {
                 self.xref_ui.xref_manager.list_view = Some(view);
                 Task::none()
@@ -2007,13 +2043,7 @@ impl OpenCADStudio {
                 generation,
                 row,
                 result,
-            } => self.finish_ifc_reference_review(
-                tab_id,
-                document_generation,
-                generation,
-                row,
-                *result,
-            ),
+            } => self.on_xref_ifc_review_ready(tab_id, document_generation, generation, row, result),
             #[cfg(not(target_arch = "wasm32"))]
             XrefMsg::IfcWorkReady(id) => self.finish_ifc_work(id),
             XrefMsg::IfcApplyMethod(row) => self.apply_ifc_reference_method(row),
@@ -2022,19 +2052,7 @@ impl OpenCADStudio {
                 self.active_modal = Some(super::super::ModalKind::XrefHelp);
                 Task::none()
             }
-            XrefMsg::PathPick => Task::perform(
-                async {
-                    let handle = crate::sys::file_dialog()
-                        .set_title(crate::t!("Select New Path").as_ref())
-                        .pick_file()
-                        .await;
-                    match handle {
-                        Some(h) => Ok(crate::sys::handle_path(&h)),
-                        None => Err("Cancelled".to_string()),
-                    }
-                },
-                |v0| Message::Xref(XrefMsg::PathPickResult(v0)),
-            ),
+            XrefMsg::PathPick => Self::on_xref_path_pick(),
             XrefMsg::PathPickResult(Ok(path)) => {
                 // Select New Path applies the picked file to the single
                 // direct anchor entry (menu gates the rest).
@@ -2050,200 +2068,25 @@ impl OpenCADStudio {
                 let Some((key, kind)) = anchor else {
                     return Task::none();
                 };
-                let new_raw = path.to_string_lossy().into_owned();
-                self.push_undo_snapshot(i, "XREF-PATH");
-                match crate::io::xref::set_ref_path(
-                    &mut self.tabs[i].scene.session.document,
-                    key,
-                    &new_raw,
-                ) {
-                    Ok(name) => {
-                        self.command_line.push_output(
-                            crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name)
-                                .as_ref(),
-                        );
-                        if kind == crate::io::xref_model::RefKind::Image {
-                            self.post_image_ref_op(i);
-                        } else {
-                            self.post_ref_op(i);
-                        }
-                    }
-                    Err(msg) => self.command_line.push_error(msg.as_str()),
-                }
-                self.refresh_xref_manager();
+                self.select_new_reference_path(i, key, kind, &path);
                 Task::none()
             }
-            XrefMsg::PathPickResult(Err(e)) => {
-                if e != "Cancelled" {
-                    self.command_line
-                        .push_error(crate::tf!("XREF: {e}").as_ref());
-                }
-                Task::none()
-            }
-            XrefMsg::ManagerReloadAll => {
-                #[cfg(target_arch = "wasm32")]
-                return self.dispatch_command("XRELOAD");
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.reload_file_refs(self.active_tab);
-                    if let Some(task) = self.start_ifc_reload(None, Vec::new()) {
-                        return task;
-                    }
-                    self.xref_manager_reload_all();
-                    Task::none()
-                }
-            }
-            XrefMsg::ManagerOp(op) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
-                    if let Some(task) = self.start_ifc_menu_reload() {
-                        return task;
-                    }
-                }
-                self.xref_manager_op(op);
-                Task::none()
-            }
+            XrefMsg::PathPickResult(Err(e)) => self.on_xref_path_pick_result(e),
+            XrefMsg::ManagerReloadAll => self.on_xref_manager_reload_all(),
+            XrefMsg::ManagerOp(op) => self.on_xref_manager_op(op),
             XrefMsg::RowDrawOrder(id, front) => {
                 self.xref_row_draw_order(&id, front);
                 Task::none()
             }
-            XrefMsg::ToggleRowType(id) => {
-                use crate::io::xref_model::{RefKind, RefType};
-                use crate::ui::window::xref_manager::{SelectExtend, XrefPaletteOp};
-                let manager = &mut self.xref_ui.xref_manager;
-                if cfg!(target_arch = "wasm32")
-                    || manager.source_tab_id != Some(self.tabs[self.active_tab].id)
-                {
-                    return Task::none();
-                }
-                let Some(entry) = manager.row_index(&id).and_then(|i| manager.entries.get(i))
-                else {
-                    return Task::none();
-                };
-                if entry.parent_key.is_some() || entry.kind != RefKind::DwgXref {
-                    return Task::none();
-                }
-                let next = match entry.ref_type {
-                    RefType::Attach => RefType::Overlay,
-                    RefType::Overlay => RefType::Attach,
-                };
-                manager.click_select(&id, SelectExtend::Single);
-                self.xref_manager_op(XrefPaletteOp::SetRefType(next));
-                Task::none()
-            }
-            XrefMsg::RowOp(id, op) => {
-                // Open is not a palette op — it navigates to the file.
-                if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {
-                    self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_flyout = Default::default();
-                    if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
-                        if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
-                            if let Some(found) = entry.found_at.clone() {
-                                let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
-                                    || found.to_ascii_lowercase().ends_with(".dxf");
-                                #[cfg(not(target_arch = "wasm32"))]
-                                if !is_dwg
-                                    && !crate::modules::insert::xattach::is_reference_document(
-                                        std::path::Path::new(&found),
-                                    )
-                                {
-                                    self.command_line.push_error(
-                                        crate::tf!(
-                                            "XOPEN: \"{}\" is not opened: it is not an image, PDF or other reference file, and it can be a program.",
-                                            found
-                                        )
-                                        .as_ref(),
-                                    );
-                                    return Task::none();
-                                }
-                                self.command_line.push_output(
-                                    crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
-                                );
-                                if is_dwg {
-                                    return self.update(Message::FileOpen(
-                                        FileOpenMsg::OpenRecent(std::path::PathBuf::from(found)),
-                                    ));
-                                } else {
-                                    #[cfg(not(target_arch = "wasm32"))]
-                                    return crate::sys::open_local_path(
-                                        std::path::Path::new(&found),
-                                        self.windows.main_window,
-                                    );
-                                }
-                            } else {
-                                self.command_line.push_error(
-                                    crate::t!("File not found — check the saved path.").as_ref(),
-                                );
-                            }
-                        }
-                    }
-                    return Task::none();
-                }
-                // Attach prompts the file dialog to pick a drawing to attach.
-                if matches!(op, crate::ui::window::xref_manager::XrefPaletteOp::Attach) {
-                    self.xref_ui.xref_manager.right_click_select(&id);
-                    self.xref_ui.xref_manager.row_flyout = Default::default();
-                    self.command_line.push_output(crate::t!("XATTACH").as_ref());
-                    return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
-                }
-                // Row-scoped op: select the row first, then run the op.
-                self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_flyout = Default::default();
-                #[cfg(not(target_arch = "wasm32"))]
-                if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
-                    if let Some(task) = self.start_ifc_menu_reload() {
-                        return task;
-                    }
-                }
-                self.xref_manager_op(op);
-                Task::none()
-            }
+            XrefMsg::ToggleRowType(id) => self.on_xref_toggle_row_type(id),
+            XrefMsg::RowOp(id, op) => self.on_xref_row_op(id, op),
             XrefMsg::RowPathPick(id) => {
                 self.xref_ui.xref_manager.right_click_select(&id);
                 self.xref_ui.xref_manager.row_flyout = Default::default();
                 self.update(Message::Xref(XrefMsg::PathPick))
             }
-            XrefMsg::RowFindReplacePrompt(id) => {
-                self.xref_ui.xref_manager.right_click_select(&id);
-                self.xref_ui.xref_manager.row_flyout = Default::default();
-                let prefill = if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
-                    self.xref_ui.xref_manager.entries.get(index).map_or_else(
-                        || "XREF Path Find ".to_string(),
-                        |entry| {
-                            let saved = &entry.saved_path;
-                            if let Some(parent) = std::path::Path::new(saved)
-                                .parent()
-                                .and_then(|p| p.to_str())
-                            {
-                                if !parent.is_empty() {
-                                    format!("XREF Path Find \"{}\" ", parent)
-                                } else {
-                                    "XREF Path Find ".to_string()
-                                }
-                            } else {
-                                "XREF Path Find ".to_string()
-                            }
-                        },
-                    )
-                } else {
-                    "XREF Path Find ".to_string()
-                };
-                self.command_line.input = prefill;
-                self.command_line.reset_autocomplete();
-                self.command_line.cancel_history_navigation();
-                self.command_line.push_info(
-                    crate::t!("Specify replacement path: XREF Path Find <old> <new>").as_ref(),
-                );
-                self.focus_cmd_input()
-            }
-            XrefMsg::FindReplacePrompt => {
-                // No fields in the panel: prefill the command line so the
-                // existing `XREF Path Find <old> <new>` parsing runs it.
-                self.command_line.input = "XREF Path Find ".to_string();
-                self.command_line.reset_autocomplete();
-                self.command_line.cancel_history_navigation();
-                self.focus_cmd_input()
-            }
+            XrefMsg::RowFindReplacePrompt(id) => self.on_xref_row_find_replace_prompt(id),
+            XrefMsg::FindReplacePrompt => self.on_xref_find_replace_prompt(),
             XrefMsg::FadeSlide(amount) => {
                 let sign = if self.ribbon.xref_fade < 0 { -1 } else { 1 };
                 self.ribbon.xref_fade = sign * amount as i32;
@@ -2263,6 +2106,413 @@ impl OpenCADStudio {
             // `update_xref_attach`.
             _ => Task::none(),
         }
+    }
+
+    fn on_xref_name_released(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        self.xref_ui.xref_manager.keys_active = false;
+        if self.xref_ui.xref_manager.name_double_click(&id, self.cursor_pos) {
+            return self.update_xref(XrefMsg::RenameStart(id));
+        }
+        Task::none()
+    }
+
+    fn on_xref_ifc_review_ready(
+        &mut self,
+        tab_id: u64,
+        document_generation: u64,
+        generation: u64,
+        row: crate::ui::window::xref_manager::XrefRowId,
+        result: Box<Result<crate::io::xref::ifc_slice::method_review::MethodReview, String>>,
+    ) -> Task<Message> {
+        self.finish_ifc_reference_review(
+            tab_id,
+            document_generation,
+            generation,
+            row,
+            *result,
+        )
+    }
+
+    /// Result of the Select New Path picker.
+    fn on_xref_path_pick_result(&mut self, e: String) -> Task<Message> {
+        if e != "Cancelled" {
+            self.command_line
+                .push_error(crate::tf!("XREF: {e}").as_ref());
+        }
+        Task::none()
+    }
+
+    /// Selection-scoped palette operation (detach/unload/reload/overlay/pathtype).
+    fn on_xref_manager_op(
+        &mut self,
+        op: crate::ui::window::xref_manager::XrefPaletteOp,
+    ) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+            if let Some(task) = self.start_ifc_menu_reload() {
+                return task;
+            }
+        }
+        self.xref_manager_op(op);
+        Task::none()
+    }
+
+    /// Prefill the command line for Find & Replace across references
+    /// (`XREF Path Find <old> <new>`); the CLI parses and runs it.
+    fn on_xref_find_replace_prompt(&mut self) -> Task<Message> {
+        // No fields in the panel: prefill the command line so the
+        // existing `XREF Path Find <old> <new>` parsing runs it.
+        self.command_line.input = "XREF Path Find ".to_string();
+        self.command_line.reset_autocomplete();
+        self.command_line.cancel_history_navigation();
+        self.focus_cmd_input()
+    }
+
+    fn on_xref_rename_start(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        use crate::ui::window::xref_manager::{can_rename, SelectExtend, RENAME_INPUT};
+        let manager = &mut self.xref_ui.xref_manager;
+        if manager.source_tab_id != Some(self.tabs[self.active_tab].id) {
+            return Task::none();
+        }
+        let Some(index) = manager.row_index(&id) else {
+            return Task::none();
+        };
+        let entry = &manager.entries[index];
+        if !can_rename(entry.kind, entry.parent_key.is_some())
+            || !manager.display_rows().iter().any(|r| r.index == index)
+        {
+            return Task::none();
+        }
+        let name = entry.name.clone();
+        manager.click_select(&id, SelectExtend::Single);
+        manager.show_preview = false;
+        manager.keys_active = false;
+        manager.rename = Some((id, name));
+        self.highlight_selected_references();
+        let input = iced::widget::Id::new(RENAME_INPUT);
+        iced::widget::operation::focus(input.clone())
+            .chain(iced::widget::operation::select_all(input))
+    }
+
+    fn on_xref_rename_apply(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        let manager = &self.xref_ui.xref_manager;
+        let Some((target, draft)) = &manager.rename else {
+            return Task::none();
+        };
+        if *target != id || manager.source_tab_id != Some(self.tabs[i].id) {
+            return Task::none();
+        }
+        let Some(index) = manager.row_index(&id) else {
+            return Task::none();
+        };
+        let entry = &manager.entries[index];
+        if manager.anchor != Some(index)
+            || !crate::ui::window::xref_manager::can_rename(
+                entry.kind,
+                entry.parent_key.is_some(),
+            )
+        {
+            return Task::none();
+        }
+        let draft = draft.trim();
+        if draft == entry.name {
+            self.xref_ui.xref_manager.rename = None;
+            return Task::none();
+        }
+        let new_name = draft.to_owned();
+        let drawing = entry.kind == crate::io::xref_model::RefKind::DwgXref;
+        self.push_undo_snapshot(i, "XREF-RENAME");
+        match crate::io::xref::rename_reference(
+            &mut self.tabs[i].scene.session.document,
+            id.key,
+            &new_name,
+        ) {
+            Ok(()) => {
+                if drawing {
+                    self.tabs[i].scene.bump_geometry();
+                    self.refresh_layer_panel();
+                    self.refresh_properties();
+                }
+                self.tabs[i].dirty = true;
+                self.xref_ui.xref_manager.rename = None;
+                self.refresh_xref_manager();
+                self.highlight_selected_references();
+            }
+            Err(error) => {
+                self.discard_last_undo_entry(i);
+                self.command_line.push_error(&error);
+            }
+        }
+        Task::none()
+    }
+
+    /// The resolved location, including for a relative Saved Path.
+    fn on_xref_detail_open_location(&mut self, location: String) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // Use the scanner's resolved path even for the Saved Path cell.
+            // A stored relative path may be relative to a nested owner.
+            let result = std::path::absolute(location)
+                .and_then(|path| std::fs::metadata(&path).map(|_| path))
+                .map_err(|error| error.to_string())
+                .and_then(|path| crate::sys::reveal_in_file_manager(&path));
+            if let Err(error) = result {
+                self.command_line.push_error(
+                    crate::tf!("Could not open file location: {error}").as_ref(),
+                );
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = location;
+        Task::none()
+    }
+
+    /// Toggle one palette row (stable row id) in the multi-selection set.
+    fn on_xref_manager_select(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        use crate::ui::window::xref_manager::SelectExtend;
+        // Normal GUI list behavior off the globally tracked
+        // modifiers (same source as the layer list): plain click
+        // selects one row, Ctrl/Cmd toggles, Shift extends a range.
+        let extend = if self.keys.ctrl_down {
+            SelectExtend::Toggle
+        } else if self.keys.shift_down {
+            SelectExtend::Range
+        } else {
+            SelectExtend::Single
+        };
+        self.xref_ui.xref_manager.click_select(&id, extend);
+        self.xref_ui.xref_manager.keys_active = true;
+        self.highlight_selected_references();
+        self.select_ifc_reference_details()
+    }
+
+    /// Open the file picker for Select New Path (anchor entry).
+    fn on_xref_path_pick() -> Task<Message> {
+        Task::perform(
+            async {
+                let handle = crate::sys::file_dialog()
+                    .set_title(crate::t!("Select New Path").as_ref())
+                    .pick_file()
+                    .await;
+                match handle {
+                    Some(h) => Ok(crate::sys::handle_path(&h)),
+                    None => Err("Cancelled".to_string()),
+                }
+            },
+            |v0| Message::Xref(XrefMsg::PathPickResult(v0)),
+        )
+    }
+
+    /// Select New Path: store the picked file on the reference and show it. A
+    /// drawing is read at once, in the same undo step, since until then the
+    /// old one stays on screen and in a plot. An unloaded one stays unloaded.
+    fn select_new_reference_path(
+        &mut self,
+        i: usize,
+        key: u64,
+        kind: crate::io::xref_model::RefKind,
+        path: &std::path::Path,
+    ) {
+        use crate::io::xref_model::RefKind;
+
+        self.push_undo_snapshot(i, "XREF-PATH");
+        let files = self.tabs[i].reference_files();
+        let stored = crate::io::xref::set_ref_path(
+            &mut self.tabs[i].scene.session.document,
+            key,
+            &path.to_string_lossy(),
+        );
+        match stored {
+            Ok(name) => {
+                self.tabs[i].mark_moved_references(&files);
+                if kind == RefKind::DwgXref
+                    && !crate::io::xref::ifc_slice::is_ifc(path)
+                    && !self.tabs[i].xref_unloaded.contains(&key)
+                {
+                    let host = self.tabs[i].current_path.clone();
+                    self.reload_rows(i, &[(key, name, kind, false)], host.as_deref());
+                } else {
+                    self.command_line.push_output(
+                        crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name).as_ref(),
+                    );
+                }
+                if kind == RefKind::Image {
+                    self.post_image_ref_op(i);
+                } else {
+                    self.post_ref_op(i);
+                }
+            }
+            Err(msg) => self.command_line.push_error(msg.as_str()),
+        }
+        self.refresh_xref_manager();
+    }
+
+    /// Reload every direct reference (toolbar Reload All).
+    fn on_xref_manager_reload_all(&mut self) -> Task<Message> {
+        #[cfg(target_arch = "wasm32")]
+        return self.dispatch_command("XRELOAD");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.reload_file_refs(self.active_tab);
+            if let Some(task) = self.start_ifc_reload(None, Vec::new()) {
+                return task;
+            }
+            self.xref_manager_reload_all();
+            Task::none()
+        }
+    }
+
+    fn on_xref_toggle_row_type(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        use crate::io::xref_model::{RefKind, RefType};
+        use crate::ui::window::xref_manager::{SelectExtend, XrefPaletteOp};
+        let manager = &mut self.xref_ui.xref_manager;
+        if cfg!(target_arch = "wasm32")
+            || manager.source_tab_id != Some(self.tabs[self.active_tab].id)
+        {
+            return Task::none();
+        }
+        let Some(entry) = manager.row_index(&id).and_then(|i| manager.entries.get(i))
+        else {
+            return Task::none();
+        };
+        if entry.parent_key.is_some() || entry.kind != RefKind::DwgXref {
+            return Task::none();
+        }
+        let next = match entry.ref_type {
+            RefType::Attach => RefType::Overlay,
+            RefType::Overlay => RefType::Attach,
+        };
+        manager.click_select(&id, SelectExtend::Single);
+        self.xref_manager_op(XrefPaletteOp::SetRefType(next));
+        Task::none()
+    }
+
+    /// Row-scoped palette operation: selects the row by stable id, then
+    /// applies the operation to it.
+    fn on_xref_row_op(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+        op: crate::ui::window::xref_manager::XrefPaletteOp,
+    ) -> Task<Message> {
+        // Open is not a palette op — it navigates to the file.
+        if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {
+            self.xref_ui.xref_manager.right_click_select(&id);
+            self.xref_ui.xref_manager.row_flyout = Default::default();
+            if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
+                if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
+                    if let Some(found) = entry.found_at.clone() {
+                        let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
+                            || found.to_ascii_lowercase().ends_with(".dxf");
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if !is_dwg
+                            && !crate::modules::insert::xattach::is_reference_document(
+                                std::path::Path::new(&found),
+                            )
+                        {
+                            self.command_line.push_error(
+                                crate::tf!(
+                                    "XOPEN: \"{}\" is not opened: it is not an image, PDF or other reference file, and it can be a program.",
+                                    found
+                                )
+                                .as_ref(),
+                            );
+                            return Task::none();
+                        }
+                        self.command_line.push_output(
+                            crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
+                        );
+                        if is_dwg {
+                            return self.update(Message::FileOpen(
+                                FileOpenMsg::OpenRecent(std::path::PathBuf::from(found)),
+                            ));
+                        } else {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            return crate::sys::open_local_path(
+                                std::path::Path::new(&found),
+                                self.windows.main_window,
+                            );
+                        }
+                    } else {
+                        self.command_line.push_error(
+                            crate::t!("File not found — check the saved path.").as_ref(),
+                        );
+                    }
+                }
+            }
+            return Task::none();
+        }
+        // Attach prompts the file dialog to pick a drawing to attach.
+        if matches!(op, crate::ui::window::xref_manager::XrefPaletteOp::Attach) {
+            self.xref_ui.xref_manager.right_click_select(&id);
+            self.xref_ui.xref_manager.row_flyout = Default::default();
+            self.command_line.push_output(crate::t!("XATTACH").as_ref());
+            return self.update(Message::AttachFile(AttachFileMsg::XAttachPick));
+        }
+        // Row-scoped op: select the row first, then run the op.
+        self.xref_ui.xref_manager.right_click_select(&id);
+        self.xref_ui.xref_manager.row_flyout = Default::default();
+        #[cfg(not(target_arch = "wasm32"))]
+        if op == crate::ui::window::xref_manager::XrefPaletteOp::Reload {
+            if let Some(task) = self.start_ifc_menu_reload() {
+                return task;
+            }
+        }
+        self.xref_manager_op(op);
+        Task::none()
+    }
+
+    /// Prefill the command line for Find & Replace for a specific row id.
+    fn on_xref_row_find_replace_prompt(
+        &mut self,
+        id: crate::ui::window::xref_manager::XrefRowId,
+    ) -> Task<Message> {
+        self.xref_ui.xref_manager.right_click_select(&id);
+        self.xref_ui.xref_manager.row_flyout = Default::default();
+        let prefill = if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
+            self.xref_ui.xref_manager.entries.get(index).map_or_else(
+                || "XREF Path Find ".to_string(),
+                |entry| {
+                    let saved = &entry.saved_path;
+                    if let Some(parent) = std::path::Path::new(saved)
+                        .parent()
+                        .and_then(|p| p.to_str())
+                    {
+                        if !parent.is_empty() {
+                            format!("XREF Path Find \"{}\" ", parent)
+                        } else {
+                            "XREF Path Find ".to_string()
+                        }
+                    } else {
+                        "XREF Path Find ".to_string()
+                    }
+                },
+            )
+        } else {
+            "XREF Path Find ".to_string()
+        };
+        self.command_line.input = prefill;
+        self.command_line.reset_autocomplete();
+        self.command_line.cancel_history_navigation();
+        self.command_line.push_info(
+            crate::t!("Specify replacement path: XREF Path Find <old> <new>").as_ref(),
+        );
+        self.focus_cmd_input()
     }
 }
 
@@ -2363,12 +2613,14 @@ impl OpenCADStudio {
                     self.prepare_native_save(idx);
                     return self.queue_native_save(
                         idx,
-                        path,
-                        version,
-                        crate::app::SavePurpose::Manual,
-                        crate::app::SaveContinuation::Quit,
-                        false,
-                        true,
+                        crate::app::NativeSave {
+                            path,
+                            version,
+                            purpose: crate::app::SavePurpose::Manual,
+                            continuation: crate::app::SaveContinuation::Quit,
+                            set_current_path: false,
+                            check_external_change: true,
+                        },
                     );
                 }
             }

@@ -42,7 +42,6 @@ impl TrimMode {
 /// Quick mode: an empty click in Pick starts a two-point fence, so the next
 /// click trims or extends everything the dashed line crosses. Standard mode
 /// keeps the crossing box.
-
 pub fn quick_fence_start(mode: &mut TrimMode, quick: bool, pt: DVec3) -> Option<CmdResult> {
     if !quick || !matches!(mode, TrimMode::Pick) {
         return None;
@@ -69,7 +68,6 @@ pub fn set_quick_mode(quick: bool) {
 }
 
 /// The mOde prompt, offering the current mode as the default.
-
 pub fn mode_prompt(command: &str) -> String {
     let current = if quick_mode() { "Quick" } else { "Standard" };
     crate::tf!("{command}  Enter a trim mode option [Quick/Standard] <{current}>:").into_owned()
@@ -86,7 +84,6 @@ pub fn mode_options() -> Vec<crate::command::CmdOption> {
 /// The mOde option and its answer, shared by TRIM and EXTEND. Returns the
 /// step's result and whether the edges must be rebuilt, or `None` for input
 /// that is not about the mode.
-
 pub fn choose_mode(
     mode: &mut TrimMode,
     edge_set: &mut Vec<Handle>,
@@ -117,7 +114,6 @@ pub fn choose_mode(
 
 /// The first step: picking in Quick mode or when edges were preselected,
 /// selecting edges in Standard mode.
-
 pub fn starting_mode(initial_edges: &[Handle]) -> TrimMode {
     if quick_mode() || !initial_edges.is_empty() {
         TrimMode::Pick
@@ -143,7 +139,6 @@ pub struct Snapshot<'a> {
 /// rebuilding every boundary and the index per pick made each click cost the
 /// whole drawing (#1978). Returns whether the boundaries need a full rebuild
 /// (the last picked cutting edge went, so every object cuts again).
-
 pub fn apply_pending_replacement(
     snapshot: Snapshot,
     pending: &mut Vec<(Handle, Vec<EntityType>)>,

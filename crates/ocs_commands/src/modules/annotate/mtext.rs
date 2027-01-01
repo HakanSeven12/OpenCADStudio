@@ -156,6 +156,81 @@ impl MTextCommand {
         ]
     }
 
+    /// The answer to one of the prompts of the Columns option.
+    fn on_column_text(&mut self, trimmed: &str, upper: &str) -> Option<CmdResult> {
+        match self.step {
+            Step::ColumnMode => {
+                let word = upper.trim_start_matches(['_', '.']);
+                self.column_type = if "DYNAMIC".starts_with(word) {
+                    2
+                } else if "STATIC".starts_with(word) {
+                    1
+                } else if "NO COLUMNS".starts_with(word) {
+                    0
+                } else {
+                    return Some(CmdResult::ReportError(crate::tr!(
+                        "text-cmd",
+                        "invalid-keyword"
+                    )));
+                };
+                self.step = match self.column_type {
+                    0 => {
+                        self.resume_point_step();
+                        self.step
+                    }
+                    1 => Step::TotalWidth,
+                    _ => Step::ColumnWidth,
+                };
+            }
+            Step::TotalWidth => {
+                let value = crate::entities::common::parse_typed_length(trimmed)?;
+                if value <= 0.0 {
+                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
+                }
+                self.total_width = value;
+                self.step = Step::ColumnCount;
+            }
+            Step::ColumnCount => {
+                let value = crate::entities::entry::parse_entry(
+                    trimmed,
+                    crate::entities::entry::EntryKind::Count,
+                )
+                .ok()? as i32;
+                if !(1..=crate::entities::text_support::MAX_MTEXT_COLUMNS).contains(&value) {
+                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
+                }
+                self.column_count = value;
+                self.step = Step::ColumnGutter;
+            }
+            Step::ColumnWidth => {
+                let value = crate::entities::common::parse_typed_length(trimmed)?;
+                if value <= 0.0 {
+                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
+                }
+                self.column_width = value;
+                self.step = Step::ColumnGutter;
+            }
+            Step::ColumnGutter => {
+                let value = crate::entities::common::parse_typed_length(trimmed)?;
+                if value < 0.0 {
+                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
+                }
+                self.column_gutter = value;
+                self.step = Step::ColumnHeight;
+            }
+            Step::ColumnHeight => {
+                let value = crate::entities::common::parse_typed_length(trimmed)?;
+                if value <= 0.0 {
+                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
+                }
+                self.column_height = value;
+                self.finish_columns();
+            }
+            _ => return None,
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
     fn begin_option(&mut self, keyword: &str) -> bool {
         self.step = match keyword {
             "H" | "HEIGHT" => Step::Height,
@@ -252,16 +327,18 @@ impl MTextCommand {
 
     fn open_editor(&self, opposite: DVec3) -> CmdResult {
         let (insertion, width, boundary_height) = self.boundary_geometry(opposite);
-        let mut template = MText::default();
-        template.insertion_point = Vector3::new(insertion.x, insertion.y, insertion.z);
-        template.height = self.height;
-        template.rectangle_width = width.max(0.0);
-        template.rectangle_height = (boundary_height > 1e-9).then_some(boundary_height);
-        template.rotation = self.rotation;
-        template.style = self.style.clone();
-        template.attachment_point = self.attachment;
-        template.line_spacing_factor = self.line_spacing;
-        template.line_spacing_style = self.line_spacing_style;
+        let mut template = MText {
+            insertion_point: Vector3::new(insertion.x, insertion.y, insertion.z),
+            height: self.height,
+            rectangle_width: width.max(0.0),
+            rectangle_height: (boundary_height > 1e-9).then_some(boundary_height),
+            rotation: self.rotation,
+            style: self.style.clone(),
+            attachment_point: self.attachment,
+            line_spacing_factor: self.line_spacing,
+            line_spacing_style: self.line_spacing_style,
+            ..MText::default()
+        };
         template.column_data.column_type = self.column_type;
         if self.column_type != 0 {
             template.column_data.column_count =
@@ -522,73 +599,12 @@ impl CadCommand for MTextCommand {
                 let first = self.first?;
                 return Some(self.finish_box(first));
             }
-            Step::ColumnMode => {
-                let word = upper.trim_start_matches(['_', '.']);
-                self.column_type = if "DYNAMIC".starts_with(word) {
-                    2
-                } else if "STATIC".starts_with(word) {
-                    1
-                } else if "NO COLUMNS".starts_with(word) {
-                    0
-                } else {
-                    return Some(CmdResult::ReportError(crate::tr!(
-                        "text-cmd",
-                        "invalid-keyword"
-                    )));
-                };
-                self.step = match self.column_type {
-                    0 => {
-                        self.resume_point_step();
-                        self.step
-                    }
-                    1 => Step::TotalWidth,
-                    _ => Step::ColumnWidth,
-                };
-            }
-            Step::TotalWidth => {
-                let value = crate::entities::common::parse_typed_length(trimmed)?;
-                if value <= 0.0 {
-                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
-                }
-                self.total_width = value;
-                self.step = Step::ColumnCount;
-            }
-            Step::ColumnCount => {
-                let value = crate::entities::entry::parse_entry(
-                    trimmed,
-                    crate::entities::entry::EntryKind::Count,
-                )
-                .ok()? as i32;
-                if !(1..=crate::entities::text_support::MAX_MTEXT_COLUMNS).contains(&value) {
-                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
-                }
-                self.column_count = value;
-                self.step = Step::ColumnGutter;
-            }
-            Step::ColumnWidth => {
-                let value = crate::entities::common::parse_typed_length(trimmed)?;
-                if value <= 0.0 {
-                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
-                }
-                self.column_width = value;
-                self.step = Step::ColumnGutter;
-            }
-            Step::ColumnGutter => {
-                let value = crate::entities::common::parse_typed_length(trimmed)?;
-                if value < 0.0 {
-                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
-                }
-                self.column_gutter = value;
-                self.step = Step::ColumnHeight;
-            }
-            Step::ColumnHeight => {
-                let value = crate::entities::common::parse_typed_length(trimmed)?;
-                if value <= 0.0 {
-                    return Some(CmdResult::ReportError(crate::tr!("text-cmd", "positive")));
-                }
-                self.column_height = value;
-                self.finish_columns();
-            }
+            Step::ColumnMode
+            | Step::TotalWidth
+            | Step::ColumnCount
+            | Step::ColumnWidth
+            | Step::ColumnGutter
+            | Step::ColumnHeight => return self.on_column_text(trimmed, &upper),
             Step::Text => {
                 if trimmed.is_empty() {
                     return Some(self.finish_text());

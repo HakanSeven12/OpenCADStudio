@@ -10,7 +10,7 @@ use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
@@ -152,33 +152,46 @@ impl Language {
         Language::UzUz,
     ];
 
+    /// The locale code of an explicit choice, `None` for the system's own.
+    fn code(self) -> Option<&'static str> {
+        Some(match self {
+            Language::System => return None,
+            Language::EnUs => "en-US",
+            Language::BgBg => "bg-BG",
+            Language::TrTr => "tr-TR",
+            Language::NlNl => "nl-NL",
+            Language::FrFr => "fr-FR",
+            Language::DeDe => "de-DE",
+            Language::HiIn => "hi-IN",
+            Language::RuRu => "ru-RU",
+            Language::ZhCn => "zh-CN",
+            Language::EsEs => "es-ES",
+            Language::PtBr => "pt-BR",
+            Language::ArSa => "ar-SA",
+            Language::JaJp => "ja-JP",
+            Language::KoKr => "ko-KR",
+            Language::LoLa => "lo-LA",
+            Language::CsCz => "cs-CZ",
+            Language::ItIt => "it-IT",
+            Language::FiFi => "fi-FI",
+            Language::HuHu => "hu-HU",
+            Language::PlPl => "pl-PL",
+            Language::ZhTw => "zh-TW",
+            Language::ElGr => "el-GR",
+            Language::ViVn => "vi-VN",
+            Language::UzUz => "uz-UZ",
+        })
+    }
+
+    /// The languages to ask the loader for. An empty list means its fallback
+    /// (see [`load_language`]).
     fn requested(self) -> Vec<i18n_embed::unic_langid::LanguageIdentifier> {
-        match self {
-            Language::System => system_languages(),
-            Language::EnUs => vec!["en-US".parse().expect("valid locale")],
-            Language::BgBg => vec!["bg-BG".parse().expect("valid locale")],
-            Language::TrTr => vec!["tr-TR".parse().expect("valid locale")],
-            Language::NlNl => vec!["nl-NL".parse().expect("valid locale")],
-            Language::FrFr => vec!["fr-FR".parse().expect("valid locale")],
-            Language::DeDe => vec!["de-DE".parse().expect("valid locale")],
-            Language::HiIn => vec!["hi-IN".parse().expect("valid locale")],
-            Language::RuRu => vec!["ru-RU".parse().expect("valid locale")],
-            Language::ZhCn => vec!["zh-CN".parse().expect("valid locale")],
-            Language::EsEs => vec!["es-ES".parse().expect("valid locale")],
-            Language::PtBr => vec!["pt-BR".parse().expect("valid locale")],
-            Language::ArSa => vec!["ar-SA".parse().expect("valid locale")],
-            Language::JaJp => vec!["ja-JP".parse().expect("valid locale")],
-            Language::KoKr => vec!["ko-KR".parse().expect("valid locale")],
-            Language::LoLa => vec!["lo-LA".parse().expect("valid locale")],
-            Language::CsCz => vec!["cs-CZ".parse().expect("valid locale")],
-            Language::ItIt => vec!["it-IT".parse().expect("valid locale")],
-            Language::FiFi => vec!["fi-FI".parse().expect("valid locale")],
-            Language::HuHu => vec!["hu-HU".parse().expect("valid locale")],
-            Language::PlPl => vec!["pl-PL".parse().expect("valid locale")],
-            Language::ZhTw => vec!["zh-TW".parse().expect("valid locale")],
-            Language::ElGr => vec!["el-GR".parse().expect("valid locale")],
-            Language::ViVn => vec!["vi-VN".parse().expect("valid locale")],
-            Language::UzUz => vec!["uz-UZ".parse().expect("valid locale")],
+        match self.code() {
+            None => system_languages(),
+            Some(code) => code
+                .parse::<i18n_embed::unic_langid::LanguageIdentifier>()
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -213,7 +226,10 @@ impl Language {
             Language::ViVn => crate::tr!("language", "vietnamese"),
             Language::UzUz => crate::tr!("language", "uzbek"),
         };
-        format!("{name} ({})", self.requested()[0])
+        match self.code() {
+            Some(code) => format!("{name} ({code})"),
+            None => name,
+        }
     }
 }
 
@@ -231,9 +247,7 @@ fn system_languages() -> Vec<i18n_embed::unic_langid::LanguageIdentifier> {
     // them — not even from a test that runs in parallel.
     #[cfg(any(test, feature = "test-isolation"))]
     {
-        vec!["en-US"
-            .parse()
-            .expect("en-US is a valid language identifier")]
+        Language::EnUs.requested()
     }
 
     #[cfg(not(any(test, feature = "test-isolation")))]
@@ -309,17 +323,18 @@ pub fn loader() -> &'static FluentLanguageLoader {
         let loader = fluent_language_loader!();
         if let Err(error) = load_language(&loader, Language::System) {
             eprintln!("Unable to load system UI language: {error}");
-            loader
-                .load_languages(&Locales, &[loader.fallback_language().clone()])
-                .expect("fallback UI language must be embedded");
+            let fallback = loader.fallback_language().clone();
+            if let Err(error) = loader.load_languages(&Locales, &[fallback]) {
+                eprintln!("Unable to load the fallback UI language: {error}");
+            }
         }
         loader
     })
 }
 
 static ACTIVE_LANGUAGE: AtomicU8 = AtomicU8::new(0);
-static LANGUAGE_READY: AtomicBool = AtomicBool::new(false);
-static LANGUAGE_SWITCH_LOCK: Mutex<()> = Mutex::new(());
+/// Held while the language is switched: whether the last switch succeeded.
+static LANGUAGE_READY: Mutex<bool> = Mutex::new(false);
 
 fn language_to_index(language: Language) -> u8 {
     Language::ALL
@@ -336,17 +351,17 @@ pub fn active_language() -> Language {
 /// Apply a user preference process-wide. The loader swaps resources atomically,
 /// so the next Iced view pass immediately receives the new language.
 pub fn set_language(language: Language) -> Result<(), i18n_embed::I18nEmbedError> {
-    let _guard = LANGUAGE_SWITCH_LOCK
+    let mut ready = LANGUAGE_READY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if LANGUAGE_READY.load(Ordering::Acquire) && language == active_language() {
+    if *ready && language == active_language() {
         return Ok(());
     }
     let result = switch_language(loader(), language);
     // Even a failed switch may leave the loader partly on the new language;
     // the memo is keyed by it, so key it by what was asked for.
     ACTIVE_LANGUAGE.store(language_to_index(language), Ordering::Release);
-    LANGUAGE_READY.store(result.is_ok(), Ordering::Release);
+    *ready = result.is_ok();
     result
 }
 
@@ -369,28 +384,9 @@ pub fn active_language_tag() -> String {
         .to_string()
 }
 
-/// Catalog ids of a source string, memoized per thread. The catalog is one
-/// string `match` over thousands of arms, a linear scan per call; labels are
-/// looked up on every view pass and per selected object in the Properties
-/// panel, so the scan dominated those paths (#1999).
+/// Catalog ids of a source string.
 fn catalog_ids(source: &str) -> Option<(&'static str, &'static str)> {
-    type Ids = rustc_hash::FxHashMap<Box<str>, Option<(&'static str, &'static str)>>;
-    thread_local! {
-        static IDS: std::cell::RefCell<Ids> = std::cell::RefCell::default();
-    }
-    IDS.with(|ids| {
-        if let Some(found) = ids.borrow().get(source) {
-            return *found;
-        }
-        let found = locale_catalog::message_attribute(source);
-        let mut ids = ids.borrow_mut();
-        // Runtime text (names, values) can reach `t!` too; stay bounded.
-        if ids.len() >= 16_384 {
-            ids.clear();
-        }
-        ids.insert(source.into(), found);
-        found
-    })
+    locale_catalog::message_attribute(source)
 }
 
 /// Whether the catalogs have a key for the English text `source`, so that a
@@ -494,7 +490,7 @@ pub fn language_generation() -> u64 {
 }
 
 /// A label that is already rendered is the same string every time, so the
-/// translated text is memoized per thread on top of the id memo. A view pass
+/// translated text is memoized per thread. A view pass
 /// translates hundreds of labels and the Properties panel translates dozens
 /// per selected object; without this each hit still walked the Fluent bundles
 /// and allocated a fresh `String`.
@@ -848,6 +844,198 @@ mod tests {
             assert_eq!(text == title, name, "{title}: {text}");
             assert_eq!(ribbon_module_title("other", title), translate(title));
             assert_eq!(ribbon_module_title("user:mine", title), title);
+        }
+    }
+
+    // Tool names are also command tokens. Only the displayed text is localized (#6234).
+    #[test]
+    fn block_editor_ribbon_and_authoring_palettes_are_localized() {
+        let english = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&english, Language::EnUs).unwrap();
+        let palette = "authoring-palettes";
+        let attributes = english
+            .with_fluent_message_and_bundle(palette, |message, _| {
+                message
+                    .attributes()
+                    .map(|attribute| attribute.id().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+
+        for language in [Language::ZhTw, Language::ZhCn, Language::PlPl] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            let check = |title: &str| {
+                let (message, attribute) = catalog_ids(title).expect(title);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{title} in {language:?}");
+                assert_ne!(label, title, "{title} in {language:?}");
+                // A composed set name can contain a single untranslated parameter.
+                assert!(
+                    !label.contains("Polar") && !label.contains("Visibility"),
+                    "{title} in {language:?}: {label}"
+                );
+                label
+            };
+            assert_ne!(check("Vertical"), check("Perpendicular"), "{language:?}");
+            for title in [
+                "Block Editor",
+                "Construction Geometry",
+                "Action Parameters",
+                "Authoring Palettes",
+                "Parameters",
+                "Constraints",
+                "Geometric Constraints",
+                "Constraint Parameters",
+                "Polar",
+                "Visibility",
+                "Move",
+                "Polar Array",
+            ] {
+                check(title);
+            }
+            for attribute in &attributes {
+                check(&english.get_attr(palette, attribute));
+            }
+        }
+    }
+
+    #[test]
+    fn traditional_chinese_block_editor_uses_the_same_terms_across_controls() {
+        let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+        load_language(&loader, Language::ZhTw).unwrap();
+        let label = |source: &str| {
+            let (group, key) = catalog_ids(source).expect(source);
+            loader.get_attr(group, key)
+        };
+        let visibility = loader.get_attr("bparameter-type", "visibility");
+        assert_eq!(visibility, "可見性");
+        assert_eq!(label("Visibility"), visibility);
+        assert_eq!(label("Visibility States"), label("Visibility state"));
+        assert_eq!(label("Visibility Mode"), format!("{visibility}模式"));
+        for (term, key) in [
+            ("可見性", "visibility-set"),
+            ("可見性", "visibility-tip"),
+            ("可見性", "this-block-already-has-a-visibility-parameter"),
+            ("查閱", "lookup-set"),
+            ("查閱", "lookup-tip"),
+            ("查閱", "lookup-action-tip"),
+            ("查閱", "lookup-action-bar"),
+        ] {
+            let text = loader.get_attr("authoring-palettes", key);
+            assert!(text.contains(term), "{key}: {text}");
+        }
+        assert_eq!(label("Lookup"), "查閱");
+        assert_eq!(label("Lookup Table"), "查閱表");
+        assert_eq!(label("Lookup table"), label("Lookup Table"));
+        for source in [
+            "Constraints",
+            "Geometric Constraints",
+            "Constraint Parameters",
+            "Delete Constraints",
+        ] {
+            assert!(label(source).contains("拘束"), "{source}");
+        }
+    }
+
+    #[test]
+    fn block_editor_property_labels_and_choices_are_localized() {
+        for language in [Language::PlPl, Language::ZhCn, Language::ZhTw] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            // These captions also arrive through dynamic lookups from the model.
+            for source in [
+                "Add parameter",
+                "name",
+                "formula",
+                "Varies",
+                "Block Reference",
+                "Block Unit",
+                "Unit factor",
+                "Enable Annotative to match orientation to layout.",
+                "ByLayer",
+                "ByBlock",
+                "ByColor",
+                "Plot style is locked to color in Color-Dependent (CTB) mode",
+                "Global",
+                "US Survey Inches",
+                "US Survey Yards",
+                "US Survey Miles",
+                "Constraint status",
+                "Unconstrained",
+                "Partially constrained",
+                "Fully constrained",
+                "Over-constrained",
+                "Construction geometry",
+                "Dashed",
+                "Distance name",
+                "Distance description",
+                "Angle name",
+                "Angle description",
+                "X name",
+                "X description",
+                "Y name",
+                "Y description",
+                "Label position",
+                "Reference point",
+                "End point",
+                "Base location",
+                "Startpoint",
+            ] {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{source} in {language:?}");
+                assert_ne!(label, source, "{source} in {language:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn block_editor_context_menu_labels_are_localized() {
+        for language in [Language::PlPl, Language::ZhCn, Language::ZhTw] {
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, language).unwrap();
+            for source in [
+                "Edit Block",
+                "Create Block",
+                "Insert Block",
+                "Parameter",
+                "Line",
+                "Edit block geometry",
+                "Draw Order",
+                "Pan",
+                "Recent Input",
+                "Base angle",
+                "Frame",
+                "RotateOnly",
+                "Reposition",
+                "sTretch",
+                "CPolygon",
+                "WPolygon",
+                "Update Legend",
+                "Align Point Cloud",
+                "Adjust Point Clouds",
+                "Compare Cloud with Surface",
+                "Weed Point Cloud",
+            ] {
+                let (message, attribute) = catalog_ids(source).expect(source);
+                let label = loader.get_attr(message, attribute);
+                assert!(!label.trim().is_empty(), "{source} in {language:?}");
+                assert_ne!(label, source, "{source} in {language:?}");
+            }
+            for (group, key, source) in [
+                ("context-menu", "count", "Count"),
+                ("context-menu", "scale", "Scale"),
+                ("context-menu", "enter", "Enter"),
+                ("bparameter-type", "base", "Base"),
+                ("bparameter-type", "visibility", "Visibility"),
+            ] {
+                let label = loader.get_attr(group, key);
+                assert!(
+                    !label.is_empty() && label != source,
+                    "{key} in {language:?}"
+                );
+            }
         }
     }
 

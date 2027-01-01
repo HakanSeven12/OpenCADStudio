@@ -66,6 +66,12 @@ pub struct XclipCommand {
 pub const DEPTH_REJECTED: &str =
     "Error: Front clipping plane behind back clipping plane.  Clipdepth not applied.";
 
+impl Default for XclipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl XclipCommand {
     pub fn new() -> Self {
         Self {
@@ -449,6 +455,16 @@ impl CadCommand for XclipCommand {
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for XclipCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.step == Step::RectSecond
+    }
 }
 
 impl crate::command::SelectionGathering for XclipCommand {
@@ -483,6 +499,12 @@ impl crate::command::SelectionOptions for XclipCommand {
 pub struct ClipCommand {
     inner: Option<Box<dyn CadCommand>>,
     picked: Option<EntityType>,
+}
+
+impl Default for ClipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ClipCommand {
@@ -583,6 +605,10 @@ impl CadCommand for ClipCommand {
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        self.inner.as_ref()?.point_step_details()
+    }
 }
 
 impl crate::command::PickInjection for ClipCommand {
@@ -600,7 +626,9 @@ impl crate::command::PickInjection for ClipCommand {
 impl crate::command::SelectionOptions for ClipCommand {
     fn inject_clipped(&mut self, clipped: &dyn Fn(Handle) -> bool) {
         if let Some(c) = self.inner.as_mut() {
-            c.selection_options_mut().map(|c| c.inject_clipped(clipped));
+            if let Some(c) = c.selection_options_mut() {
+                c.inject_clipped(clipped);
+            }
         }
     }
 }

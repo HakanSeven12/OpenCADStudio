@@ -18,6 +18,7 @@ The sum of the dimensions to show:
 | 16 | Arc radius |
 
 ## Notes
+- The boxes of the length change and the angle change have a **Δ** in front, to tell them from the length and the angle. It is not part of what you type.
 - A length change typed without a sign goes the way the cursor changes the length: with the cursor nearer, the segment gets shorter. A **+** or **-** in front says it whatever the cursor does.
 - A typed length or length change goes in the direction of the cursor. While the cursor is on the segment or close to it, the segment keeps its own direction.
 - Applies to the end grips of a line, the end and middle grips of an arc and the vertices of a polyline. Other grips show the distance and the angle from where the grip was, and so do these with the value 0. The quadrant grips of a circle always show its radius, or its diameter after `D`, and with 2 how much it changes: a typed number is the change, with a sign or the way the cursor goes, **Tab** goes on to the radius or the diameter itself.

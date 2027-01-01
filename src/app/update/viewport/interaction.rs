@@ -563,6 +563,53 @@ impl OpenCADStudio {
         }
     }
 
+    /// Remembers which layer shows the part of a block reference a layer
+    /// command's click is on; a click outside such a command forgets all.
+    pub(in crate::app) fn note_clicked_part(
+        &mut self,
+        i: usize,
+        handle: Handle,
+        p: Point,
+        context: crate::command::PointPickContext,
+        candidates: &crate::scene::pick::interaction_index::InteractionCandidates,
+    ) {
+        if !self.gathers_layers(i) {
+            self.selection_ui.clicked_parts.clear();
+            return;
+        }
+        let crate::command::PointPickContext { view, eye, bounds, aperture_px } = context;
+        let scene = &self.tabs[i].scene;
+        if !matches!(scene.session.document.get_entity(handle), Some(document::EntityType::Insert(_))) {
+            return;
+        }
+        let wire = scene::pick::hit_test::click_hit_wire(
+            p,
+            candidates,
+            PaneView { bounds, view_rot: view, eye },
+            scene.lineweights_shown(),
+            aperture_px,
+            &scene.draw_depth_map(),
+        )
+        .filter(|wire| Scene::handle_from_wire_name(&wire.name) == Some(handle));
+        let layer = match wire {
+            Some(wire) => wire.effective_layer().cloned(),
+            None => scene::pick::hit_test::insert_hatch_layer_at(
+                p,
+                scene.insert_hatches_for_click().as_ref(),
+                handle,
+                view,
+                eye,
+                bounds,
+                aperture_px,
+            ),
+        };
+        if self.keys.shift_down || self.selection_ui.select_remove_mode {
+            self.selection_ui.clicked_parts.retain(|(picked, _)| *picked != handle);
+        } else if let Some(layer) = layer {
+            self.selection_ui.clicked_parts.push((handle, layer.to_string()));
+        }
+    }
+
     pub(in crate::app) fn commit_point_selection(
         &mut self,
         i: usize,
@@ -588,6 +635,9 @@ impl OpenCADStudio {
         let selected = tab.scene.session.selection_set.selected.contains(&handle);
         let remove = remove || (shift && (add || selected));
         let replace = !add && !shift && !remove;
+        let at = tab.last_cursor_world;
+        self.record_object(handle, at, remove);
+        let tab = &mut self.tabs[i];
         if tab
             .active_cmd
             .as_ref()
@@ -631,6 +681,9 @@ impl OpenCADStudio {
             return;
         }
         let remove = self.selection_ui.select_remove_mode || (self.keys.shift_down && add);
+        if !gathering {
+            self.selection_ui.clicked_parts.clear();
+        }
         if gathering {
             self.point_input.last_pick = Some((handles.to_vec(), remove));
         }

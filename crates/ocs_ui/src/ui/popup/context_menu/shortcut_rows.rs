@@ -111,11 +111,15 @@ impl Build<'_> {
                 recent_inputs,
             } => {
                 for opt in options.iter().filter(|o| !o.keyword.is_empty()) {
-                    rows.push(MenuRow::Item(
-                        MenuItem::new(opt.label.clone(), MenuAction::Option(opt.keyword.clone()))
-                            .hint(opt.keyword.clone())
-                            .mnemonic(super::mnemonic_for(&opt.keyword)),
-                    ));
+                    // The menu responds to one letter. Keep the command's full
+                    // keyword for dispatch, not as a second, untranslated label.
+                    let mnemonic = super::mnemonic_for(&opt.keyword);
+                    let mut item =
+                        MenuItem::new(opt.label.clone(), MenuAction::Option(opt.keyword.clone()));
+                    if let Some(key) = mnemonic {
+                        item = item.hint(key.to_string()).mnemonic(Some(key));
+                    }
+                    rows.push(MenuRow::Item(item));
                 }
                 rows.push(MenuRow::Separator);
                 rows.push(recent_input_submenu(
@@ -289,8 +293,9 @@ impl Build<'_> {
                     .iter()
                     .take(RECENT_LIMIT)
                     .map(|c| {
-                        MenuItem::new(c.clone(), MenuAction::Command(c.to_uppercase()))
+                        MenuItem::new(command_label(c), MenuAction::Command(c.to_uppercase()))
                             .command_icon(c)
+                            .mnemonic(super::mnemonic_for(c))
                     })
                     .collect(),
                 self.open,
@@ -396,7 +401,7 @@ impl Build<'_> {
             "^C^C;" => {
                 let last = idle?.7?;
                 MenuItem::new(
-                    t!("Repeat %{last}", last = last.clone()).into_owned(),
+                    t!("Repeat %{last}", last = command_label(last)).into_owned(),
                     MenuAction::Command(last.to_uppercase()),
                 )
                 .mnemonic(mnemonic)
@@ -410,7 +415,7 @@ impl Build<'_> {
             "U" | "_U" | "UNDO" => {
                 let undo = idle.and_then(|i| i.4);
                 let label = match undo {
-                    Some(what) => t!("Undo %{label}", label = what.to_string()).into_owned(),
+                    Some(what) => t!("Undo %{label}", label = command_label(what)).into_owned(),
                     None => label.clone(),
                 };
                 MenuItem::new(label, MenuAction::Undo)
@@ -422,7 +427,7 @@ impl Build<'_> {
             "REDO" => {
                 let redo = idle.and_then(|i| i.5);
                 let label = match redo {
-                    Some(what) => t!("Redo %{label}", label = what.to_string()).into_owned(),
+                    Some(what) => t!("Redo %{label}", label = command_label(what)).into_owned(),
                     None => label.clone(),
                 };
                 MenuItem::new(label, MenuAction::Redo)
@@ -497,7 +502,7 @@ impl Build<'_> {
     fn label_of(&self, title: &str) -> Label {
         let value = title.contains("$(").then(|| (self.diesel)(title));
         let (title, ticked, greyed) = crate::ui::menu_bar::marks_of(title, value);
-        let text = crate::ui::toolbars::button::title(&cui::command::plain_name(&title));
+        let text = menu_title(&cui::command::plain_name(&title));
         Label {
             letter: crate::ui::menu_bar::access_letter(&cui::xml::without_key(&title), &text),
             text,
@@ -688,6 +693,47 @@ fn verb_of(macro_: &str) -> String {
         .next()
         .unwrap_or_default()
         .to_ascii_uppercase()
+}
+
+/// History contains both command tokens and already formatted descriptions.
+/// Only look up complete command tokens. Keep expressions, names, and the
+/// actual text sent back to the command interpreter intact.
+fn command_label(entry: &str) -> String {
+    let verb = entry.trim_start_matches(['\'', '_', '.', '-']);
+    if verb.is_empty()
+        || !verb
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+    {
+        return entry.to_owned();
+    }
+    // A ribbon dropdown may give the bare verb its first tool's name.
+    let title = match verb {
+        "BPARAMETER" => "Parameter",
+        "BACTIONTOOL" => "Action Tool",
+        "BCONSTRUCTION" => "Construction Geometry",
+        _ => match crate::ui::command_table::ribbon_commands().get(verb) {
+            Some(("System Variable", _)) | None => return entry.to_owned(),
+            Some((name, _)) => *name,
+        },
+    };
+    let translated = menu_title(title);
+    if translated == title {
+        entry.to_owned()
+    } else {
+        translated
+    }
+}
+
+/// These are actions on the menu, not property names or key caps.
+fn menu_title(title: &str) -> String {
+    match title {
+        "Count" => crate::tr!("context-menu", "count"),
+        "Scale" => crate::tr!("context-menu", "scale"),
+        "Enter" => crate::tr!("context-menu", "enter"),
+        "From" => crate::tr!("context-menu", "from"),
+        _ => crate::ui::toolbars::button::title(title),
+    }
 }
 
 /// The Enter row's hint: a command's default value (OFFSET's `<0.5000>`),

@@ -516,6 +516,34 @@ impl Grippable for Text {
     }
 }
 
+impl PropertyEditable for Text {
+    fn geometry_properties(&self, text_style_names: &[String]) -> Vec<PropSection> {
+        properties(self, text_style_names)
+    }
+
+    fn apply_geom_prop(&mut self, field: &str, value: &str) {
+        apply_geom_prop(self, field, value);
+    }
+}
+
+impl Transformable for Text {
+    fn apply_transform(&mut self, t: &EntityTransform) {
+        apply_transform(self, t);
+    }
+}
+
+impl crate::entities::traits::TextContent for document::entities::Text {
+    fn text_content(&self) -> Option<String> {
+        Some(self.value.clone())
+    }
+    fn replace_text(&mut self, search: &str, rep: &str) {
+        let search_lc = search.to_lowercase();
+        if self.value.to_lowercase().contains(&search_lc) {
+            self.value = self.value.replace(search, rep);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,10 +561,12 @@ mod tests {
             let (sin, cos) = placed.rotation.sin_cos();
             ((cos * placed.width_factor).signum(), cos.signum(), sin.abs() < 1.0e-5)
         };
-        let mut t = Text::default();
-        t.value = "ABC".to_string();
-        t.height = 2.5;
-        t.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        let mut t = Text {
+            value: "ABC".to_string(),
+            height: 2.5,
+            insertion_point: Vector3::new(10.0, 20.0, 0.0),
+            ..Default::default()
+        };
         for (flags, right, up) in [(0, 1.0, 1.0), (2, -1.0, 1.0), (4, 1.0, -1.0), (6, -1.0, -1.0)] {
             t.generation_flags = flags;
             assert_eq!(axes(&t), (right, up, true), "flags {flags}");
@@ -583,10 +613,12 @@ mod tests {
     #[test]
     fn a_justified_text_has_one_grip_at_its_justification_point() {
         use document::types::Vector3;
-        let mut t = Text::default();
-        t.value = "ABC".to_string();
-        t.height = 2.5;
-        t.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        let mut t = Text {
+            value: "ABC".to_string(),
+            height: 2.5,
+            insertion_point: Vector3::new(10.0, 20.0, 0.0),
+            ..Default::default()
+        };
         let points = |t: &Text| -> Vec<(usize, [f64; 2])> {
             grips(t)
                 .iter()
@@ -612,11 +644,13 @@ mod tests {
 
     #[test]
     fn arabic_text_placement() {
-        let mut t = Text::default();
-        t.value = "بسم الله".to_string();
-        t.height = 2.5;
-        t.insertion_point = document::types::Vector3::new(10.0, 20.0, 0.0);
-        t.horizontal_alignment = HA::Left;
+        let t = Text {
+            value: "بسم الله".to_string(),
+            height: 2.5,
+            insertion_point: document::types::Vector3::new(10.0, 20.0, 0.0),
+            horizontal_alignment: HA::Left,
+            ..Default::default()
+        };
 
         let doc = document::Document::default();
         let placement = text_run_placement_at_scale(&t, &doc, 1.0);
@@ -628,33 +662,5 @@ mod tests {
             "Left-aligned Arabic text starts at the insertion point: origin_x={}",
             placement.origin[0]
         );
-    }
-}
-
-impl PropertyEditable for Text {
-    fn geometry_properties(&self, text_style_names: &[String]) -> Vec<PropSection> {
-        properties(self, text_style_names)
-    }
-
-    fn apply_geom_prop(&mut self, field: &str, value: &str) {
-        apply_geom_prop(self, field, value);
-    }
-}
-
-impl Transformable for Text {
-    fn apply_transform(&mut self, t: &EntityTransform) {
-        apply_transform(self, t);
-    }
-}
-
-impl crate::entities::traits::TextContent for document::entities::Text {
-    fn text_content(&self) -> Option<String> {
-        Some(self.value.clone())
-    }
-    fn replace_text(&mut self, search: &str, rep: &str) {
-        let search_lc = search.to_lowercase();
-        if self.value.to_lowercase().contains(&search_lc) {
-            self.value = self.value.replace(search, rep);
-        }
     }
 }

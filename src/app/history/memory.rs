@@ -35,7 +35,7 @@ impl SharedBytes {
     }
 
     fn release(&mut self, key: usize) -> Option<usize> {
-        let entry = self.0.get_mut(&key).expect("retained history allocation");
+        let entry = self.0.get_mut(&key)?;
         entry.1 -= 1;
         if entry.1 == 0 {
             self.0.remove(&key).map(|entry| entry.0)
@@ -1306,9 +1306,7 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "performance-audit"))]
-#[path = "memory_audit.rs"]
 mod performance_audit;
 
 #[cfg(test)]
-#[path = "memory_incremental.rs"]
 mod incremental_tests;

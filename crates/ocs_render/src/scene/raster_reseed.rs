@@ -120,6 +120,10 @@ impl ReseedJob {
         let count = count + self.viewports.len();
         count
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl Scene {
@@ -414,12 +418,12 @@ impl Scene {
     /// Whether a job waits for a worker: an edit made it while the view was
     /// still, so a tick has to be asked for to start it.
     pub fn reseed_waits(&self) -> bool {
-        self.raster_refresh.pending_reseed.as_ref().is_some_and(|job| job.len() > 0)
+        self.raster_refresh.pending_reseed.as_ref().is_some_and(|job| !job.is_empty())
     }
 
     /// The job that waits for a worker, if a zoom step or an edit made one.
     pub fn take_reseed_job(&mut self) -> Option<ReseedJob> {
-        self.raster_refresh.pending_reseed.take().filter(|job| job.len() > 0)
+        self.raster_refresh.pending_reseed.take().filter(|job| !job.is_empty())
     }
 
     /// Takes the rasters of a finished job: each one whose input is still

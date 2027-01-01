@@ -82,6 +82,7 @@ impl RecipeResultField {
 
     /// Reads the field name of one `$steps.N.FIELD` tail. `None` answers a
     /// tail the dialect does not declare.
+    #[allow(clippy::should_implement_trait)] // reason: public plugin interface
     pub fn from_str(text: &str) -> Option<Self> {
         match text {
             "ref" => Some(RecipeResultField::Ref),

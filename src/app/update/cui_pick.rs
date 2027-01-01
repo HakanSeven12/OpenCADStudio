@@ -87,7 +87,7 @@ fn moved_up(mut next: Msg, gone: &Msg) -> Msg {
 impl OpenCADStudio {
     /// A message of the lists on the right, and what is let go on the tree:
     /// `Err` gives back one that is not theirs.
-    pub(super) fn update_cui_list(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_list(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         // These pick another row: what was typed for the one picked goes in.
         if matches!(
             msg,
@@ -160,7 +160,7 @@ impl OpenCADStudio {
                     None => Task::none(),
                 });
             }
-            other => return Err(other),
+            other => return Err(Box::new(other)),
         }
         Ok(Task::none())
     }

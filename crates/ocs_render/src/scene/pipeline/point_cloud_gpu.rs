@@ -198,7 +198,7 @@ impl PointCloudGpu {
         params[2] = light[1];
         let clip = &clip[..clip.len().min(MAX_CLIP_PLANES)];
         params[3] = clip.len() as f32;
-        for (slot, plane) in params[12..].chunks_exact_mut(4).zip(clip) {
+        for (slot, plane) in params[12..].as_chunks_mut::<4>().0.iter_mut().zip(clip) {
             slot.copy_from_slice(plane);
         }
         if params != self.params_written {

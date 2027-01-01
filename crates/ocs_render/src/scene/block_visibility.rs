@@ -350,7 +350,7 @@ pub fn create(document: &mut Document, definition: Handle, location: Vector3) ->
             .objects
             .insert(handle, ObjectType::DynamicBlock(component));
     }
-    super::block_authoring::append(document, graph, slots, [parameter, grip, x, y]);
+    super::block_authoring::append(document, graph, slots, [parameter, grip, x, y]).ok()?;
     Some(parameter)
 }
 

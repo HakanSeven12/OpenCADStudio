@@ -104,6 +104,9 @@ enum ReadSourceKey {
     BoundResource(u64),
 }
 
+/// The browser has no files: sources come from the registry.
+const ON_WEB: bool = cfg!(target_arch = "wasm32");
+
 /// Share a source snapshot across slices in one open or reload operation.
 pub struct ReadBatch {
     preview: Mutex<Option<continuity::storage::InstalledSnapshot>>,
@@ -116,7 +119,7 @@ impl Default for ReadBatch {
         Self {
             models: Mutex::default(),
             preview: Mutex::default(),
-            registered: cfg!(target_arch = "wasm32"),
+            registered: ON_WEB,
         }
     }
 }
@@ -238,7 +241,13 @@ impl ReadBatch {
             } else {
                 ReadSourceKey::Path(path.canonicalize().unwrap_or_else(|_| path.clone()))
             };
-            let slot = self.models.lock().unwrap().entry(key).or_default().clone();
+            let slot = self
+                .models
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(key)
+                .or_default()
+                .clone();
             let source = slot.get_or_init(|| {
                 let bytes = if let Some(source) = source {
                     Arc::clone(&source.bytes)

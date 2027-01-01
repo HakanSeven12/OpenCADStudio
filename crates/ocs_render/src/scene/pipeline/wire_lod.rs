@@ -161,7 +161,7 @@ const MAX_SPAN: usize = 1024;
 /// (a dashed one is kept whole: the segment could fall in a gap). When
 /// nothing can be left out, `input` comes back as it was.
 pub(crate) fn thin_segments<S: Segment>(input: &[S], kind: Thin, tolerance: f64, out: &mut Vec<S>) {
-    if !(tolerance > 0.0) || input.len() < 2 {
+    if tolerance <= 0.0 || tolerance.is_nan() || input.len() < 2 {
         out.extend_from_slice(input);
         return;
     }
@@ -625,7 +625,7 @@ impl BlockArenaLod {
         }
     }
 
-    fn stage(&self, step: i32) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
+    fn stage(&self, step: i32) -> Option<StagedBlockLevel> {
         stage_block_level(&self.batches, self.segments, step, |index| {
             self.runs.as_ref().is_some_and(|runs| runs.holds(index))
         })
@@ -644,6 +644,9 @@ pub(crate) fn block_lods(
     })
 }
 
+/// Thinned records, and each batch's vertex range in them.
+pub(crate) type StagedBlockLevel = (Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>);
+
 /// The thinned records of every batch of `batches` (`segments` in all) at
 /// `step`, and each batch's vertex range in them (`None` where nothing was
 /// left out: the arena's own is drawn; one drawn by a run has a range always,
@@ -654,7 +657,7 @@ pub(crate) fn stage_block_level(
     segments: u64,
     step: i32,
     in_run: impl Fn(usize) -> bool,
-) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
+) -> Option<StagedBlockLevel> {
     let tolerance = tolerance(step);
     let mut records: Vec<BlockWireVertex> = Vec::new();
     let mut ranges = Vec::with_capacity(batches.len());
@@ -1339,23 +1342,11 @@ pub struct WireLevel {
     drawn: Drawn,
 }
 
-/// One slab of the arena as a level's cull sees it.
-pub(crate) struct CullEntry {
-    pub(crate) handle: document::Handle,
-    /// The slab in the arena.
-    pub(crate) arena: super::wire_arena::WireCullSlab,
-    /// Its range in the level, whether or not it still stands for the slab.
-    pub(crate) level: Option<(u32, u32)>,
-    pub(crate) covered: bool,
-}
-
 /// Which slabs a level still stands for, grouped for the camera cull.
 pub(crate) struct LevelCull {
     pub(crate) covered: super::wire_arena::WireCullIndex,
     pub(crate) uncovered: super::wire_arena::WireCullIndex,
     pub(crate) any_uncovered: bool,
-    /// Every slab, for a view that hides some of them (frozen layers).
-    pub(crate) entries: Vec<CullEntry>,
 }
 
 impl WireLevel {

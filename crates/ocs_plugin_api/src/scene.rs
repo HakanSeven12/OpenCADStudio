@@ -982,10 +982,10 @@ fn apply_op(scene: &mut PanelScene, op: &SceneOp) -> Result<(), SceneError> {
 
 /// Find the children vec of the group `parent_id` for an `Add`. Only
 /// groups are containers: adding under a non-group id is `UnknownParent`.
-fn container_for_add<'a>(
-    elements: &'a mut [SceneElement],
+fn container_for_add(
+    elements: &mut [SceneElement],
     parent_id: StableId,
-) -> Result<&'a mut Vec<SceneElement>, SceneError> {
+) -> Result<&mut Vec<SceneElement>, SceneError> {
     for element in elements.iter_mut() {
         if let SceneElement::Group { id, children, .. } = element {
             if *id == parent_id {
@@ -1001,10 +1001,10 @@ fn container_for_add<'a>(
 
 /// Mutable lookup by id across the whole tree (first match wins; ids are
 /// unique in a validated scene).
-fn element_at_mut<'a>(
-    elements: &'a mut [SceneElement],
+fn element_at_mut(
+    elements: &mut [SceneElement],
     id: StableId,
-) -> Result<&'a mut SceneElement, SceneError> {
+) -> Result<&mut SceneElement, SceneError> {
     for element in elements.iter_mut() {
         if element.stable_id() == id {
             return Ok(element);

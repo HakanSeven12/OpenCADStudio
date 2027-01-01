@@ -93,6 +93,12 @@ pub fn clip_to_photo(image: &mut RasterImage) -> Result<(), String> {
     Ok(())
 }
 
+impl Default for PdfClipCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PdfClipCommand {
     pub fn new() -> Self {
         Self::for_kind(UnderlayType::Pdf)
@@ -568,6 +574,16 @@ impl CadCommand for PdfClipCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PdfClipCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::RectSecond)
     }
 }
 

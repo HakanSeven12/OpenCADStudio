@@ -98,7 +98,10 @@ pub fn set(
                 ]
             }),
         );
-        let common = document.get_entity_mut(*handle).unwrap().common_mut();
+        let Some(entity) = document.get_entity_mut(*handle) else {
+            return Err("A selected construction object is no longer available.");
+        };
+        let common = entity.common_mut();
         common.invisible = convert || *hidden;
         if !convert {
             common.layer = layer.to_owned();

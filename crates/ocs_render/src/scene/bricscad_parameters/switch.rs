@@ -292,48 +292,7 @@ impl Scene {
                     .unwrap_or(handle)
             }
         };
-        let mut clones = Vec::with_capacity(objects.len());
-        for &handle in &objects {
-            let new = remap(handle);
-            let clone = match document.objects.get(&handle).ok_or(UNSUPPORTED)? {
-                ObjectType::Dictionary(dictionary) => {
-                    let mut dictionary = dictionary.clone();
-                    dictionary.handle = new;
-                    dictionary.owner = remap(dictionary.owner);
-                    for (_, entry) in &mut dictionary.entries {
-                        *entry = remap(*entry);
-                    }
-                    for reactor in &mut dictionary.reactors {
-                        *reactor = remap(*reactor);
-                    }
-                    dictionary.xdictionary_handle = dictionary.xdictionary_handle.map(remap);
-                    ObjectType::Dictionary(dictionary)
-                }
-                ObjectType::Associative(object) => {
-                    let mut object = object.clone();
-                    remap_associative(&mut object, &remap)?;
-                    ObjectType::Associative(object)
-                }
-                // The block's draw order, member by member.
-                ObjectType::SortEntitiesTable(table) => {
-                    let mut order = document::objects::SortEntitiesTable::for_block(copy);
-                    order.handle = new;
-                    order.owner_handle = remap(table.owner_handle);
-                    for entry in table.entries() {
-                        order.add_entry(remap(entry.entity_handle), remap(entry.sort_handle));
-                    }
-                    ObjectType::SortEntitiesTable(order)
-                }
-                ObjectType::Unknown { type_name, .. } => {
-                    let mut record = records[&handle].clone();
-                    record.handle = new;
-                    record.refs_mut(|reference| reference.handle = remap(reference.handle));
-                    unknown(type_name, &record)
-                }
-                _ => return Err(UNSUPPORTED),
-            };
-            clones.push((new, clone));
-        }
+        let clones = clone_objects(document, &objects, &records, copy, &remap)?;
         for (handle, object) in clones {
             document.objects.insert(handle, object);
         }
@@ -370,6 +329,60 @@ impl Scene {
         )?;
         Ok(copy)
     }
+}
+
+/// The objects of a copy: those of its master under new handles, each naming the
+/// others by `remap`.
+fn clone_objects(
+    document: &Document,
+    objects: &[Handle],
+    records: &FxHashMap<Handle, Record>,
+    copy: Handle,
+    remap: &impl Fn(Handle) -> Handle,
+) -> Result<Vec<(Handle, ObjectType)>> {
+    let mut clones = Vec::with_capacity(objects.len());
+    for &handle in objects {
+        let new = remap(handle);
+        let clone = match document.objects.get(&handle).ok_or(UNSUPPORTED)? {
+            ObjectType::Dictionary(dictionary) => {
+                let mut dictionary = dictionary.clone();
+                dictionary.handle = new;
+                dictionary.owner = remap(dictionary.owner);
+                for (_, entry) in &mut dictionary.entries {
+                    *entry = remap(*entry);
+                }
+                for reactor in &mut dictionary.reactors {
+                    *reactor = remap(*reactor);
+                }
+                dictionary.xdictionary_handle = dictionary.xdictionary_handle.map(remap);
+                ObjectType::Dictionary(dictionary)
+            }
+            ObjectType::Associative(object) => {
+                let mut object = object.clone();
+                remap_associative(&mut object, remap)?;
+                ObjectType::Associative(object)
+            }
+            // The block's draw order, member by member.
+            ObjectType::SortEntitiesTable(table) => {
+                let mut order = document::objects::SortEntitiesTable::for_block(copy);
+                order.handle = new;
+                order.owner_handle = remap(table.owner_handle);
+                for entry in table.entries() {
+                    order.add_entry(remap(entry.entity_handle), remap(entry.sort_handle));
+                }
+                ObjectType::SortEntitiesTable(order)
+            }
+            ObjectType::Unknown { type_name, .. } => {
+                let mut record = records[&handle].clone();
+                record.handle = new;
+                record.refs_mut(|reference| reference.handle = remap(reference.handle));
+                unknown(type_name, &record)
+            }
+            _ => return Err(UNSUPPORTED),
+        };
+        clones.push((new, clone));
+    }
+    Ok(clones)
 }
 
 /// The copy names the block it was made from, member by member.
@@ -548,7 +561,7 @@ pub(super) fn apply_states(
     let mut columns: FxHashMap<String, f64> = FxHashMap::default();
     let mut suppressions = Vec::new();
     for &feature in &features {
-        let mut record = read_record(document, feature).ok_or(UNSUPPORTED)?;
+        let record = read_record(document, feature).ok_or(UNSUPPORTED)?;
         let properties = record.body.properties();
         match properties.text("Feature_type") {
             Some("BdmConfigurationFeature")
@@ -559,181 +572,14 @@ pub(super) fn apply_states(
             }
             _ => continue,
         }
-        let table = super::properties(
-            document,
-            properties
-                .get("ConfigTable")
-                .and_then(Value::object)
-                .ok_or(UNSUPPORTED)?,
-        )
-        .ok_or(UNSUPPORTED)?;
-        let name = table
-            .text("KeyName")
-            .or_else(|| properties.text("Name"))
-            .ok_or(UNSUPPORTED)?
-            .to_string();
-        let state = states.get(&name).ok_or(UNSUPPORTED)?;
-        let texts = |key: &str| -> Option<Vec<&str>> {
-            table.get(key)?.items()?.iter().map(Value::text).collect()
-        };
-        let keys = texts("KeyValues").ok_or(UNSUPPORTED)?;
-        let column_names = texts("ColNames").ok_or(UNSUPPORTED)?;
-        let values: Vec<f64> = table
-            .get("DblValues")
-            .and_then(Value::items)
-            .and_then(|items| {
-                items
-                    .iter()
-                    .map(|item| match item {
-                        Value::Real(value) => Some(*value),
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .ok_or(UNSUPPORTED)?;
-        let row = keys
-            .iter()
-            .position(|key| key == state)
-            .ok_or(NO_SUCH_STATE)?;
-        let own = listed.contains(&name);
-        let reactors: Vec<Handle> = properties
-            .get("Reactors")
-            .and_then(Value::items)
-            .map(|items| items.iter().filter_map(Value::object).collect())
-            .unwrap_or_default();
-        record
-            .body
-            .properties_mut()
-            .set("LastKeyValue", Value::Text(state.clone()));
-        store(document, &record);
-
-        for reactor in reactors {
-            let mut variable_reactor = read_record(document, reactor).ok_or(UNSUPPORTED)?;
-            let properties = variable_reactor.body.properties_mut();
-            let variable = properties
-                .get("VarId")
-                .and_then(Value::object)
-                .ok_or(UNSUPPORTED)?;
-            if properties.get("IsKeyVar") == Some(&Value::Flag(true)) {
-                properties.set("String", Value::Text(state.clone()));
-                if !keep_keys {
-                    properties.set("IsEnabled", Value::Flag(!own));
-                }
-                if own {
-                    properties.set("Value", Value::Real(row as f64));
-                    set_variable(
-                        document,
-                        variable,
-                        Some(row.to_string()),
-                        AssocEvalVariant {
-                            code: 90,
-                            value: AssocEvalValue::Long(row as i32),
-                        },
-                    )?;
-                }
-            } else {
-                let column_name = properties.text("VarName").ok_or(UNSUPPORTED)?.to_string();
-                let column = column_names
-                    .iter()
-                    .position(|name| *name == column_name)
-                    .ok_or(UNSUPPORTED)?;
-                let value = *values
-                    .get(row * column_names.len() + column)
-                    .ok_or(UNSUPPORTED)?;
-                properties.set("Value", Value::Real(value));
-                set_variable(
-                    document,
-                    variable,
-                    None,
-                    AssocEvalVariant {
-                        code: 40,
-                        value: AssocEvalValue::Real(value),
-                    },
-                )?;
-                columns.insert(column_name, value);
-            }
-            store(document, &variable_reactor);
-        }
+        set_parameter_state(document, record, states, listed, keep_keys, &mut columns)?;
     }
 
     let order: FxHashMap<Handle, usize> =
         members.iter().enumerate().map(|(k, h)| (*h, k)).collect();
     let mut suppressed: FxHashSet<Handle> = FxHashSet::default();
-    let layer_handle =
-        |document: &Document, name: &str| document.layers.get(name).map(|layer| layer.handle);
     for feature in suppressions {
-        let mut record = read_record(document, feature).ok_or(UNSUPPORTED)?;
-        let reactors: Vec<Handle> = record
-            .body
-            .properties()
-            .get("Reactors")
-            .and_then(Value::items)
-            .map(|items| items.iter().filter_map(Value::object).collect())
-            .unwrap_or_default();
-        let mut entities = Vec::new();
-        let mut value = None;
-        for reactor in reactors {
-            let mut reactor_record = read_record(document, reactor).ok_or(UNSUPPORTED)?;
-            let properties = reactor_record.body.properties();
-            if let Some(dependencies) = properties.get("pers_ids").and_then(Value::items) {
-                for dependency in dependencies.iter().filter_map(Value::object) {
-                    match read_record(document, dependency).map(|record| record.body) {
-                        Some(Body::Dependency { entity, .. }) => entities.push(entity.handle),
-                        _ => return Err(UNSUPPORTED),
-                    }
-                }
-            } else if let Some(variable) = properties.get("var").and_then(Value::object) {
-                let expression = match document.objects.get(&variable) {
-                    Some(ObjectType::Associative(AssociativeObject {
-                        data: AssociativeData::Variable(variable),
-                        ..
-                    })) => variable.expression.clone(),
-                    _ => return Err(UNSUPPORTED),
-                };
-                let suppress = evaluate(&expression, &columns).ok_or(UNSUPPORTED)?;
-                reactor_record
-                    .body
-                    .properties_mut()
-                    .set("value", Value::Real(suppress));
-                store(document, &reactor_record);
-                set_variable(
-                    document,
-                    variable,
-                    None,
-                    AssocEvalVariant {
-                        code: 90,
-                        value: AssocEvalValue::Long(suppress as i32),
-                    },
-                )?;
-                value = Some(suppress);
-            }
-        }
-        let suppress = value.ok_or(UNSUPPORTED)? != 0.0;
-        entities.sort_by_key(|entity| order.get(entity).copied().unwrap_or(usize::MAX));
-        let properties = record.body.properties_mut();
-        properties.set("Status", Value::Integer(if suppress { 32 } else { 0 }));
-        let Some(Value::Map { entries, .. }) = properties.get_mut("aEntLayerKey") else {
-            return Err(UNSUPPORTED);
-        };
-        entries.clear();
-        if suppress {
-            for entity in &entities {
-                let layer = layers.get(entity).ok_or(UNSUPPORTED)?;
-                let layer = layer_handle(document, layer).ok_or(UNSUPPORTED)?;
-                entries.push((
-                    Value::Object {
-                        kind: 0,
-                        target: Ref::new(*entity, 4),
-                    },
-                    Value::Object {
-                        kind: 1,
-                        target: Ref::new(layer, 5),
-                    },
-                ));
-            }
-            suppressed.extend(entities);
-        }
-        store(document, &record);
+        set_suppression(document, feature, &order, layers, &columns, &mut suppressed)?;
     }
 
     if !suppressed.is_empty() {
@@ -754,6 +600,202 @@ pub(super) fn apply_states(
             }
         }
     }
+    Ok(())
+}
+
+/// Put a visibility parameter in its state. `columns` takes the values its
+/// table's columns have there.
+fn set_parameter_state(
+    document: &mut Document,
+    mut record: Record,
+    states: &BTreeMap<String, String>,
+    listed: &BTreeSet<String>,
+    keep_keys: bool,
+    columns: &mut FxHashMap<String, f64>,
+) -> Result<()> {
+    let properties = record.body.properties();
+    let table = super::properties(
+        document,
+        properties
+            .get("ConfigTable")
+            .and_then(Value::object)
+            .ok_or(UNSUPPORTED)?,
+    )
+    .ok_or(UNSUPPORTED)?;
+    let name = table
+        .text("KeyName")
+        .or_else(|| properties.text("Name"))
+        .ok_or(UNSUPPORTED)?
+        .to_string();
+    let state = states.get(&name).ok_or(UNSUPPORTED)?;
+    let texts = |key: &str| -> Option<Vec<&str>> {
+        table.get(key)?.items()?.iter().map(Value::text).collect()
+    };
+    let keys = texts("KeyValues").ok_or(UNSUPPORTED)?;
+    let column_names = texts("ColNames").ok_or(UNSUPPORTED)?;
+    let values: Vec<f64> = table
+        .get("DblValues")
+        .and_then(Value::items)
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| match item {
+                    Value::Real(value) => Some(*value),
+                    _ => None,
+                })
+                .collect()
+        })
+        .ok_or(UNSUPPORTED)?;
+    let row = keys
+        .iter()
+        .position(|key| key == state)
+        .ok_or(NO_SUCH_STATE)?;
+    let own = listed.contains(&name);
+    let reactors: Vec<Handle> = properties
+        .get("Reactors")
+        .and_then(Value::items)
+        .map(|items| items.iter().filter_map(Value::object).collect())
+        .unwrap_or_default();
+    record
+        .body
+        .properties_mut()
+        .set("LastKeyValue", Value::Text(state.clone()));
+    store(document, &record);
+
+    for reactor in reactors {
+        let mut variable_reactor = read_record(document, reactor).ok_or(UNSUPPORTED)?;
+        let properties = variable_reactor.body.properties_mut();
+        let variable = properties
+            .get("VarId")
+            .and_then(Value::object)
+            .ok_or(UNSUPPORTED)?;
+        if properties.get("IsKeyVar") == Some(&Value::Flag(true)) {
+            properties.set("String", Value::Text(state.clone()));
+            if !keep_keys {
+                properties.set("IsEnabled", Value::Flag(!own));
+            }
+            if own {
+                properties.set("Value", Value::Real(row as f64));
+                set_variable(
+                    document,
+                    variable,
+                    Some(row.to_string()),
+                    AssocEvalVariant {
+                        code: 90,
+                        value: AssocEvalValue::Long(row as i32),
+                    },
+                )?;
+            }
+        } else {
+            let column_name = properties.text("VarName").ok_or(UNSUPPORTED)?.to_string();
+            let column = column_names
+                .iter()
+                .position(|name| *name == column_name)
+                .ok_or(UNSUPPORTED)?;
+            let value = *values
+                .get(row * column_names.len() + column)
+                .ok_or(UNSUPPORTED)?;
+            properties.set("Value", Value::Real(value));
+            set_variable(
+                document,
+                variable,
+                None,
+                AssocEvalVariant {
+                    code: 40,
+                    value: AssocEvalValue::Real(value),
+                },
+            )?;
+            columns.insert(column_name, value);
+        }
+        store(document, &variable_reactor);
+    }
+    Ok(())
+}
+
+/// Give a suppression the value its expression has over `columns`, and note the
+/// members it hides.
+fn set_suppression(
+    document: &mut Document,
+    feature: Handle,
+    order: &FxHashMap<Handle, usize>,
+    layers: &FxHashMap<Handle, String>,
+    columns: &FxHashMap<String, f64>,
+    suppressed: &mut FxHashSet<Handle>,
+) -> Result<()> {
+    let layer_handle =
+        |document: &Document, name: &str| document.layers.get(name).map(|layer| layer.handle);
+    let mut record = read_record(document, feature).ok_or(UNSUPPORTED)?;
+    let reactors: Vec<Handle> = record
+        .body
+        .properties()
+        .get("Reactors")
+        .and_then(Value::items)
+        .map(|items| items.iter().filter_map(Value::object).collect())
+        .unwrap_or_default();
+    let mut entities = Vec::new();
+    let mut value = None;
+    for reactor in reactors {
+        let mut reactor_record = read_record(document, reactor).ok_or(UNSUPPORTED)?;
+        let properties = reactor_record.body.properties();
+        if let Some(dependencies) = properties.get("pers_ids").and_then(Value::items) {
+            for dependency in dependencies.iter().filter_map(Value::object) {
+                match read_record(document, dependency).map(|record| record.body) {
+                    Some(Body::Dependency { entity, .. }) => entities.push(entity.handle),
+                    _ => return Err(UNSUPPORTED),
+                }
+            }
+        } else if let Some(variable) = properties.get("var").and_then(Value::object) {
+            let expression = match document.objects.get(&variable) {
+                Some(ObjectType::Associative(AssociativeObject {
+                    data: AssociativeData::Variable(variable),
+                    ..
+                })) => variable.expression.clone(),
+                _ => return Err(UNSUPPORTED),
+            };
+            let suppress = evaluate(&expression, columns).ok_or(UNSUPPORTED)?;
+            reactor_record
+                .body
+                .properties_mut()
+                .set("value", Value::Real(suppress));
+            store(document, &reactor_record);
+            set_variable(
+                document,
+                variable,
+                None,
+                AssocEvalVariant {
+                    code: 90,
+                    value: AssocEvalValue::Long(suppress as i32),
+                },
+            )?;
+            value = Some(suppress);
+        }
+    }
+    let suppress = value.ok_or(UNSUPPORTED)? != 0.0;
+    entities.sort_by_key(|entity| order.get(entity).copied().unwrap_or(usize::MAX));
+    let properties = record.body.properties_mut();
+    properties.set("Status", Value::Integer(if suppress { 32 } else { 0 }));
+    let Some(Value::Map { entries, .. }) = properties.get_mut("aEntLayerKey") else {
+        return Err(UNSUPPORTED);
+    };
+    entries.clear();
+    if suppress {
+        for entity in &entities {
+            let layer = layers.get(entity).ok_or(UNSUPPORTED)?;
+            let layer = layer_handle(document, layer).ok_or(UNSUPPORTED)?;
+            entries.push((
+                Value::Object {
+                    kind: 0,
+                    target: Ref::new(*entity, 4),
+                },
+                Value::Object {
+                    kind: 1,
+                    target: Ref::new(layer, 5),
+                },
+            ));
+        }
+        suppressed.extend(entities);
+    }
+    store(document, &record);
     Ok(())
 }
 
@@ -912,6 +954,95 @@ pub(super) fn find_entry(document: &Document, insert: Handle) -> Option<(Handle,
     })
 }
 
+/// A map of parameter names to states.
+fn constants(entries: Vec<(String, String)>) -> Value {
+    Value::Map {
+        key: 2,
+        value: 2,
+        entries: entries
+            .into_iter()
+            .map(|(name, state)| (Value::Text(name), Value::Text(state)))
+            .collect(),
+    }
+}
+
+fn free_entry_name(document: &Document, insert: Handle) -> String {
+    let names: Vec<String> = features(document, document.header.model_space_block_handle)
+        .into_iter()
+        .filter_map(|feature| {
+            super::properties(document, feature)?
+                .text("Name")
+                .map(str::to_string)
+        })
+        .collect();
+    let base = format!("*{:X}", insert.value());
+    std::iter::once(base.clone())
+        .chain((1..).map(|n| format!("{base}_{n}")))
+        .find(|name| !names.contains(name))
+        .unwrap_or(base)
+}
+
+/// The number after the highest one an object of the constraint manager has.
+fn next_object_number(document: &Document, manager: &Body) -> Result<u32> {
+    Ok(match manager {
+        Body::ConstraintManager {
+            counts, children, ..
+        } => {
+            children
+                .iter()
+                .take(usize::try_from(counts[1]).unwrap_or(0))
+                .filter_map(|child| match read_record(document, child.handle)?.body {
+                    Body::Object { properties, .. } => properties
+                        .text("NAME")?
+                        .strip_prefix("Objekt_")?
+                        .parse::<u32>()
+                        .ok(),
+                    _ => None,
+                })
+                .max()
+                .unwrap_or(0)
+                + 1
+        }
+        _ => return Err(UNSUPPORTED),
+    })
+}
+
+/// The feature that holds the states a reference sets.
+fn assembly_parameters(
+    name: String,
+    reactor: Handle,
+    overrides: Vec<(String, String)>,
+) -> Body {
+    Body::Properties(Properties(vec![
+        ("_ver".into(), Value::Byte(1)),
+        (
+            "Feature_type".into(),
+            Value::Text("BmAssemblyParameters".into()),
+        ),
+        ("Name".into(), Value::Text(name)),
+        (
+            "Reactors".into(),
+            Value::List {
+                element: 8,
+                items: vec![Value::Object {
+                    kind: 3,
+                    target: Ref::new(reactor, 3),
+                }],
+            },
+        ),
+        ("Status".into(), Value::Integer(0)),
+        ("expr.const".into(), constants(overrides)),
+        ("expr.orig".into(), constants(Vec::new())),
+        (
+            "modifiedParams".into(),
+            Value::List {
+                element: 2,
+                items: Vec::new(),
+            },
+        ),
+    ]))
+}
+
 /// Write the reference's entry with `overrides`, creating it when there is
 /// none.
 fn write_entry(
@@ -920,14 +1051,6 @@ fn write_entry(
     master: Handle,
     overrides: Vec<(String, String)>,
 ) -> Result<()> {
-    let constants = |entries: Vec<(String, String)>| Value::Map {
-        key: 2,
-        value: 2,
-        entries: entries
-            .into_iter()
-            .map(|(name, state)| (Value::Text(name), Value::Text(state)))
-            .collect(),
-    };
     if let Some((_, mut record)) = find_entry(document, insert) {
         if !record
             .body
@@ -948,41 +1071,9 @@ fn write_entry(
     let (feature_manager, dependency_manager, constraint_manager) =
         model_database(document, master)?;
 
-    let names: Vec<String> = features(document, document.header.model_space_block_handle)
-        .into_iter()
-        .filter_map(|feature| {
-            super::properties(document, feature)?
-                .text("Name")
-                .map(str::to_string)
-        })
-        .collect();
-    let base = format!("*{:X}", insert.value());
-    let name = std::iter::once(base.clone())
-        .chain((1..).map(|n| format!("{base}_{n}")))
-        .find(|name| !names.contains(name))
-        .unwrap_or(base);
+    let name = free_entry_name(document, insert);
     let mut constraint_record = read_record(document, constraint_manager).ok_or(UNSUPPORTED)?;
-    let object_number = match &constraint_record.body {
-        Body::ConstraintManager {
-            counts, children, ..
-        } => {
-            children
-                .iter()
-                .take(usize::try_from(counts[1]).unwrap_or(0))
-                .filter_map(|child| match read_record(document, child.handle)?.body {
-                    Body::Object { properties, .. } => properties
-                        .text("NAME")?
-                        .strip_prefix("Objekt_")?
-                        .parse::<u32>()
-                        .ok(),
-                    _ => None,
-                })
-                .max()
-                .unwrap_or(0)
-                + 1
-        }
-        _ => return Err(UNSUPPORTED),
-    };
+    let object_number = next_object_number(document, &constraint_record.body)?;
 
     let [feature, reactor, dependency, object] = [(); 4].map(|_| document.allocate_handle());
     let object_lead = match &object_template.body {
@@ -999,34 +1090,7 @@ fn write_entry(
             &feature_template,
             feature,
             Ref::new(feature_manager, 4),
-            Body::Properties(Properties(vec![
-                ("_ver".into(), Value::Byte(1)),
-                (
-                    "Feature_type".into(),
-                    Value::Text("BmAssemblyParameters".into()),
-                ),
-                ("Name".into(), Value::Text(name)),
-                (
-                    "Reactors".into(),
-                    Value::List {
-                        element: 8,
-                        items: vec![Value::Object {
-                            kind: 3,
-                            target: Ref::new(reactor, 3),
-                        }],
-                    },
-                ),
-                ("Status".into(), Value::Integer(0)),
-                ("expr.const".into(), constants(overrides)),
-                ("expr.orig".into(), constants(Vec::new())),
-                (
-                    "modifiedParams".into(),
-                    Value::List {
-                        element: 2,
-                        items: Vec::new(),
-                    },
-                ),
-            ])),
+            assembly_parameters(name, reactor, overrides),
         ),
         Record::like(
             &reactor_template,

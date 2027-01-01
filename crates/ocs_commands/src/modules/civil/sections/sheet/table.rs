@@ -17,11 +17,11 @@ const STRAIGHT: f64 = 1e-4;
 pub fn corners(piece: &[Point]) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::with_capacity(piece.len());
     for (i, p) in piece.iter().enumerate() {
-        if i == 0 || i + 1 == piece.len() {
+        let (Some(a), Some(b)) = (out.last(), piece.get(i + 1)) else {
+            // The first or the last point.
             out.push(*p);
             continue;
-        }
-        let (a, b) = (*out.last().expect("the first point"), piece[i + 1]);
+        };
         let across = b.offset - a.offset;
         let on_line = if across.abs() < 1e-12 { a.level } else { a.level + (b.level - a.level) * (p.offset - a.offset) / across };
         if (p.level - on_line).abs() > STRAIGHT {

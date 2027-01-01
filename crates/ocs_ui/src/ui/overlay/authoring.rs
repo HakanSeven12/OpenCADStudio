@@ -110,7 +110,7 @@ pub(super) fn draw_label(
                 });
                 frame.stroke(&path, canvas::Stroke::default().with_color(color));
             }
-            for triangle in glyph.fill_tris.chunks_exact(3) {
+            for triangle in glyph.fill_tris.as_chunks::<3>().0 {
                 let path = canvas::Path::new(|p| {
                     p.move_to(project(x + triangle[0][0] * scale, -triangle[0][1] * scale));
                     p.line_to(project(x + triangle[1][0] * scale, -triangle[1][1] * scale));

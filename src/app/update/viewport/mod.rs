@@ -5,7 +5,7 @@ use super::util::*;
 use super::format_size;
 use crate::app::helpers::{
     axis_lock_apply, axis_lock_capture, drafting_axes, drafting_constrain, parse_coord,
-    polar_constrain_if_near, ucs_rotate_vec, ucs_to_wcs, ucs_z_axis, CoordKind,
+    ucs_rotate_vec, ucs_to_wcs, ucs_z_axis, CoordKind,
 };
 use crate::app::{Message, ModalKind, OpenCADStudio, POLY_START_DELAY_MS};
 use crate::modules::ModuleEvent;
@@ -17,6 +17,8 @@ use crate::snap::wire_source::ChainedWireSource;
 use crate::scene::{
     self, hover_id, CubeRegion, Scene, VIEWCUBE_PAD, VIEWCUBE_PX, VIEWCUBE_REGION_PX,
 };
+use crate::command::MarkerRegion;
+use crate::scene::pick::hit_test::PaneView;
 use crate::ui::PropertiesPanel;
 use document::types::Color as AcadColor;
 use document::{EntityType as AcadEntityType, Handle};
@@ -35,6 +37,22 @@ impl OpenCADStudio {
         self.snapper.replace_viewport_clip(previous);
         task
     }
+}
+
+/// A selection box in pane pixels, from its first corner `a` to `p`.
+#[derive(Clone, Copy)]
+struct PickBox {
+    a: Point,
+    p: Point,
+    crossing: bool,
+}
+
+/// What a click spent before its hit test, for the performance log.
+#[derive(Clone, Copy, Default)]
+struct ClickTiming {
+    armed: Option<Instant>,
+    candidate_ms: f64,
+    handles_ms: f64,
 }
 
 /// Pixel radius for grabbing a UCS-icon grip (origin dot or an axis tip).
@@ -473,6 +491,7 @@ mod panes;
 mod selection_cycle;
 mod buttons;
 mod double_click;
+mod hover;
 mod input;
 mod layout;
 
@@ -508,6 +527,9 @@ mod scroll_intent_tests;
 mod style_depth_range_tests;
 
 #[cfg(test)]
+mod pane_focus_tests;
+
+#[cfg(test)]
 mod rapid_drawing_tests;
 
 #[cfg(test)]
@@ -515,6 +537,8 @@ mod snap_cycle_tests;
 
 #[cfg(test)]
 mod cursor_list_tests;
+#[cfg(test)]
+mod clicked_part_tests;
 
 #[cfg(test)]
 mod zoom_dynamic_cursor_tests;

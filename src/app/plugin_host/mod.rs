@@ -227,7 +227,12 @@ impl<'a> HostSession<'a> {
         else {
             return false;
         };
-        *slot = attribute;
+        let was = EntityType::AttributeEntity(Box::new(slot.clone()));
+        let mut now = EntityType::AttributeEntity(Box::new(attribute));
+        ocs_plugin_api::entity_coverage::restore_storage_fields(&was, &mut now);
+        if let EntityType::AttributeEntity(now) = now {
+            *slot = *now;
+        }
         self.app.tabs[self.tab]
             .scene
             .update_entity_plugin(EntityType::Insert(insert))
@@ -343,6 +348,9 @@ impl<'a> HostSession<'a> {
 pub(in crate::app) fn read_plugin_embed_picture(
     path: &str,
 ) -> Result<crate::io::ole_embed::EmbeddedImage, String> {
+    if !crate::servers::allowed(path) {
+        return Err(self::entities::server_refusal(path));
+    }
     crate::io::ole_embed::EmbeddedImage::from_file(std::path::Path::new(path))
 }
 
@@ -438,6 +446,8 @@ impl OpenCADStudio {
         updated.lower_right_corner = built.lower_right_corner;
         updated.envelope = built.envelope;
         updated.storage = built.storage;
+        updated.lock_aspect = built.lock_aspect;
+        updated.ole_object_type = built.ole_object_type;
 
         let held_undo = self.tabs[i]
             .history

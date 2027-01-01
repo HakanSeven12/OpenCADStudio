@@ -50,6 +50,8 @@ fn print_item(item: &RibbonItem) -> String {
             print_icon(i),
             print_list(items)
         ),
+        // Plugins only: the customization file has no such button.
+        RibbonItem::MediumTool { .. } | RibbonItem::MediumDropdown { .. } => "Medium".into(),
         RibbonItem::ToolGrid { columns } => format!(
             "ToolGrid {}",
             columns

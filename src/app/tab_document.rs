@@ -151,6 +151,14 @@ pub(super) struct SketchSession {
 
 // ── Per-document tab state ─────────────────────────────────────────────────
 
+/// The handle, grip and start point of a drag, and the grips shown as it
+/// started with their objects.
+pub(super) type DragStartGrips = ((Handle, usize, glam::DVec3), Vec<GripDef>, Vec<Handle>);
+
+/// The geometry epoch and object of a framed MTEXT, and its bounds with its
+/// column count.
+pub(super) type MtextFrame = (u64, Handle, ([f32; 4], usize));
+
 pub(super) struct DocumentTab {
     /// Stable identity across tab insert/remove operations. Background work
     /// must never target a tab by its transient vector index.
@@ -274,7 +282,7 @@ pub(super) struct DocumentTab {
     /// The grips as they were when the active grip drag started (keyed by
     /// the drag's handle, grip and start point): every grip stays drawn
     /// there while the drag reshapes the object.
-    pub(super) drag_start_grips: Option<((Handle, usize, glam::DVec3), Vec<GripDef>, Vec<Handle>)>,
+    pub(super) drag_start_grips: Option<DragStartGrips>,
     /// GROUPDISPLAYMODE 2: the box (min, max corners) round each group
     /// picked whole.
     pub(super) group_boxes: Vec<[glam::DVec3; 2]>,
@@ -417,6 +425,9 @@ pub(super) struct DocumentTab {
     pub(super) refedit_session: Option<Box<RefEditSession>>,
     /// Toolbar count for the last geometry epoch and editing space.
     pub(super) refedit_count: std::cell::Cell<Option<(u64, Handle, usize)>>,
+    /// Laid-out bounds and column count of the MTEXT framed with its grips,
+    /// for one geometry epoch.
+    pub(super) mtext_frame: std::cell::Cell<Option<MtextFrame>>,
     /// Sessions closed by REFCLOSE, reopened by undoing it.
     pub(super) refedit_closed: Vec<RefEditSession>,
     /// Sessions ended by undoing REFEDIT, reopened by redoing it.
@@ -506,6 +517,8 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
     /// The layout that was current last, which Model goes back to.
     pub(super) last_layout: Option<String>,
+    /// The layout tabs selected with Ctrl+click and Shift+click.
+    pub(super) layout_selection: crate::ui::statusbar::layout_selection::LayoutSelection,
 }
 
 /// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
@@ -539,6 +552,34 @@ impl DocumentTab {
                 XrefStatus::Loaded | XrefStatus::Recovered => self.xref_stat_cache.remove(&key),
                 // Neither status records a new read of this host definition.
                 XrefStatus::Unloaded | XrefStatus::Deferred => {}
+            }
+        }
+    }
+
+    /// The file that each drawing reference reads, by its key.
+    pub(super) fn reference_files(&self) -> HashMap<u64, Option<PathBuf>> {
+        let folder = self.current_path.as_deref().and_then(std::path::Path::parent);
+        let folder = folder.unwrap_or(std::path::Path::new("."));
+        let file = |path: &str| {
+            let found = crate::io::xref::resolve_path(path, folder)?;
+            Some(std::fs::canonicalize(&found).unwrap_or(found))
+        };
+        let blocks = self.scene.session.document.block_records.iter();
+        blocks
+            .filter(|block| block.flags.is_xref || block.flags.is_xref_overlay)
+            .filter(|block| !crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)))
+            .map(|block| (block.handle.value(), file(&block.xref_path)))
+            .collect()
+    }
+
+    /// After an edit of stored paths: a reference that read another file
+    /// `before` still shows that one, so it is stale until a reload.
+    pub(super) fn mark_moved_references(&mut self, before: &HashMap<u64, Option<PathBuf>>) {
+        use crate::io::xref_model::RefBaseline;
+
+        for (key, file) in self.reference_files() {
+            if before.get(&key).is_some_and(|old| *old != file) {
+                self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
             }
         }
     }
@@ -1081,9 +1122,10 @@ impl DocumentTab {
         let place = self.ucs_place();
         self.previous_ucss.push((place.0, place.1.clone(), ucs));
         let here = |p: &(Handle, String, Option<Ucs>)| p.0 == place.0 && p.1 == place.1;
-        if self.previous_ucss.iter().filter(|p| here(p)).count() > 10 {
-            let oldest = self.previous_ucss.iter().position(here).expect("counted above");
-            self.previous_ucss.remove(oldest);
+        let kept: Vec<usize> =
+            (0..self.previous_ucss.len()).filter(|&n| here(&self.previous_ucss[n])).collect();
+        if kept.len() > 10 {
+            self.previous_ucss.remove(kept[0]);
         }
     }
 
@@ -1186,12 +1228,17 @@ impl DocumentTab {
         document
     }
 
-    pub(super) fn new_drawing(n: usize) -> Self {
+    /// A scene as every new drawing starts with.
+    fn new_drawing_scene() -> Box<Scene> {
         let mut scene = Box::new(Scene::new());
         scene.populate_new_drawing_defaults();
+        scene
+    }
+
+    pub(super) fn new_drawing(n: usize) -> Self {
         Self {
             id: NEXT_DOCUMENT_TAB_ID.fetch_add(1, Ordering::Relaxed),
-            scene,
+            scene: Self::new_drawing_scene(),
             current_path: None,
             #[cfg(not(target_arch = "wasm32"))]
             edit_lease: None,
@@ -1299,6 +1346,7 @@ impl DocumentTab {
             paper_bg_color: None,
             refedit_session: None,
             refedit_count: Default::default(),
+            mtext_frame: Default::default(),
             refedit_closed: Vec::new(),
             refedit_reopen: Vec::new(),
             count: None,
@@ -1330,6 +1378,7 @@ impl DocumentTab {
             recent_colors: Vec::new(),
             vpmax_state: None,
             last_layout: None,
+            layout_selection: Default::default(),
             layer_walk: None,
             layer_walk_rows: Vec::new(),
             layer_walk_picking: false,
@@ -1533,7 +1582,7 @@ pub(super) enum HistorySnapshot {
     // stack slot costs as much as this enum's largest variant regardless of
     // which one it actually holds.
     Delta(Box<DeltaSnapshot>),
-    ObjectVisibility(ObjectVisibilitySnapshot),
+    ObjectVisibility(Box<ObjectVisibilitySnapshot>),
 }
 
 impl HistorySnapshot {
@@ -1722,6 +1771,9 @@ impl ReferenceSessionState {
     }
 }
 
+/// An object before and after an edit; `None` where it was not in the drawing.
+pub(super) type EntityImages = (Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>);
+
 /// A transactional undo entry: for each touched handle, its before-image and
 /// after-image (`None` = the entity was absent on that side, i.e. an add or an
 /// erase). Symmetric — undo applies the before side, redo the after side — so
@@ -1735,7 +1787,7 @@ pub(super) struct DeltaSnapshot {
         rustc_hash::FxHashMap<Handle, usize>,
         rustc_hash::FxHashMap<Handle, usize>,
     )>,
-    pub(super) entities: Vec<(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)>,
+    pub(super) entities: Vec<EntityImages>,
     pub(super) current_layout_before: String,
     pub(super) current_layout_after: String,
     pub(super) selected_before: Vec<Handle>,

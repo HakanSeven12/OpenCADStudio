@@ -139,6 +139,10 @@ impl SharedWireRuns {
         self.head as usize + self.slots.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn slot_ref(&self, slot: u32) -> Option<(u32, u32)> {
         match slot.checked_sub(self.head) {
             None => Some((0, slot)),
@@ -163,6 +167,9 @@ impl SharedWireRuns {
 pub trait WireSource {
     fn iter(&self) -> WireIter<'_>;
     fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     fn get(&self, index: usize) -> Option<&WireModel>;
     fn box_wires_only(&self) -> bool {
         false

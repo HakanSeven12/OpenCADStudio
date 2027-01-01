@@ -305,7 +305,7 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
 }
 
 /// The arch entity data of `handle`.
-fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::ToolsetEntity {
+fn arch_data(app: &OpenCADStudio, handle: Handle) -> &document::classes::ToolsetEntity {
     match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Extended(x)) => match &x.data {
             document::entities::ExtendedEntityData::Civil(a) => a,
@@ -1525,7 +1525,7 @@ fn a_refused_corridor_definition_leaves_no_undo_step() {
     app.finish_pending_history(i);
     assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
     assert!(app.tabs[i].scene.session.document == was);
-    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap()).is_ok());
+    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap(), None).is_ok());
 }
 
 /// The picture other programs draw a profile view and an alignment from
@@ -1570,27 +1570,351 @@ fn a_geometry_edit_draws_the_saved_pictures_again() {
     assert_eq!((picture(&app, view), picture(&app, alignment)), (of_view, of_road));
 }
 
-/// A picture of a corridor panel, to look at. OCS_PICTURE is the file and
-/// OCS_PICTURE_OF the command; OCS_PICTURE_DRAWING opens a drawing in place
-/// of a new one. One picture a run: the renderer starts once a program.
+/// Crossfall from two strings in Corridor Properties: the strip's two
+/// strings are picked in the drawing, Apply builds the corridor with their
+/// slope, the section panel marks it, and one undo takes it all back. The
+/// road rises 2 % from 50; string A is 2 right of it 0.10 above the road,
+/// string B 6 right 0.06 above: A to B falls 0.04 over 4, 1 % outwards,
+/// so the lane's edge 3.5 out is 0.035 below the road in place of 0.07.
 #[test]
-#[ignore = "writes a picture to look at"]
-fn a_picture_of_a_corridor_panel() {
-    let var = |name: &str| std::env::var(name).ok();
+fn a_strip_takes_its_crossfall_from_two_strings_picked_in_the_panel() {
+    use crate::entities::corridor_crossfall as crossfall;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
     let (mut app, i) = app();
-    match var("OCS_PICTURE_DRAWING") {
-        Some(path) => app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_file(path).unwrap().read().unwrap()),
-        None => drop(road(&mut app)),
+    let [_, _, corridor] = road(&mut app);
+    let string = |app: &mut OpenCADStudio, y: f64, above: f64| {
+        let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, y, 50.0 + 0.02 * x + above)).to_vec();
+        app.tabs[i].scene.session.document.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points)))).unwrap()
+    };
+    let (a, b) = (string(&mut app, -2.0, 0.10), string(&mut app, -6.0, 0.06));
+    let flat = document::entities::Line::from_points(document::types::Vector3::new(0.0, -8.0, 0.0), document::types::Vector3::new(100.0, -8.0, 0.0));
+    let flat = app.tabs[i].scene.session.document.add_entity(EntityType::Line(flat)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+    let steps = app.tabs[i].history.undo_stack.len();
+    // The lane's outer edge: the points 3.5 right of the road.
+    let edge = |points: &[[f64; 3]]| points.iter().filter(|p| (p[1] + 3.5).abs() < 1e-6).map(|p| p[2] - (50.0 + 0.02 * p[0])).collect::<Vec<_>>();
+    assert!(!edge(&first).is_empty() && edge(&first).iter().all(|d| (d + 0.07).abs() < 1e-6));
+
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert!(!state.changed(), "nothing to apply yet");
+    let strip = state.strips()[0].subassembly;
+    let pick = |app: &mut OpenCADStudio, which: usize, line: Handle| {
+        let _ = app.update_corridor_properties(P::CrossfallPick(strip, which));
+        assert_eq!(app.active_modal, None, "the panel steps aside");
+        let _ = app.dispatch_command(&format!("{} {:X}", crate::modules::civil::corridor_string_pick::STRING_PICKED, line.value()));
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::CorridorProperties), "and comes back");
+    };
+    // A line without levels is refused, with words.
+    pick(&mut app, 0, flat);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert!(state.error.as_deref().is_some_and(|e| e.contains("no levels")) && state.rules.is_empty());
+    pick(&mut app, 0, b);
+    pick(&mut app, 1, a);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.start_slopes.get(&strip).map(String::as_str), Some("At the region's start the strings give -1.00 %."));
+    let _ = app.update_corridor_properties(P::Apply);
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.error, None);
+    assert!(!state.changed(), "the panel opens again on what was written");
+    let doc = &app.tabs[i].scene.session.document;
+    assert_eq!(crossfall::of_handle(doc, corridor.value()).iter().map(|c| c.lines).collect::<Vec<_>>(), [[b.value(), a.value()]]);
+    let carried = corridor_points(&app, corridor);
+    assert!(edge(&carried).len() == edge(&first).len() && edge(&carried).iter().all(|d| (d + 0.035).abs() < 1e-6), "{:?}", edge(&carried));
+    app.close_active_modal();
+
+    // The section panel marks the strings and the slope.
+    let _ = app.run_command_line("VIEWEDITCORRIDORSECTION");
+    let cut = app.dialogs.corridor_section_dialog.as_ref().unwrap().shown().unwrap().clone();
+    let mark = &cut.strings[0];
+    let road_at = 50.0 + 0.02 * cut.station;
+    assert_eq!(mark.slope.map(|s| (s * 1e6).round() / 1e6), Some(-0.01));
+    let [Some(on_b), Some(on_a)] = mark.crossings else { panic!("both cross: {mark:?}") };
+    assert!((on_a[0] - 2.0).abs() < 1e-6 && (on_a[1] - road_at - 0.10).abs() < 1e-6 && (on_b[0] - 6.0).abs() < 1e-6, "{mark:?}");
+    app.close_active_modal();
+
+    // One undo step takes the rule and the levels back.
+    undo(&mut app);
+    assert!(crossfall::of_handle(&app.tabs[i].scene.session.document, corridor.value()).is_empty());
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), carried);
+}
+
+/// A width target erased and drawn again, as an import that replaces a line
+/// does: the corridor keeps its shape and says the line is gone; the panel
+/// offers the new line by the same string name and puts it in only when it
+/// is ticked, in one undo step. A move keeps the handle: nothing is gone.
+#[test]
+fn a_line_erased_and_drawn_again_is_offered_in_the_panel_and_put_in_when_ticked() {
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let named = |app: &mut OpenCADStudio, y: f64, name: &str| {
+        let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, y, 50.0 + 0.02 * x)).to_vec();
+        let doc = &mut app.tabs[i].scene.session.document;
+        let h = doc.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points)))).unwrap();
+        crate::entities::dispatch::set_entity_xdata(doc, h, "StringName", Some(vec![document::xdata::XDataValue::String(name.into())]));
+        app.tabs[i].scene.bump_geometry();
+        h
+    };
+    let edge = named(&mut app, -6.0, "EDGE-1");
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.tabs[i].scene.select_entity(edge, true);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let slot = app.dialogs.corridor_properties_dialog.as_ref().unwrap().shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Offset).unwrap();
+    for m in [P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().gone.is_empty());
+    app.close_active_modal();
+    app.finish_pending_history(i);
+    let widest = |app: &OpenCADStudio| corridor_points(app, corridor).iter().map(|p| -p[1]).fold(0.0, f64::max);
+    let target = |app: &OpenCADStudio| crate::entities::corridor_edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].targets[0].objects.clone();
+    assert!((widest(&app) - 6.0).abs() < 1e-6);
+
+    // Typed as the user types: the notices of an edit are said once the
+    // message is handled.
+    let typed = |app: &mut OpenCADStudio, words: &str| {
+        let _ = app.update(crate::app::Message::CommandInput(words.to_string()));
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
+    };
+    // A move keeps the handle: the corridor follows, nothing is gone.
+    app.tabs[i].scene.select_entity(edge, true);
+    for words in ["MOVE", "0,0", "0,-0.5"] {
+        typed(&mut app, words);
+    }
+    app.finish_pending_history(i);
+    assert!(app.tabs[i].scene.session.document.get_entity(edge).is_some());
+    assert!((widest(&app) - 6.5).abs() < 1e-6, "{}", widest(&app));
+    assert!(crate::entities::corridor_gone::gone(&app.tabs[i].scene.session.document, corridor).is_empty());
+
+    // Erased: it keeps its shape and says so.
+    let said_before = app.command_line.history.len();
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(edge, true);
+    typed(&mut app, "ERASE");
+    app.finish_pending_history(i);
+    assert!(app.tabs[i].scene.session.document.get_entity(edge).is_none());
+    assert!((widest(&app) - 6.5).abs() < 1e-6, "the last shape is kept: {}", widest(&app));
+    let said: Vec<String> = app.command_line.history[said_before..].iter().map(|h| h.text.clone()).collect();
+    assert!(said.iter().any(|l| l.contains("Corridor") && l.contains("EDGE-1") && l.contains("is gone")), "{said:#?}");
+
+    // Drawn again by the same string name: offered, not put in.
+    let new = named(&mut app, -7.0, "EDGE-1");
+    app.finish_pending_history(i);
+    let steps = app.tabs[i].history.undo_stack.len();
+    assert_eq!(target(&app), [edge.value()]);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.gone.len(), 1);
+    let row = &state.gone[0];
+    assert!(row.name.contains("EDGE-1") && row.place.contains("Region") && row.place.contains("width"), "{row:?}");
+    assert_eq!((row.candidates.iter().map(|c| c.0).collect::<Vec<_>>(), row.chosen, row.used), (vec![new.value()], Some(new.value()), false));
+    assert!(row.candidates[0].1.contains("102.000"), "its length: {:?}", row.candidates[0].1);
+    assert!(!state.changed(), "nothing is put in by itself");
+    let _ = app.update_corridor_properties(P::GoneUse(edge.value(), true));
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().changed());
+    let _ = app.update_corridor_properties(P::GoneUse(edge.value(), false));
+    assert!(!app.dialogs.corridor_properties_dialog.as_ref().unwrap().changed(), "untick takes it back");
+    for m in [P::GoneUse(edge.value(), true), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.error, None);
+    assert!(state.gone.is_empty() && !state.changed());
+    app.close_active_modal();
+    app.finish_pending_history(i);
+    assert_eq!(target(&app), [new.value()]);
+    assert!((widest(&app) - 7.0).abs() < 1e-6, "{}", widest(&app));
+
+    // One undo step puts the gone one back in the definition.
+    undo(&mut app);
+    assert_eq!(target(&app), [edge.value()]);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+}
+
+/// A target set elsewhere has no name on the corridor. Erased in this
+/// session, it is still named by what the line was known by, and a line
+/// drawn again by the same string name is offered in the panel.
+#[test]
+fn a_line_set_elsewhere_and_erased_here_is_named_and_offered() {
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, -6.0, 50.0 + 0.02 * x)).to_vec();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let edge = doc.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points.clone())))).unwrap();
+    crate::entities::dispatch::set_entity_xdata(doc, edge, "StringName", Some(vec![document::xdata::XDataValue::String("EDGE-1".into())]));
+    let part = crate::entities::corridor_edit::target_slots(doc, crate::entities::corridor_edit::definition(doc, corridor).unwrap().baselines[0].regions[0].assembly)
+        .into_iter()
+        .find(|s| s.kind == c3d::TargetKind::Offset)
+        .unwrap();
+    let mut definition = crate::entities::corridor_edit::definition(doc, corridor).unwrap().as_ref().clone();
+    definition.baselines[0].regions[0].targets.push(c3d::RegionTarget { subassembly: part.subassembly, name: part.name, kind: c3d::TargetKind::Offset, objects: vec![edge.value()], farthest: false });
+    c3d::set_corridor_definition(doc, corridor, &definition).unwrap();
+    assert!(crate::entities::corridor_crossfall::names_of_handle(doc, corridor.value()).is_empty(), "no names kept");
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+
+    let typed = |app: &mut OpenCADStudio, words: &str| {
+        let _ = app.update(crate::app::Message::CommandInput(words.to_string()));
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
+    };
+    let said_before = app.command_line.history.len();
+    app.tabs[i].scene.session.deselect_all();
+    app.tabs[i].scene.select_entity(edge, true);
+    typed(&mut app, "ERASE");
+    app.finish_pending_history(i);
+    let said: Vec<String> = app.command_line.history[said_before..].iter().map(|h| h.text.clone()).collect();
+    assert!(said.iter().any(|l| l.contains("EDGE-1") && l.contains("is gone")), "{said:#?}");
+    // REBUILDCORRIDOR names it the same way.
+    let rebuilt = run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]);
+    let rebuilt = rebuilt.unwrap_or_else(|e| e);
+    assert!(rebuilt.contains("EDGE-1") && rebuilt.contains("is gone"), "{rebuilt}");
+
+    let doc = &mut app.tabs[i].scene.session.document;
+    let moved: Vec<_> = points.iter().map(|p| document::types::Vector3::new(p.x, -7.0, p.z)).collect();
+    let new = doc.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(moved)))).unwrap();
+    crate::entities::dispatch::set_entity_xdata(doc, new, "StringName", Some(vec![document::xdata::XDataValue::String("EDGE-1".into())]));
+    app.tabs[i].scene.bump_geometry();
+    app.finish_pending_history(i);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.gone.len(), 1);
+    assert!(state.gone[0].name.contains("EDGE-1"), "{:?}", state.gone[0]);
+    assert_eq!(state.gone[0].chosen, Some(new.value()));
+}
+
+/// A string of a crossfall rule that is gone is shown in the panel by the
+/// name kept of it, not by its handle.
+#[test]
+fn a_gone_crossfall_string_is_shown_by_its_name() {
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let mut string = |y: f64, name: &str| {
+        let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, y, 50.0 + 0.02 * x)).to_vec();
+        let h = doc.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points)))).unwrap();
+        crate::entities::dispatch::set_entity_xdata(doc, h, "StringName", Some(vec![document::xdata::XDataValue::String(name.into())]));
+        h
+    };
+    let (a, b) = (string(-2.0, "STRING-A"), string(-6.0, "STRING-B"));
+    let part = crate::entities::corridor_edit::target_slots(doc, crate::entities::corridor_edit::definition(doc, corridor).unwrap().baselines[0].regions[0].assembly)[0].subassembly;
+    let rule = crate::entities::corridor_crossfall::Crossfall { baseline: 0, region: 0, subassembly: part, lines: [a.value(), b.value()] };
+    crate::entities::corridor_crossfall::set(doc, corridor, &[rule]).unwrap();
+    doc.remove_entity(a);
+    app.tabs[i].scene.bump_geometry();
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.string_names.get(&a.value()).map(String::as_str), Some("STRING-A"));
+    let said = state.start_slopes.get(&part).cloned().unwrap_or_default();
+    assert!(said.contains("STRING-A"), "{said}");
+}
+
+/// With two lines gone, the panel lists both above the region; Apply is
+/// still in reach on a small screen and puts in both ticked.
+#[test]
+fn two_gone_lines_leave_apply_in_reach_on_a_small_screen() {
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    for (width, height) in [(1366.0, 768.0), (1920.0, 1080.0)] {
+        let (mut app, i) = app();
+        let [_, _, corridor] = road(&mut app);
+        let named = |app: &mut OpenCADStudio, y: f64, name: &str| {
+            let points = [-1.0, 101.0].map(|x: f64| document::types::Vector3::new(x, y, 50.0 + 0.02 * x)).to_vec();
+            let doc = &mut app.tabs[i].scene.session.document;
+            let h = doc.add_entity(EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points)))).unwrap();
+            crate::entities::dispatch::set_entity_xdata(doc, h, "StringName", Some(vec![document::xdata::XDataValue::String(name.into())]));
+            app.tabs[i].scene.bump_geometry();
+            h
+        };
+        let (edge, level) = (named(&mut app, -6.0, "EDGE-1"), named(&mut app, -6.0, "LEVEL-1"));
+        run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+        for (line, kind) in [(edge, c3d::TargetKind::Offset), (level, c3d::TargetKind::Elevation)] {
+            app.tabs[i].scene.session.deselect_all();
+            app.tabs[i].scene.select_entity(line, true);
+            let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+            let slot = app.dialogs.corridor_properties_dialog.as_ref().unwrap().shown_slots().iter().position(|s| s.kind == kind).unwrap();
+            for m in [P::Lines(slot), P::Apply] {
+                let _ = app.update_corridor_properties(m);
+            }
+            app.close_active_modal();
+            app.finish_pending_history(i);
+        }
+        let objects = |app: &OpenCADStudio| {
+            let d = crate::entities::corridor_edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap();
+            d.baselines[0].regions[0].targets.iter().flat_map(|t| t.objects.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(objects(&app), [edge.value(), level.value()]);
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(edge, true);
+        app.tabs[i].scene.select_entity(level, false);
+        let _ = app.update(crate::app::Message::CommandInput("ERASE".into()));
+        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Submit));
+        app.finish_pending_history(i);
+        let (edge2, level2) = (named(&mut app, -7.0, "EDGE-1"), named(&mut app, -7.0, "LEVEL-1"));
+        app.finish_pending_history(i);
+        let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+        let gone: Vec<u64> = app.dialogs.corridor_properties_dialog.as_ref().unwrap().gone.iter().map(|g| g.handle).collect();
+        assert_eq!(gone.len(), 2, "{width} x {height}");
+        for g in gone {
+            let _ = app.update_corridor_properties(P::GoneUse(g, true));
+        }
+        apply_in_reach(&mut app, width, height);
+        assert_eq!(objects(&app), [edge2.value(), level2.value()], "both put in at {width} x {height}");
+    }
+}
+
+/// Clicks Apply of the open Corridor Properties in the whole window at
+/// `width` x `height`: it is inside the window, and the click reaches it.
+pub(crate) fn apply_in_reach(app: &mut OpenCADStudio, width: f32, height: f32) {
+    let messages: Vec<crate::app::Message> = {
+        let _one = crate::headless_ui_lock();
+        let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(width, height), app.view_main());
+        let apply = ui.find("Apply").expect("Apply is shown").bounds();
+        assert!(apply.y >= 0.0 && apply.y + apply.height <= height, "Apply at {apply:?} in a window {width} x {height}");
+        ui.click("Apply").expect("Apply takes the click");
+        ui.into_messages().collect()
+    };
+    assert!(!messages.is_empty(), "the click did something");
+    for m in messages {
+        let _ = app.update(m);
+    }
+}
+
+/// Corridor Properties scrolls between the corridor list and its buttons: on
+/// a small screen, with an assembly of three strips, Apply is still in reach
+/// and applies.
+#[test]
+fn corridor_properties_keeps_apply_in_reach_on_a_small_screen() {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let assembly = crate::entities::corridor_edit::definition(doc, corridor).unwrap().baselines[0].regions[0].assembly;
+    let mut strip = PktPackage::new_package("Strip", &new_part_name("Strip"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Strip.pkt\" ]".into(), path: "C:\\Strip.pkt".into() };
+    for name in ["Lane 2", "Lane 3"] {
+        c3d::add_pkt_subassembly(doc, Handle::new(assembly), name, &source, &strip, PktSide::Left, &[], None).unwrap();
     }
     app.tabs[i].scene.bump_geometry();
-    let _ = app.run_command_line(&var("OCS_PICTURE_OF").expect("OCS_PICTURE_OF"));
-    if let Some(section) = &app.dialogs.corridor_section_dialog {
-        let middle = section.cuts.as_ref().map_or(0, |c| c.cuts.len() / 2);
-        let _ = app.update_corridor_section(crate::ui::window::corridor_section::CorridorSectionMsg::Show(middle));
+    for (width, height, name) in [(1366.0, 768.0, "Small"), (1920.0, 1080.0, "Large")] {
+        let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+        assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().strips().len(), 3);
+        let _ = app.update_corridor_properties(P::Name(name.into()));
+        apply_in_reach(&mut app, width, height);
+        let now = crate::entities::corridor_edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap();
+        assert_eq!(now.baselines[0].regions[0].name, name, "applied at {width} x {height}");
     }
-    let _one = crate::headless_ui_lock();
-    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
-    assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
 }
 
 /// A DXF keeps civil records as proxies: opened again, the alignment in it is

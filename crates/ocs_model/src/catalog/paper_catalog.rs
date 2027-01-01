@@ -39,21 +39,6 @@ impl PaperUnits {
         }
     }
 
-    /// How a typed paper distance reads: a plain number is in this unit, not
-    /// the drawing's, and a unit name converts (`1in` in a millimetre sheet).
-    pub fn entry_kind(self) -> crate::entities::entry::EntryKind {
-        use crate::entities::entry::{EntryKind, LengthBase};
-        EntryKind::Length(LengthBase::Fixed(self.to_mm(1.0)))
-    }
-
-    /// A typed paper distance in this unit, or `None` when the text does not
-    /// read as one.
-    pub fn read(self, text: &str) -> Option<f64> {
-        crate::entities::entry::parse_entry(text, self.entry_kind())
-            .ok()
-            .filter(|value| value.is_finite())
-    }
-
     /// The unit system of the last unit named in a typed paper distance: inches
     /// for `24in` or `2'6"`, millimetres for `60cm`, none for a plain number.
     pub fn named_in(text: &str) -> Option<Self> {
@@ -550,10 +535,16 @@ pub fn catalog() -> &'static [PaperSize] {
 
 /// The sheet a fresh drawing or a page setup without one falls back to.
 pub fn default_paper() -> &'static PaperSize {
-    catalog()
-        .iter()
-        .find(|paper| paper.canonical == "ISO_A4_(210.00_x_297.00_MM)")
-        .expect("catalogue always carries ISO A4")
+    static ISO_A4: PaperSize = PaperSize {
+        canonical: Cow::Borrowed("ISO_A4_(210.00_x_297.00_MM)"),
+        label: Cow::Borrowed("ISO A4"),
+        series: PaperSeries::IsoA,
+        variant: PaperVariant::Standard,
+        width: 210.0,
+        height: 297.0,
+        units: PaperUnits::Millimeters,
+    };
+    &ISO_A4
 }
 
 /// Short names a system printer driver, an older Open CAD Studio config or a
@@ -930,7 +921,7 @@ mod tests {
             PaperSize::custom(297.5, 210.0, PaperUnits::Millimeters).display(),
             "UserDefinedMetric (210 × 297.5 mm)"
         );
-        assert_eq!(default_paper().canonical, a4().canonical);
+        assert_eq!(*default_paper(), a4());
     }
 
     #[test]

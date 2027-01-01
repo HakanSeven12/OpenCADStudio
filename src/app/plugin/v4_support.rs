@@ -771,6 +771,31 @@ mod command_state_tests {
             .collect()
     }
 
+    /// #6470: plugins hear the name users know a command by, and a command that
+    /// asks for its text in the editor ends when the text is there.
+    #[test]
+    fn plugins_hear_known_names_and_mtext_runs_until_its_text_is_there() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.prefs.dyn_input = false;
+        let _ = super::take_test_dispatch_log();
+        let tab = app.tabs[app.active_tab].id;
+        let told = |name: Option<&str>| format!("CommandStateChanged({tab}, {name:?})");
+        for (typed, name) in [("RECTANG", "RECTANG"), ("POLYGON", "POLYGON"), ("CIRCLE", "CIRCLE"), ("ARC", "ARC")] {
+            assert_eq!(line(&mut app, typed), [told(Some(name))]);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+            let _ = super::take_test_dispatch_log();
+        }
+        assert_eq!(line(&mut app, "MTEXT"), [told(Some("MTEXT"))]);
+        let mut log = line(&mut app, "0,0");
+        log.extend(line(&mut app, "40,-20"));
+        assert!(app.mtext_editor.is_some());
+        assert_eq!(log, Vec::<String>::new());
+        app.mtext_editor = None;
+        app.publish_command_state();
+        assert_eq!(super::take_test_dispatch_log(), [told(None)]);
+    }
+
     /// #4659: a point modifier inside DIM is part of DIM, and a command a
     /// control request runs from start to end is told as both.
     #[test]

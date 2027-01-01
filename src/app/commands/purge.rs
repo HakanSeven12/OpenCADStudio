@@ -24,34 +24,30 @@ pub(crate) fn item_handle(name: &str) -> Option<Handle> {
     u64::from_str_radix(hex, 16).ok().map(Handle::new)
 }
 
-/// What one PURGE pass removes from `doc`, per kind, for the kinds `wanted`
-/// turns on. Removing blocks can free what only they used, so a full purge
-/// repeats passes until one finds nothing. `active_mleader` is the session's
-/// current multileader style, which is kept.
-pub(crate) fn purge_pass(
-    doc: &Document,
-    open_edits: &[Handle],
-    wanted: [bool; KINDS],
-    active_mleader: &str,
-) -> [Vec<String>; KINDS] {
-    let [do_layers, do_styles, do_lts, do_blocks, ..] = wanted;
-    // Xref-dependent records (`Xref|Name`) belong to the xref and come back
-    // with its next reload, so they are never purged, also when the xref did
-    // not resolve and nothing in the host draws on them (#1929). Blocks get
-    // the same rule in `block_service::protected_reason`.
-    let xref_dependent = |name: &str, flagged: bool| flagged || name.contains('|');
-    let insert_attributes = || {
-        doc.entities()
-            .filter_map(|e| match e {
-                document::EntityType::Insert(ins) => Some(ins.attributes.iter()),
-                _ => None,
-            })
-            .flatten()
-    };
+/// Xref-dependent records (`Xref|Name`) belong to the xref and come back
+/// with its next reload, so they are never purged, also when the xref did
+/// not resolve and nothing in the host draws on them (#1929). Blocks get
+/// the same rule in `block_service::protected_reason`.
+fn xref_dependent(name: &str, flagged: bool) -> bool {
+    flagged || name.contains('|')
+}
+
+/// The attributes of every block insert.
+fn insert_attributes(doc: &Document) -> impl Iterator<Item = &document::entities::AttributeEntity> {
+    doc.entities()
+        .filter_map(|e| match e {
+            document::EntityType::Insert(ins) => Some(ins.attributes.iter()),
+            _ => None,
+        })
+        .flatten()
+}
+
+/// The layers nothing is drawn on.
+fn unused_layers(doc: &Document) -> Vec<String> {
     let used_layers: rustc_hash::FxHashSet<String> = doc
         .entities()
         .map(|e| e.common())
-        .chain(insert_attributes().map(|a| &a.common))
+        .chain(insert_attributes(doc).map(|a| &a.common))
         .filter_map(|common| {
             let name = &common.layer;
             if name.is_empty() {
@@ -65,6 +61,19 @@ pub(crate) fn purge_pass(
             doc.header.current_layer_name.to_uppercase(),
         ))
         .collect();
+    doc.layers
+        .iter()
+        .filter(|l| {
+            l.name != "0"
+                && !xref_dependent(&l.name, l.flags.xref_dependent)
+                && !used_layers.contains(&l.name.to_uppercase())
+        })
+        .map(|l| l.name.clone())
+        .collect()
+}
+
+/// The text styles nothing uses.
+fn unused_text_styles(doc: &Document) -> Vec<String> {
     // Text styles: entity references plus every dimension
     // style's DIMTXSTY — a style only a dimstyle uses is not
     // purgeable.
@@ -77,7 +86,7 @@ pub(crate) fn purge_pass(
             document::EntityType::AttributeEntity(a) => Some(a.text_style.clone()),
             _ => None,
         })
-        .chain(insert_attributes().map(|a| a.text_style.clone()))
+        .chain(insert_attributes(doc).map(|a| a.text_style.clone()))
         .chain(std::iter::once(doc.header.current_text_style_name.clone()))
         .chain(doc.dim_styles.iter().map(|ds| ds.dimtxsty.clone()))
         .filter(|s| !s.is_empty())
@@ -137,73 +146,127 @@ pub(crate) fn purge_pass(
         .filter(|row| !row.text_style_name.is_empty())
         .map(|row| row.text_style_name.to_uppercase())
         .collect();
+    doc.text_styles
+        .iter()
+        // Unnamed shape-file records serve complex linetypes
+        // and are never listed for purging.
+        .filter(|s| {
+            !s.name.is_empty()
+                && !s.is_shape_file
+                && !s.name.eq_ignore_ascii_case("Standard")
+                && !xref_dependent(&s.name, s.xref_dependent)
+                && !used_text_styles.contains(&s.name.to_uppercase())
+                && !linetype_styles.contains(&s.handle)
+                && !object_text_styles.contains(&s.handle)
+                && !table_style_text_styles.contains(&s.name.to_uppercase())
+        })
+        .map(|s| s.name.clone())
+        .collect()
+}
+
+/// The linetypes nothing uses.
+fn unused_linetypes(doc: &Document) -> Vec<String> {
     // The shared service's scan, so PURGE and a linetype delete agree.
     let used_linetypes = crate::scene::linetype_service::LinetypeUsage::of(doc);
+    let standard = ["Continuous", "ByLayer", "ByBlock"];
+    doc.line_types
+        .iter()
+        .filter(|lt| {
+            !standard.iter().any(|s| s.eq_ignore_ascii_case(&lt.name))
+                && !xref_dependent(&lt.name, lt.xref_dependent)
+                && !used_linetypes.contains(lt)
+        })
+        .map(|lt| lt.name.clone())
+        .collect()
+}
 
-    // Build removal lists (still immutable)
-    let layer_remove: Vec<String> = if do_layers {
-        doc.layers
-            .iter()
-            .filter(|l| {
-                l.name != "0"
-                    && !xref_dependent(&l.name, l.flags.xref_dependent)
-                    && !used_layers.contains(&l.name.to_uppercase())
-            })
-            .map(|l| l.name.clone())
-            .collect()
-    } else {
-        vec![]
-    };
-    let style_remove: Vec<String> = if do_styles {
-        doc.text_styles
-            .iter()
-            // Unnamed shape-file records serve complex linetypes
-            // and are never listed for purging.
-            .filter(|s| {
-                !s.name.is_empty()
-                    && !s.is_shape_file
-                    && !s.name.eq_ignore_ascii_case("Standard")
-                    && !xref_dependent(&s.name, s.xref_dependent)
-                    && !used_text_styles.contains(&s.name.to_uppercase())
-                    && !linetype_styles.contains(&s.handle)
-                    && !object_text_styles.contains(&s.handle)
-                    && !table_style_text_styles.contains(&s.name.to_uppercase())
-            })
-            .map(|s| s.name.clone())
-            .collect()
-    } else {
-        vec![]
-    };
-    let lt_remove: Vec<String> = if do_lts {
-        let standard = ["Continuous", "ByLayer", "ByBlock"];
-        doc.line_types
-            .iter()
-            .filter(|lt| {
-                !standard.iter().any(|s| s.eq_ignore_ascii_case(&lt.name))
-                    && !xref_dependent(&lt.name, lt.xref_dependent)
-                    && !used_linetypes.contains(lt)
-            })
-            .map(|lt| lt.name.clone())
-            .collect()
-    } else {
-        vec![]
-    };
+/// The materials no object or layer uses.
+fn unused_materials(doc: &Document) -> Vec<String> {
+    let used: rustc_hash::FxHashSet<Handle> = doc
+        .entities()
+        .filter_map(|e| e.common().material_handle)
+        .chain(doc.layers.iter().map(|l| l.material))
+        .chain(doc.entities().flat_map(crate::entities::acis_import::materials_named))
+        .collect();
+    doc.objects
+        .values()
+        .filter_map(|o| match o {
+            ObjectType::Material(m)
+                if !used.contains(&m.handle)
+                    && !["Global", "ByLayer", "ByBlock"]
+                        .iter()
+                        .any(|b| b.eq_ignore_ascii_case(&m.name)) =>
+            {
+                Some(m.name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
 
+/// Zero-length geometry and empty text of the layouts, added to the lists of
+/// their kinds.
+fn list_empty_objects(doc: &Document, wanted: [bool; KINDS], lists: &mut [Vec<String>; KINDS]) {
+    let spaces: rustc_hash::FxHashSet<Handle> = doc
+        .block_records
+        .iter()
+        .filter(|br| matches!(doc.objects.get(&br.layout), Some(ObjectType::Layout(_))))
+        .map(|br| br.handle)
+        .collect();
+    const TOL: f64 = 1e-10;
+    for e in doc
+        .entities()
+        .filter(|e| spaces.contains(&e.common().owner_handle))
+    {
+        let (kind, label) = match e {
+            EntityType::Line(l) if (l.end - l.start).length() <= TOL => (ZERO_LENGTH, "LINE"),
+            EntityType::Arc(a) if a.radius.abs() <= TOL => (ZERO_LENGTH, "ARC"),
+            EntityType::Circle(c) if c.radius.abs() <= TOL => (ZERO_LENGTH, "CIRCLE"),
+            EntityType::LwPolyline(p)
+                if p.vertices
+                    .windows(2)
+                    .all(|w| (w[1].location - w[0].location).length() <= TOL) =>
+            {
+                (ZERO_LENGTH, "LWPOLYLINE")
+            }
+            EntityType::Text(t) if t.value.trim().is_empty() => (EMPTY_TEXT, "TEXT"),
+            EntityType::MText(t) if t.value.trim().is_empty() => (EMPTY_TEXT, "MTEXT"),
+            _ => continue,
+        };
+        if wanted[kind] {
+            lists[kind].push(format!("{label} {:X}", e.common().handle));
+        }
+    }
+}
+
+/// What one PURGE pass removes from `doc`, per kind, for the kinds `wanted`
+/// turns on. Removing blocks can free what only they used, so a full purge
+/// repeats passes until one finds nothing. `active_mleader` is the session's
+/// current multileader style, which is kept.
+pub(crate) fn purge_pass(
+    doc: &Document,
+    open_edits: &[Handle],
+    wanted: [bool; KINDS],
+    active_mleader: &str,
+) -> [Vec<String>; KINDS] {
+    let mut lists: [Vec<String>; KINDS] = Default::default();
+    if wanted[LAYERS] {
+        lists[LAYERS] = unused_layers(doc);
+    }
+    if wanted[TEXT_STYLES] {
+        lists[TEXT_STYLES] = unused_text_styles(doc);
+    }
+    if wanted[LINETYPES] {
+        lists[LINETYPES] = unused_linetypes(doc);
+    }
     // Remove blocks nothing references any more. The shared
     // service decides what qualifies — layout/xref/dynamic
     // records and open BEDIT sessions are protected, and so is
     // every reference kind — so a purge and a delete give the
     // same answer.
-    let block_remove: Vec<String> = if do_blocks {
-        crate::scene::block_service::purge_candidates(doc, open_edits)
-    } else {
-        vec![]
-    };
-    let mut lists: [Vec<String>; KINDS] = Default::default();
-    lists[LAYERS] = layer_remove;
-    lists[TEXT_STYLES] = style_remove;
-    lists[LINETYPES] = lt_remove;
-    lists[BLOCKS] = block_remove;
+    if wanted[BLOCKS] {
+        lists[BLOCKS] = crate::scene::block_service::purge_candidates(doc, open_edits);
+    }
 
     // Styles: what the style managers would let you delete.
     let keep = |name: &str| name.eq_ignore_ascii_case("Standard") || name.contains('|');
@@ -224,11 +287,14 @@ pub(crate) fn purge_pass(
             .cloned()
             .collect();
     }
-    for kind in [MLEADER_STYLES, TABLE_STYLES, MLINE_STYLES] {
+    for (kind, style) in [
+        (MLEADER_STYLES, StyleKind::MLeader),
+        (TABLE_STYLES, StyleKind::Table),
+        (MLINE_STYLES, StyleKind::MLine),
+    ] {
         if !wanted[kind] {
             continue;
         }
-        let style = style_kind(kind).expect("style kind");
         lists[kind] = doc
             .objects
             .values()
@@ -258,27 +324,7 @@ pub(crate) fn purge_pass(
 
     // Materials no object or layer uses; the three built-in ones stay.
     if wanted[MATERIALS] {
-        let used: rustc_hash::FxHashSet<Handle> = doc
-            .entities()
-            .filter_map(|e| e.common().material_handle)
-            .chain(doc.layers.iter().map(|l| l.material))
-            .chain(doc.entities().flat_map(crate::entities::acis_import::materials_named))
-            .collect();
-        lists[MATERIALS] = doc
-            .objects
-            .values()
-            .filter_map(|o| match o {
-                ObjectType::Material(m)
-                    if !used.contains(&m.handle)
-                        && !["Global", "ByLayer", "ByBlock"]
-                            .iter()
-                            .any(|b| b.eq_ignore_ascii_case(&m.name)) =>
-                {
-                    Some(m.name.clone())
-                }
-                _ => None,
-            })
-            .collect();
+        lists[MATERIALS] = unused_materials(doc);
     }
 
     if wanted[REGAPPS] {
@@ -289,36 +335,7 @@ pub(crate) fn purge_pass(
 
     // Zero-length geometry and empty text, on a model or sheet layout.
     if wanted[ZERO_LENGTH] || wanted[EMPTY_TEXT] {
-        let spaces: rustc_hash::FxHashSet<Handle> = doc
-            .block_records
-            .iter()
-            .filter(|br| matches!(doc.objects.get(&br.layout), Some(ObjectType::Layout(_))))
-            .map(|br| br.handle)
-            .collect();
-        const TOL: f64 = 1e-10;
-        for e in doc
-            .entities()
-            .filter(|e| spaces.contains(&e.common().owner_handle))
-        {
-            let (kind, label) = match e {
-                EntityType::Line(l) if (l.end - l.start).length() <= TOL => (ZERO_LENGTH, "LINE"),
-                EntityType::Arc(a) if a.radius.abs() <= TOL => (ZERO_LENGTH, "ARC"),
-                EntityType::Circle(c) if c.radius.abs() <= TOL => (ZERO_LENGTH, "CIRCLE"),
-                EntityType::LwPolyline(p)
-                    if p.vertices
-                        .windows(2)
-                        .all(|w| (w[1].location - w[0].location).length() <= TOL) =>
-                {
-                    (ZERO_LENGTH, "LWPOLYLINE")
-                }
-                EntityType::Text(t) if t.value.trim().is_empty() => (EMPTY_TEXT, "TEXT"),
-                EntityType::MText(t) if t.value.trim().is_empty() => (EMPTY_TEXT, "MTEXT"),
-                _ => continue,
-            };
-            if wanted[kind] {
-                lists[kind].push(format!("{label} {:X}", e.common().handle));
-            }
-        }
+        list_empty_objects(doc, wanted, &mut lists);
     }
     lists
 }
@@ -332,7 +349,9 @@ pub(super) fn regapp_candidates(doc: &Document) -> impl Iterator<Item = (usize, 
         *users.entry(app.handle).or_default() += 1;
     }
     for handle in doc.unused_app_ids() {
-        *users.get_mut(&handle).expect("handle from APPID table") -= 1;
+        if let Some(count) = users.get_mut(&handle) {
+            *count -= 1;
+        }
     }
     doc.app_ids
         .iter()

@@ -94,6 +94,9 @@ pub struct MTextEditorState {
     pub(super) opened: u64,
     /// World insertion point (WCS, same convention the committed entity uses).
     pub pos: DVec3,
+    /// How far `pos` went since the editor opened, for the box to stay in its
+    /// place under another attachment point.
+    pub(super) moved: DVec3,
     /// The editable text buffer (raw value with inline codes).
     pub content: text_editor::Content,
     /// Structured mirror of `content`, parsed via document `parse_mtext` — the
@@ -330,6 +333,7 @@ impl MTextEditorState {
             rect_width: (height * 20.0).max(1.0),
             keep_width: false,
             hug_text: false,
+            moved: DVec3::ZERO,
             joins_run: None,
             rect_width_draft: None,
             box_dragging: false,
@@ -1004,19 +1008,14 @@ impl super::OpenCADStudio {
             &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),
             &entity,
-            false,
-            ink,
-            0.0,
-            [0.0; 8],
-            1.0,
-            anno,
-            None,
-            None,
-            bg,
-            // Editor preview draws on a 2D canvas with no SDF shader — force the
-            // glyph outline strokes so the text is visible (#308).
-            true,
-            self.tabs[i].scene.display_settings.display_options,
+            tessellate::WireDraw {
+                anno_scale: anno,
+                // Editor preview draws on a 2D canvas with no SDF shader — force the
+                // glyph outline strokes so the text is visible (#308).
+                force_text_strokes: true,
+                display_options: self.tabs[i].scene.display_settings.display_options,
+                ..tessellate::WireDraw::new(ink, bg)
+            },
         )));
         // Inline colour 7 (pure white or black) swaps like it does on the
         // drawing; other colours stay as authored.
@@ -1453,6 +1452,8 @@ mod field_tests;
 #[cfg(test)]
 mod list_tests;
 #[cfg(test)]
+mod justify_tests;
+#[cfg(test)]
 mod mleader_inline_height_tests;
 #[cfg(test)]
 mod options_tests;
@@ -1464,128 +1465,6 @@ mod rotation_tests;
 mod stack_tests;
 #[cfg(test)]
 mod typed_units_tests;
-
-#[cfg(test)]
-mod cell_tests {
-    use super::*;
-    use document::entities::mtext_format::MTextParagraphAlignment;
-
-    fn rt(s: &str) -> String {
-        let doc = parse_mtext(s, true);
-        cells_to_doc(&doc_para0(&doc), &doc_to_cells(&doc)).to_mtext_string()
-    }
-    fn cells_of(s: &str) -> Vec<Cell> {
-        doc_to_cells(&parse_mtext(s, true))
-    }
-
-    #[test]
-    fn roundtrip_idempotent() {
-        for s in [
-            "hello",
-            "a b c",
-            "one\\Ptwo",
-            "a\\Pb\\Pc",
-            "trailing\\P",
-            "a  b",
-            "\\S1/2;",
-        ] {
-            let once = rt(s);
-            let twice = rt(&once);
-            assert_eq!(
-                once, twice,
-                "not idempotent for {s:?}: {once:?} vs {twice:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn cell_count_matches_plain() {
-        assert_eq!(cells_of("ab\\Pcd").len(), 5); // a b Break c d
-                                                  // parse_mtext drops the trailing empty paragraph; the app restores it in
-                                                  // rebuild() (raw.ends_with("\\P")), so this pure-parse count is 2.
-        assert_eq!(cells_of("ab\\P").len(), 2);
-    }
-
-    #[test]
-    fn trailing_break_survives_doc_roundtrip() {
-        // A trailing Break must round-trip at the DOC level (the level the ops
-        // work at) even though to_mtext_string+parse would drop it.
-        let cells = vec![
-            Cell::Char('a', SpanProperties::default()),
-            Cell::Char('b', SpanProperties::default()),
-            Cell::Break(ParagraphProperties::default(), false),
-        ];
-        let back = doc_to_cells(&cells_to_doc(&ParagraphProperties::default(), &cells));
-        assert_eq!(back, cells);
-    }
-
-    #[test]
-    fn stacking_is_atomic() {
-        let cells = cells_of("\\S1/2;");
-        assert_eq!(cells.len(), 3);
-        assert!(matches!(cells[0], Cell::Stack { head: true, .. }));
-        assert!(matches!(cells[1], Cell::Stack { head: false, .. }));
-        assert!(matches!(cells[2], Cell::Stack { head: false, .. }));
-    }
-
-    fn centred_para(text: &str) -> MTextParagraph {
-        let mut p = MTextParagraph::new();
-        p.properties.alignment = Some(MTextParagraphAlignment::Center);
-        p.spans.push(MTextSpan::plain(text));
-        p
-    }
-
-    #[test]
-    fn paragraph_props_survive_edit() {
-        // Two paragraphs, the 2nd centre-aligned; round-trip through the cell
-        // model (as every edit does) must keep the alignment.
-        let mut doc = MTextDocument::new();
-        doc.paragraphs.clear();
-        let mut p0 = MTextParagraph::new();
-        p0.spans.push(MTextSpan::plain("ab"));
-        doc.paragraphs.push(p0);
-        doc.paragraphs.push(centred_para("cd"));
-        let cells = doc_to_cells(&doc);
-        let back = cells_to_doc(&doc_para0(&doc), &cells);
-        assert_eq!(
-            back.paragraphs[1].properties.alignment,
-            Some(MTextParagraphAlignment::Center),
-            "alignment must survive the cell round-trip"
-        );
-    }
-
-    #[test]
-    fn word_range_selection() {
-        let cells = cells_of("hello world"); // h e l l o _ w o r l d
-        assert_eq!(word_range(&cells, 2), (0, 5)); // inside "hello"
-        assert_eq!(word_range(&cells, 8), (6, 11)); // inside "world"
-        assert_eq!(word_range(&cells, 5), (5, 6)); // the space itself
-        assert_eq!(word_range(&cells, 11), (6, 11)); // past end → last word
-                                                     // Double-click does not cross a paragraph break.
-        let c2 = cells_of("ab\\Pcd"); // a b Break c d
-        assert_eq!(word_range(&c2, 0), (0, 2)); // "ab"
-        assert_eq!(word_range(&c2, 2), (2, 3)); // the break alone
-        assert_eq!(word_range(&c2, 3), (3, 5)); // "cd"
-    }
-
-    // Per-selection colour/font must survive the doc → to_mtext_string → parse
-    // round-trip so the renderer actually sees them.
-    #[test]
-    fn per_run_color_and_font_persist() {
-        use document::entities::mtext_format::{MTextColor, MTextFont};
-        let mut p = SpanProperties::default();
-        p.color = Some(MTextColor::Index(1)); // red
-        p.font = Some(MTextFont::with_flags("Arial".to_string(), true, false)); // bold Arial
-        let cells = vec![Cell::Char('X', p)];
-        let s = cells_to_doc(&ParagraphProperties::default(), &cells).to_mtext_string();
-        let back = parse_mtext(&s, true);
-        let sp = &back.paragraphs[0].spans[0];
-        assert_eq!(sp.properties.color, Some(MTextColor::Index(1)));
-        let f = sp.properties.font.as_ref().unwrap();
-        assert_eq!(f.name, "Arial");
-        assert!(f.bold);
-    }
-}
 
 /// The font family of text style `style`, as a `\f` code names it. A
 /// resolved .shx font is a full path: only its file name goes in, since a
@@ -1720,5 +1599,129 @@ pub(crate) fn preview_ink(bg: [f32; 4]) -> [f32; 4] {
         [0.0, 0.0, 0.0, 1.0]
     } else {
         [0.92, 0.92, 0.92, 1.0]
+    }
+}
+
+#[cfg(test)]
+mod cell_tests {
+    use super::*;
+    use document::entities::mtext_format::MTextParagraphAlignment;
+
+    fn rt(s: &str) -> String {
+        let doc = parse_mtext(s, true);
+        cells_to_doc(&doc_para0(&doc), &doc_to_cells(&doc)).to_mtext_string()
+    }
+    fn cells_of(s: &str) -> Vec<Cell> {
+        doc_to_cells(&parse_mtext(s, true))
+    }
+
+    #[test]
+    fn roundtrip_idempotent() {
+        for s in [
+            "hello",
+            "a b c",
+            "one\\Ptwo",
+            "a\\Pb\\Pc",
+            "trailing\\P",
+            "a  b",
+            "\\S1/2;",
+        ] {
+            let once = rt(s);
+            let twice = rt(&once);
+            assert_eq!(
+                once, twice,
+                "not idempotent for {s:?}: {once:?} vs {twice:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cell_count_matches_plain() {
+        assert_eq!(cells_of("ab\\Pcd").len(), 5); // a b Break c d
+                                                  // parse_mtext drops the trailing empty paragraph; the app restores it in
+                                                  // rebuild() (raw.ends_with("\\P")), so this pure-parse count is 2.
+        assert_eq!(cells_of("ab\\P").len(), 2);
+    }
+
+    #[test]
+    fn trailing_break_survives_doc_roundtrip() {
+        // A trailing Break must round-trip at the DOC level (the level the ops
+        // work at) even though to_mtext_string+parse would drop it.
+        let cells = vec![
+            Cell::Char('a', SpanProperties::default()),
+            Cell::Char('b', SpanProperties::default()),
+            Cell::Break(ParagraphProperties::default(), false),
+        ];
+        let back = doc_to_cells(&cells_to_doc(&ParagraphProperties::default(), &cells));
+        assert_eq!(back, cells);
+    }
+
+    #[test]
+    fn stacking_is_atomic() {
+        let cells = cells_of("\\S1/2;");
+        assert_eq!(cells.len(), 3);
+        assert!(matches!(cells[0], Cell::Stack { head: true, .. }));
+        assert!(matches!(cells[1], Cell::Stack { head: false, .. }));
+        assert!(matches!(cells[2], Cell::Stack { head: false, .. }));
+    }
+
+    fn centred_para(text: &str) -> MTextParagraph {
+        let mut p = MTextParagraph::new();
+        p.properties.alignment = Some(MTextParagraphAlignment::Center);
+        p.spans.push(MTextSpan::plain(text));
+        p
+    }
+
+    #[test]
+    fn paragraph_props_survive_edit() {
+        // Two paragraphs, the 2nd centre-aligned; round-trip through the cell
+        // model (as every edit does) must keep the alignment.
+        let mut doc = MTextDocument::new();
+        doc.paragraphs.clear();
+        let mut p0 = MTextParagraph::new();
+        p0.spans.push(MTextSpan::plain("ab"));
+        doc.paragraphs.push(p0);
+        doc.paragraphs.push(centred_para("cd"));
+        let cells = doc_to_cells(&doc);
+        let back = cells_to_doc(&doc_para0(&doc), &cells);
+        assert_eq!(
+            back.paragraphs[1].properties.alignment,
+            Some(MTextParagraphAlignment::Center),
+            "alignment must survive the cell round-trip"
+        );
+    }
+
+    #[test]
+    fn word_range_selection() {
+        let cells = cells_of("hello world"); // h e l l o _ w o r l d
+        assert_eq!(word_range(&cells, 2), (0, 5)); // inside "hello"
+        assert_eq!(word_range(&cells, 8), (6, 11)); // inside "world"
+        assert_eq!(word_range(&cells, 5), (5, 6)); // the space itself
+        assert_eq!(word_range(&cells, 11), (6, 11)); // past end → last word
+                                                     // Double-click does not cross a paragraph break.
+        let c2 = cells_of("ab\\Pcd"); // a b Break c d
+        assert_eq!(word_range(&c2, 0), (0, 2)); // "ab"
+        assert_eq!(word_range(&c2, 2), (2, 3)); // the break alone
+        assert_eq!(word_range(&c2, 3), (3, 5)); // "cd"
+    }
+
+    // Per-selection colour/font must survive the doc → to_mtext_string → parse
+    // round-trip so the renderer actually sees them.
+    #[test]
+    fn per_run_color_and_font_persist() {
+        use document::entities::mtext_format::{MTextColor, MTextFont};
+        let p = SpanProperties {
+            color: Some(MTextColor::Index(1)), // red
+            font: Some(MTextFont::with_flags("Arial".to_string(), true, false)), // bold Arial
+            ..Default::default()
+        };
+        let cells = vec![Cell::Char('X', p)];
+        let s = cells_to_doc(&ParagraphProperties::default(), &cells).to_mtext_string();
+        let back = parse_mtext(&s, true);
+        let sp = &back.paragraphs[0].spans[0];
+        assert_eq!(sp.properties.color, Some(MTextColor::Index(1)));
+        let f = sp.properties.font.as_ref().unwrap();
+        assert_eq!(f.name, "Arial");
+        assert!(f.bold);
     }
 }

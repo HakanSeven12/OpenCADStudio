@@ -25,3 +25,5 @@ pub mod geom2d;
 /// 2D curves of every kind as rational B-splines, and placed in space.
 #[cfg(feature = "geom2d")]
 pub mod rational;
+#[cfg(all(test, feature = "geom2d"))]
+mod rational_tests;

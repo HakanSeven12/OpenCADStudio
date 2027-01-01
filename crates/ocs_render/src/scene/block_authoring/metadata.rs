@@ -43,6 +43,15 @@ pub struct Text<'a> {
     pub label: &'static str,
     pub value: &'a str,
 }
+impl<'a> Text<'a> {
+    fn new(field: Field, label: &'static str, value: &'a str) -> Self {
+        Self {
+            field,
+            label,
+            value,
+        }
+    }
+}
 pub struct Metadata<'a> {
     pub text: Vec<Text<'a>>,
     pub visible: Option<bool>,
@@ -104,169 +113,65 @@ fn describe(object: &ObjectType) -> Result<Metadata<'_>, &'static str> {
     let mut visible = None;
     match object {
         ObjectType::BlockVisibilityParameter(p) => {
-            text.push(Text {
-                field: Name,
-                label: "Parameter name",
-                value: &p.name,
-            });
-            text.push(Text {
-                field: Description,
-                label: "Description",
-                value: &p.description,
-            });
+            text.push(Text::new(Name, "Parameter name", &p.name));
+            text.push(Text::new(Description, "Description", &p.description));
             visible = Some(p.show_properties);
         }
         ObjectType::DynamicBlock(object) => match &object.data {
             Data::PointParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Parameter name",
-                    value: &p.position_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Description",
-                    value: &p.position_description,
-                });
+                text.push(Text::new(Name, "Parameter name", &p.position_name));
+                text.push(Text::new(Description, "Description", &p.position_description));
             }
             Data::LinearParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Distance name",
-                    value: &p.distance_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Distance description",
-                    value: &p.distance_description,
-                });
+                text.push(Text::new(Name, "Distance name", &p.distance_name));
+                text.push(Text::new(Description, "Distance description", &p.distance_description));
             }
             Data::LinearConstraintParameter(p)
             | Data::HorizontalConstraintParameter(p)
             | Data::VerticalConstraintParameter(p)
             | Data::AlignedConstraintParameter(p) => {
                 visible = Some(p.constraint.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Distance name",
-                    value: &p.expression_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Distance description",
-                    value: &p.expression_description,
-                });
+                text.push(Text::new(Name, "Distance name", &p.expression_name));
+                text.push(Text::new(Description, "Distance description", &p.expression_description));
             }
             Data::PolarParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Distance name",
-                    value: &p.distance_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Distance description",
-                    value: &p.distance_description,
-                });
-                text.push(Text {
-                    field: SecondaryName,
-                    label: "Angle name",
-                    value: &p.angle_name,
-                });
-                text.push(Text {
-                    field: SecondaryDescription,
-                    label: "Angle description",
-                    value: &p.angle_description,
-                });
+                text.push(Text::new(Name, "Distance name", &p.distance_name));
+                text.push(Text::new(Description, "Distance description", &p.distance_description));
+                text.push(Text::new(SecondaryName, "Angle name", &p.angle_name));
+                text.push(Text::new(SecondaryDescription, "Angle description", &p.angle_description));
             }
             Data::XYParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "X name",
-                    value: &p.x_label,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "X description",
-                    value: &p.x_label_description,
-                });
-                text.push(Text {
-                    field: SecondaryName,
-                    label: "Y name",
-                    value: &p.y_label,
-                });
-                text.push(Text {
-                    field: SecondaryDescription,
-                    label: "Y description",
-                    value: &p.y_label_description,
-                });
+                text.push(Text::new(Name, "X name", &p.x_label));
+                text.push(Text::new(Description, "X description", &p.x_label_description));
+                text.push(Text::new(SecondaryName, "Y name", &p.y_label));
+                text.push(Text::new(SecondaryDescription, "Y description", &p.y_label_description));
             }
             Data::RotationParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Angle name",
-                    value: &p.angle_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Angle description",
-                    value: &p.angle_description,
-                });
+                text.push(Text::new(Name, "Angle name", &p.angle_name));
+                text.push(Text::new(Description, "Angle description", &p.angle_description));
             }
             Data::FlipParameter(p) => {
                 visible = Some(p.parameter.parameter.show_properties);
-                text.push(Text {
-                    field: Name,
-                    label: "Parameter name",
-                    value: &p.flip_label,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Description",
-                    value: &p.flip_label_description,
-                });
-                text.push(Text {
-                    field: BaseStateLabel,
-                    label: "Base state label",
-                    value: &p.base_state_label,
-                });
-                text.push(Text {
-                    field: FlippedStateLabel,
-                    label: "Flipped state label",
-                    value: &p.flipped_state_label,
-                });
+                text.push(Text::new(Name, "Parameter name", &p.flip_label));
+                text.push(Text::new(Description, "Description", &p.flip_label_description));
+                text.push(Text::new(BaseStateLabel, "Base state label", &p.base_state_label));
+                text.push(Text::new(FlippedStateLabel, "Flipped state label", &p.flipped_state_label));
             }
             Data::LookupParameter(p) => {
-                text.push(Text {
-                    field: Name,
-                    label: "Parameter name",
-                    value: &p.lookup_name,
-                });
-                text.push(Text {
-                    field: Description,
-                    label: "Description",
-                    value: &p.lookup_description,
-                });
+                text.push(Text::new(Name, "Parameter name", &p.lookup_name));
+                text.push(Text::new(Description, "Description", &p.lookup_description));
                 visible = Some(p.parameter.parameter.show_properties);
             }
             Data::AlignmentParameter(p) => {
-                text.push(Text {
-                    field: Name,
-                    label: "Parameter name",
-                    value: &p.parameter.parameter.element.name,
-                });
+                text.push(Text::new(Name, "Parameter name", &p.parameter.parameter.element.name));
             }
             Data::BasePointParameter(p) => {
-                text.push(Text {
-                    field: Name,
-                    label: "Parameter name",
-                    value: &p.parameter.parameter.element.name,
-                });
+                text.push(Text::new(Name, "Parameter name", &p.parameter.parameter.element.name));
             }
             _ => return Err("This authoring object has no editable parameter metadata."),
         },
@@ -396,10 +301,14 @@ pub fn next_parameter_name(
     if !taken(&offered) {
         return Ok(offered);
     }
-    Ok((1..)
-        .map(|n| format!("{prefix}{n}"))
-        .find(|name| !taken(name))
-        .unwrap())
+    let mut n = 1;
+    loop {
+        let name = format!("{prefix}{n}");
+        if !taken(&name) {
+            return Ok(name);
+        }
+        n += 1;
+    }
 }
 /// Rename a parameter's own element, refusing a name another parameter
 /// already uses.
@@ -518,14 +427,10 @@ pub fn set_text(
         return Ok(false);
     }
     if field.is_name() {
-        let graph = super::graph(document, definition)?.unwrap();
-        let Some(ObjectType::DynamicBlock(graph)) = document.objects.get(&graph) else {
-            unreachable!()
+        let Some((_, nodes)) = graph_nodes(document, definition)? else {
+            return Err("The block authoring graph is unavailable.");
         };
-        let Data::EvaluationGraph(graph) = &graph.data else {
-            unreachable!()
-        };
-        for node in &graph.nodes {
+        for node in nodes {
             if let Ok(other) = read(document, definition, node.expression) {
                 if other.text.iter().any(|text| {
                     text.field.is_name()
@@ -544,10 +449,15 @@ pub fn set_text(
     } else {
         vec![]
     };
-    *text_mut(document.objects.get_mut(&handle).unwrap(), field).unwrap() = value.to_owned();
+    let text = document
+        .objects
+        .get_mut(&handle)
+        .and_then(|object| text_mut(object, field))
+        .ok_or("This parameter does not support that text field.")?;
+    *text = value.to_owned();
     for (table, edited) in tables {
-        let ObjectType::DynamicBlock(object) = document.objects.get_mut(&table).unwrap() else {
-            unreachable!()
+        let Some(ObjectType::DynamicBlock(object)) = document.objects.get_mut(&table) else {
+            continue;
         };
         object.data = Data::LookupAction(Box::new(edited));
     }
@@ -589,9 +499,9 @@ pub fn set_visible(
     if old == value {
         return Ok(false);
     }
-    match document.objects.get_mut(&handle).unwrap() {
-        ObjectType::BlockVisibilityParameter(p) => p.show_properties = value,
-        ObjectType::DynamicBlock(object) => match &mut object.data {
+    match document.objects.get_mut(&handle) {
+        Some(ObjectType::BlockVisibilityParameter(p)) => p.show_properties = value,
+        Some(ObjectType::DynamicBlock(object)) => match &mut object.data {
             Data::PointParameter(p) => p.parameter.parameter.show_properties = value,
             Data::LinearParameter(p) => p.parameter.parameter.show_properties = value,
             Data::PolarParameter(p) => p.parameter.parameter.show_properties = value,
@@ -599,9 +509,15 @@ pub fn set_visible(
             Data::RotationParameter(p) => p.parameter.parameter.show_properties = value,
             Data::FlipParameter(p) => p.parameter.parameter.show_properties = value,
             Data::LookupParameter(p) => p.parameter.parameter.show_properties = value,
-            _ => unreachable!(),
+            Data::LinearConstraintParameter(p)
+            | Data::HorizontalConstraintParameter(p)
+            | Data::VerticalConstraintParameter(p)
+            | Data::AlignedConstraintParameter(p) => {
+                p.constraint.parameter.parameter.show_properties = value
+            }
+            _ => return Err("This parameter has no supported reference property row."),
         },
-        _ => unreachable!(),
+        _ => return Err("This parameter has no supported reference property row."),
     }
     sync_visibility(document, handle);
     Ok(true)

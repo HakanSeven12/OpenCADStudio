@@ -68,8 +68,9 @@ fn check(name: &str) -> Vec<String> {
     failures
 }
 
-#[test]
-fn every_registered_name_starts_and_escape_ends_it() {
+/// In parts, which run at the same time: each name gets an application.
+#[rstest::rstest]
+fn every_registered_name_starts_and_escape_ends_it(#[values(0, 1, 2, 3, 4, 5, 6, 7)] part: usize) {
     // HELP, DONATE, REPORT and others open a web page.
     const { assert!(!crate::sys::OPENS_EXTERNALLY) };
     let names = registered_names();
@@ -78,7 +79,7 @@ fn every_registered_name_starts_and_escape_ends_it() {
         "the registries were read: {} names",
         names.len()
     );
-    let failures: Vec<String> = names.iter().flat_map(|name| check(name)).collect();
+    let failures: Vec<String> = names.iter().skip(part).step_by(8).flat_map(|name| check(name)).collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

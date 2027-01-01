@@ -2,17 +2,71 @@ use super::*;
 use crate::scene::pick::point_query::PointArea;
 use super::super::util::*;
 
+/// Handles a box preview caught, the time that took, and the same handles in
+/// drawing order when a full pick found them.
+type BoxPreviewHits = (rustc_hash::FxHashSet<Handle>, BoxSelectTiming, Option<Vec<Handle>>);
+
+/// A selection box in a pane, and the camera that shows it.
+struct BoxQuery<'a> {
+    edit_cam: &'a Option<crate::scene::view::camera::Camera>,
+    bounds: iced::Rectangle,
+    a: Point,
+    p: Point,
+    crossing: bool,
+    view: glam::Mat4,
+    eye: glam::DVec3,
+    wires: &'a crate::scene::WireSet,
+}
+
+/// What a selection box may catch, before the exact tests.
+struct BoxPickSource {
+    a: Point,
+    p: Point,
+    crossing: bool,
+    area: PointArea,
+    candidates: crate::scene::pick::interaction_index::InteractionCandidates,
+    /// The entities that `candidates` belong to, when the wires are indexed.
+    candidate_handles: Option<rustc_hash::FxHashSet<Handle>>,
+    /// Block copies the box holds whole.
+    caught_copies: Vec<Handle>,
+    points: Arc<crate::scene::point_table::PointTable>,
+    timing: BoxSelectTiming,
+    hit_started: Option<Instant>,
+}
+
+/// Return the polar-constrained point while its ray is engaged.
+fn polar_constrain_if_near(
+    pt: glam::DVec3,
+    base: glam::DVec3,
+    step_deg: f32,
+    start: f64,
+    view: PaneView,
+    tol_px: f32,
+    xf: &crate::app::helpers::UcsXform,
+) -> Option<glam::DVec3> {
+    let PaneView { bounds, view_rot, eye } = view;
+    let snapped = crate::app::helpers::polar_constrain(pt, base, step_deg, start, xf);
+    let to_screen =
+        |w: glam::DVec3| crate::scene::view::projection::project_screen(view_rot, eye, bounds, w);
+    // Behind the eye, screen distance says nothing about how close the
+    // constrained point is to the cursor: leave the constraint disengaged.
+    let (Some(cursor), Some(candidate)) = (to_screen(pt), to_screen(snapped)) else {
+        return None;
+    };
+    (((cursor.x - candidate.x).powi(2) + (cursor.y - candidate.y).powi(2)).sqrt() <= tol_px)
+        .then_some(snapped)
+}
+
 impl OpenCADStudio {
-    pub(in crate::app) fn solid_select_hit(
+    pub(super) fn solid_select_hit(
         &self,
         i: usize,
         p: iced::Point,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        bounds: iced::Rectangle,
+        view: PaneView,
         candidate_handles: Option<&rustc_hash::FxHashSet<Handle>>,
         aperture: f32,
     ) -> Option<Handle> {
+        let PaneView { bounds, view_rot, eye } = view;
         let scene = &self.tabs[i].scene;
         scene
             .solid_edge_hover_hit(p, view_rot, eye, bounds, candidate_handles, aperture)
@@ -22,15 +76,12 @@ impl OpenCADStudio {
             })
     }
 
-    pub(in crate::app) fn select_command_marker_region(
+    pub(super) fn select_command_marker_region(
         &mut self,
         i: usize,
         edit_cam: &Option<crate::scene::view::camera::Camera>,
         bounds: iced::Rectangle,
-        polygon: &[Point],
-        crossing: bool,
-        replace: bool,
-        geometry_hit: bool,
+        region: MarkerRegion,
     ) -> bool {
         let (view, eye) = match edit_cam {
             Some(camera) => (camera.view_proj_rte(bounds), camera.eye()),
@@ -53,12 +104,9 @@ impl OpenCADStudio {
             .map(|command| {
                 command.selection_markers_mut().map_or(Vec::new(), |c| c.on_selection_marker_region(
                     &tab.scene,
-                    polygon,
+                    region,
                     context,
-                    crossing,
                     remove,
-                    replace,
-                    geometry_hit,
                 ))
             })
             .unwrap_or_default();
@@ -80,17 +128,15 @@ impl OpenCADStudio {
             .drafting_base()
     }
 
-    pub(in crate::app) fn active_construction_ray(
+    pub(super) fn active_construction_ray(
         &self,
         tab: usize,
         screen: Point,
         cursor: glam::DVec3,
         base: glam::DVec3,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        bounds: iced::Rectangle,
+        view: PaneView,
     ) -> Option<(glam::DVec3, glam::DVec3)> {
-        let (target, _) = self.drafting_point(tab, screen, cursor, base, view_rot, eye, bounds)?;
+        let (target, _) = self.drafting_point(tab, screen, cursor, base, view)?;
         Some((base, target))
     }
 
@@ -118,16 +164,15 @@ impl OpenCADStudio {
     /// candidate, the point runs straight up or down from `base`. Returns
     /// the point and whether it lies on that Z axis; `None` while neither
     /// mode is engaged.
-    pub(in crate::app) fn drafting_point(
+    pub(super) fn drafting_point(
         &self,
         tab: usize,
         screen: Point,
         cursor: glam::DVec3,
         base: glam::DVec3,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        bounds: iced::Rectangle,
+        view: PaneView,
     ) -> Option<(glam::DVec3, bool)> {
+        let PaneView { bounds, view_rot, eye } = view;
         let ortho = self.drafting_ortho(tab);
         if !ortho && !self.prefs.polar {
             return None;
@@ -165,9 +210,7 @@ impl OpenCADStudio {
                 base,
                 self.prefs.polar_increment_deg,
                 self.polar_start(tab).unwrap_or(0.0),
-                view_rot,
-                eye,
-                bounds,
+                view,
                 self.snapper.osnap_radius_px,
                 &xf,
             )
@@ -264,17 +307,14 @@ impl OpenCADStudio {
                 }
                 let ucs = self.tabs[tab].ucs_xform();
                 let start = self.polar_start(tab);
-                self.keys.axis_lock_dir = axis_lock_capture(
-                    cursor,
-                    base,
-                    self.prefs.polar,
-                    self.prefs.polar_increment_deg,
-                    start,
-                    &ucs,
-                    self.prefs.isometric_drafting,
-                    self.prefs.iso_plane,
-                    self.prefs.snap_angle_deg,
-                );
+                let axes = crate::app::helpers::LockAxes {
+                    polar: self.prefs.polar,
+                    step_deg: self.prefs.polar_increment_deg,
+                    isometric: self.prefs.isometric_drafting,
+                    iso_plane: self.prefs.iso_plane,
+                    snap_angle_deg: self.prefs.snap_angle_deg,
+                };
+                self.keys.axis_lock_dir = axis_lock_capture(cursor, base, start, &ucs, axes);
             }
         } else {
             self.keys.axis_lock_dir = None;
@@ -282,17 +322,16 @@ impl OpenCADStudio {
         self.keys.axis_lock_dir
     }
 
-    pub(in crate::app) fn active_otrack_hit(
+    pub(super) fn active_otrack_hit(
         &self,
         tab: usize,
         cursor: glam::DVec3,
         snap: Option<crate::snap::SnapResult>,
         base: Option<glam::DVec3>,
         drafting: bool,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
-        bounds: iced::Rectangle,
+        view: PaneView,
     ) -> Option<crate::snap::OtrackHit> {
+        let PaneView { bounds, view_rot, eye } = view;
         let intersection = snap.filter(|hit| hit.snap_type == crate::snap::SnapType::Intersection);
 
         // Ordinary object snaps suppress OTRACK. Extension and Intersection are
@@ -320,17 +359,19 @@ impl OpenCADStudio {
         let step = (self.prefs.polar && drafting).then_some(self.prefs.polar_increment_deg);
         let (_, (ucs_x, ucs_y, _)) = self.drafting_grid_basis(tab);
 
-        let mut hit = self.snapper.otrack_snap_stable(
-            track_cursor,
-            view_rot,
-            eye,
-            bounds,
-            step,
-            base,
-            required_crossing_ray,
-            self.drafting_ortho(tab) && drafting,
-            ucs_x.as_dvec3(),
-            ucs_y.as_dvec3(),
+        let mut hit = self.snapper.otrack_snap(
+            crate::snap::OtrackQuery {
+                cursor_world: track_cursor,
+                view_rot,
+                eye,
+                bounds,
+                polar_step_deg: step,
+                last_point: base,
+                required_crossing_ray,
+                ortho: self.drafting_ortho(tab) && drafting,
+                ucs_x: ucs_x.as_dvec3(),
+                ucs_y: ucs_y.as_dvec3(),
+            },
             self.otrack.otrack_active,
         )?;
 
@@ -595,7 +636,8 @@ impl OpenCADStudio {
         self.tabs[i].wireframe = wf;
         self.ribbon.set_wireframe(wf);
         self.tabs[i].visual_style = label.into();
-        self.tabs[i].scene.bump_geometry_no_blocks();
+        // No geometry bump, as in `apply_render_mode`: every render pass keys
+        // on the pane's own mode.
     }
 
     /// Project a pane-local cursor onto the active drawing plane and return a
@@ -678,16 +720,15 @@ impl OpenCADStudio {
     /// A deferred solid pick: a face seen edge-on under the cursor first,
     /// since it draws as a line the ray never meets, then the face the ray
     /// meets.
-    pub(in crate::app) fn solid_pick_point(
+    pub(super) fn solid_pick_point(
         &self,
         i: usize,
         handle: Handle,
         edit_cam: &Option<crate::scene::view::camera::Camera>,
         cursor: iced::Point,
-        bounds: iced::Rectangle,
-        view_rot: glam::Mat4,
-        eye: glam::DVec3,
+        view: PaneView,
     ) -> Option<glam::DVec3> {
+        let PaneView { bounds, view_rot, eye } = view;
         let scene = &self.tabs[i].scene;
         let camera = edit_cam
             .clone()
@@ -747,9 +788,7 @@ impl OpenCADStudio {
             let hit = scene::pick::hit_test::click_hit(
                 p,
                 &wires,
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 scene.lineweights_shown(),
                 aperture,
                 &scene.draw_depth_map(),
@@ -816,7 +855,7 @@ impl OpenCADStudio {
             .collect();
             drop(wires);
             if model {
-                handles.extend(scene.solid_hits_all(p, view_rot, eye, bounds, None, aperture, true));
+                handles.extend(scene.solid_hits_all(p, crate::scene::PickView { view_rot, eye, bounds }, None, aperture, true));
             }
             let mut seen = rustc_hash::FxHashSet::default();
             handles.retain(|&handle| {
@@ -982,6 +1021,111 @@ impl OpenCADStudio {
     /// SELECTIONPREVIEW while a selection box is drawn (#2172): what the box
     /// would catch with its corner at `p` (canvas pixels) rolls over before
     /// the release commits it, with the release's filters.
+    /// Lights what the lasso would take if it ended at the canvas point `p`.
+    fn preview_lasso_hits(&mut self, i: usize, p: Point) {
+        self.pointer_pulses.box_preview_cache = None;
+        let canvas_size = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let (tile, edit_cam) = self.pane_frame(i, canvas_size);
+        let bounds = iced::Rectangle::new(Point::ORIGIN, tile.size());
+        let (mut handles, _) =
+            self.lasso_selection_handles(i, &edit_cam, bounds, p, Point::new(tile.x, tile.y));
+        handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
+        self.filter_handles_reject_locked(i, &mut handles);
+        self.tabs[i].scene.set_box_hover_highlights_limited(
+            &handles,
+            self.theme.model_space.selection_preview_limit as usize,
+        );
+    }
+
+    /// The index that lets the box preview update its last result. Only a
+    /// plain view of model space has one.
+    fn box_preview_index(
+        &self,
+        i: usize,
+        query: &BoxQuery,
+    ) -> Option<Arc<crate::scene::pick::interaction_index::InteractionIndex>> {
+        let flat = query.view.z_axis.x.abs() < 1e-9
+            && query.view.z_axis.y.abs() < 1e-9
+            && (query.view.w_axis.w - 1.0).abs() < 1e-6;
+        // Only the resident flat model-space path has the complete whole-wire
+        // broad-phase guarantees needed to update a previous result safely.
+        let eligible = flat
+            && query.edit_cam.is_none()
+            && self.tabs[i].scene.session.current_layout == "Model"
+            && self.tabs[i].active_ucs.is_none()
+            && self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none());
+        eligible
+            .then(|| {
+                self.tabs[i]
+                    .scene
+                    .box_preview_interaction_index(&query.wires.wires, query.bounds.height)
+            })
+            .flatten()
+    }
+
+    /// Updates the last preview by testing only what lies between the old box
+    /// and the new one. Returns how many entities that touched, and the new
+    /// hits, or `None` for those when the box needs a full pick.
+    fn update_box_preview_hits(
+        &self,
+        i: usize,
+        query: &BoxQuery,
+        index: &Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+        mut cache: crate::app::BoxPreviewCache,
+    ) -> (usize, Option<BoxPreviewHits>) {
+        let &BoxQuery { bounds, a, p, crossing, view, eye, wires, .. } = query;
+        let Some(new_rect) = box_preview_rect(a, p, bounds) else {
+            return (0, None);
+        };
+        let scene = &self.tabs[i].scene;
+        let same_source = cache.tab_id == self.tabs[i].id
+            && cache.geometry_epoch == scene.epochs.geometry_epoch
+            && cache.camera_generation == scene.epochs.camera_generation
+            && cache.anchor == a
+            && cache.crossing == crossing
+            && cache.bounds == bounds
+            && cache.view == view
+            && cache.eye == eye
+            && cache.wires.ptr_eq(wires)
+            && Arc::ptr_eq(&cache.index, index);
+        let Some(old_rect) = same_source
+            .then(|| box_preview_rect(cache.anchor, cache.cursor, bounds))
+            .flatten()
+        else {
+            return (0, None);
+        };
+        let mut bands = Vec::new();
+        box_rect_subtract(old_rect, new_rect, &mut bands);
+        box_rect_subtract(new_rect, old_rect, &mut bands);
+        let changed_area: f32 = bands.iter().map(|(x, y)| (y.x - x.x) * (y.y - x.y)).sum();
+        let full_area = (new_rect[2] - new_rect[0]) * (new_rect[3] - new_rect[1]);
+        // A large reversal is cheaper and simpler as a full pick. The test
+        // keeps a NaN area on that side.
+        let small_change = changed_area <= full_area * 0.75;
+        if !small_change {
+            return (0, None);
+        }
+        let Some(affected) =
+            self.box_preview_affected_handles(i, query, &bands)
+        else {
+            return (0, None);
+        };
+        if bands.is_empty() {
+            return (affected.len(), Some((cache.handles, BoxSelectTiming::default(), cache.ordered_hits)));
+        }
+        let hits = self
+            .box_selection_handles_filtered(i, query, &affected)
+            .map(|(hits, timing)| {
+                cache.handles.retain(|handle| !affected.contains(handle));
+                cache.handles.extend(hits);
+                (cache.handles, timing, None)
+            });
+        (affected.len(), hits)
+    }
+
     pub(in crate::app) fn refresh_box_selection_preview(&mut self, i: usize, p: iced::Point) {
         let enabled = match self.tabs[i].active_cmd.as_ref() {
             None => self.theme.model_space.selection_preview & 1 != 0,
@@ -993,24 +1137,7 @@ impl OpenCADStudio {
             self.tabs[i].orbit_mode || self.tabs[i].pan_mode || self.tabs[i].zoom_dynamic_mode;
         let lasso_active = self.tabs[i].scene.selection.borrow().gesture.poly_active;
         if lasso_active && enabled && !navigating {
-            self.pointer_pulses.box_preview_cache = None;
-            let scene = &self.tabs[i].scene;
-            let canvas_size = scene.selection.borrow().view.vp_size;
-            let frame = scene.viewport_edit_frame(canvas_size);
-            let tile = frame.as_ref().map_or_else(
-                || scene.active_model_tile_bounds(canvas_size.0, canvas_size.1),
-                |(_, tile)| *tile,
-            );
-            let edit_cam = frame.map(|(cam, _)| cam);
-            let bounds = iced::Rectangle::new(Point::ORIGIN, tile.size());
-            let (mut handles, _) =
-                self.lasso_selection_handles(i, &edit_cam, bounds, p, Point::new(tile.x, tile.y));
-            handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
-            self.filter_handles_reject_locked(i, &mut handles);
-            self.tabs[i].scene.set_box_hover_highlights_limited(
-                &handles,
-                self.theme.model_space.selection_preview_limit as usize,
-            );
+            self.preview_lasso_hits(i, p);
             return;
         }
         let (anchor, crossing) = {
@@ -1028,98 +1155,20 @@ impl OpenCADStudio {
             return;
         };
         let canvas_sz = self.tabs[i].scene.selection.borrow().view.vp_size;
-        let edit_frame = self.tabs[i].scene.viewport_edit_frame(canvas_sz);
-        let tile = match &edit_frame {
-            Some((_, full)) => *full,
-            None => self.tabs[i]
-                .scene
-                .active_model_tile_bounds(canvas_sz.0, canvas_sz.1),
-        };
-        let edit_cam = edit_frame.map(|(cam, _)| cam);
+        let (tile, edit_cam) = self.pane_frame(i, canvas_sz);
         let local = |point: iced::Point| iced::Point::new(point.x - tile.x, point.y - tile.y);
         let bounds = iced::Rectangle::new(iced::Point::ORIGIN, tile.size());
         let (a, p) = (local(anchor), local(p));
         let started = crate::perf::enabled().then(Instant::now);
         let (view, eye, wires) = self.pick_view(i, &edit_cam, bounds);
-        let flat = view.z_axis.x.abs() < 1e-9
-            && view.z_axis.y.abs() < 1e-9
-            && (view.w_axis.w - 1.0).abs() < 1e-6;
-        // Only the resident flat model-space path has the complete whole-wire
-        // broad-phase guarantees needed to update a previous result safely.
-        let eligible = flat
-            && edit_cam.is_none()
-            && self.tabs[i].scene.session.current_layout == "Model"
-            && self.tabs[i].active_ucs.is_none()
-            && self.tabs[i]
-                .active_cmd
-                .as_ref()
-                .is_none_or(|c| c.cursor_constraint().and_then(|c| c.cursor_plane()).is_none());
-        let index = eligible
-            .then(|| {
-                self.tabs[i]
-                    .scene
-                    .box_preview_interaction_index(&wires.wires, bounds.height)
-            })
-            .flatten();
+        let query = BoxQuery { edit_cam: &edit_cam, bounds, a, p, crossing, view, eye, wires: &wires };
+        let index = self.box_preview_index(i, &query);
         let cache = self.pointer_pulses.box_preview_cache.take();
-        let mut incremental = false;
-        let mut affected_count = 0;
-        let mut cached_hits = None;
-        if let (Some(index), Some(mut cache), Some(new_rect)) =
-            (index.as_ref(), cache, box_preview_rect(a, p, bounds))
-        {
-            let scene = &self.tabs[i].scene;
-            let same_source = cache.tab_id == self.tabs[i].id
-                && cache.geometry_epoch == scene.epochs.geometry_epoch
-                && cache.camera_generation == scene.epochs.camera_generation
-                && cache.anchor == a
-                && cache.crossing == crossing
-                && cache.bounds == bounds
-                && cache.view == view
-                && cache.eye == eye
-                && cache.wires.ptr_eq(&wires)
-                && Arc::ptr_eq(&cache.index, index);
-            if let Some(old_rect) = same_source
-                .then(|| box_preview_rect(cache.anchor, cache.cursor, bounds))
-                .flatten()
-            {
-                let mut bands = Vec::new();
-                box_rect_subtract(old_rect, new_rect, &mut bands);
-                box_rect_subtract(new_rect, old_rect, &mut bands);
-                let changed_area: f32 = bands.iter().map(|(x, y)| (y.x - x.x) * (y.y - x.y)).sum();
-                let full_area = (new_rect[2] - new_rect[0]) * (new_rect[3] - new_rect[1]);
-                // A large reversal is cheaper and simpler as a full pick.
-                if changed_area <= full_area * 0.75 {
-                    if let Some(affected) = self.box_preview_affected_handles(
-                        i, &edit_cam, bounds, &bands, view, eye, &wires,
-                    ) {
-                        affected_count = affected.len();
-                        let replacement = if bands.is_empty() {
-                            Some((Vec::new(), BoxSelectTiming::default()))
-                        } else {
-                            self.box_selection_handles_filtered(
-                                i,
-                                &edit_cam,
-                                bounds,
-                                a,
-                                p,
-                                crossing,
-                                Some(&affected),
-                            )
-                        };
-                        if let Some((hits, timing)) = replacement {
-                            if !bands.is_empty() {
-                                cache.handles.retain(|handle| !affected.contains(handle));
-                                cache.handles.extend(hits);
-                            }
-                            let ordered = if bands.is_empty() { cache.ordered_hits } else { None };
-                            cached_hits = Some((cache.handles, timing, ordered));
-                            incremental = true;
-                        }
-                    }
-                }
-            }
-        }
+        let (affected_count, cached_hits) = match (index.as_ref(), cache) {
+            (Some(index), Some(cache)) => self.update_box_preview_hits(i, &query, index, cache),
+            _ => (0, None),
+        };
+        let incremental = cached_hits.is_some();
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let (mut raw_hits, timing, mut ordered_hits) = match cached_hits {
             Some(cached) => cached,
@@ -1180,16 +1229,13 @@ impl OpenCADStudio {
     /// Broad-phase entities along the changed edges, plus fills and meshes
     /// that cannot be inferred from wire bounds alone. `None` falls back to
     /// the full, unchanged selection implementation.
-    pub(in crate::app) fn box_preview_affected_handles(
+    fn box_preview_affected_handles(
         &self,
         i: usize,
-        edit_cam: &Option<crate::scene::view::camera::Camera>,
-        bounds: iced::Rectangle,
+        query: &BoxQuery,
         bands: &[(Point, Point)],
-        view: glam::Mat4,
-        eye: glam::DVec3,
-        wires: &crate::scene::WireSet,
     ) -> Option<rustc_hash::FxHashSet<Handle>> {
+        let &BoxQuery { edit_cam, bounds, view, eye, wires, .. } = query;
         let scene = &self.tabs[i].scene;
         let mut affected = scene.box_preview_non_wire_handles();
         for &(a, b) in bands {
@@ -1251,8 +1297,8 @@ impl OpenCADStudio {
         p: iced::Point,
         crossing: bool,
     ) -> (Vec<Handle>, BoxSelectTiming) {
-        self.box_selection_handles_filtered(i, edit_cam, bounds, a, p, crossing, None)
-            .expect("an unrestricted box pick always returns a result")
+        let source = self.box_pick_source(i, edit_cam, bounds, a, p, crossing);
+        self.box_pick_hits(i, source, edit_cam.is_some(), None)
     }
 
     pub(super) fn box_selection_handles_for_commit(
@@ -1260,11 +1306,10 @@ impl OpenCADStudio {
         i: usize,
         edit_cam: &Option<crate::scene::view::camera::Camera>,
         bounds: iced::Rectangle,
-        anchor: iced::Point,
-        cursor: iced::Point,
-        crossing: bool,
+        area: PickBox,
         preview: Option<&crate::app::BoxPreviewCache>,
     ) -> (Vec<Handle>, BoxSelectTiming) {
+        let PickBox { a: anchor, p: cursor, crossing } = area;
         let tab = &self.tabs[i];
         if let Some(cache) = preview.filter(|cache| {
             edit_cam.is_none()
@@ -1299,7 +1344,27 @@ impl OpenCADStudio {
     /// When `only` is supplied, do the existing exact whole-box tests only
     /// for those entities. A source that cannot be restricted without changing
     /// its hit-test semantics signals the caller to perform a full pick.
-    pub(in crate::app) fn box_selection_handles_filtered(
+    fn box_selection_handles_filtered(
+        &self,
+        i: usize,
+        query: &BoxQuery,
+        only: &rustc_hash::FxHashSet<Handle>,
+    ) -> Option<(Vec<Handle>, BoxSelectTiming)> {
+        let &BoxQuery { edit_cam, bounds, a, p, crossing, .. } = query;
+        let mut source = self.box_pick_source(i, edit_cam, bounds, a, p, crossing);
+        if !source.candidates.retain_box_handles(only) {
+            return None;
+        }
+        source
+            .candidate_handles
+            .as_mut()?
+            .retain(|handle| only.contains(handle));
+        source.caught_copies.retain(|handle| only.contains(handle));
+        Some(self.box_pick_hits(i, source, edit_cam.is_some(), Some(only)))
+    }
+
+    /// What a box from `a` to `p` may catch, by the broad phase alone.
+    fn box_pick_source(
         &self,
         i: usize,
         edit_cam: &Option<crate::scene::view::camera::Camera>,
@@ -1307,8 +1372,7 @@ impl OpenCADStudio {
         a: iced::Point,
         p: iced::Point,
         crossing: bool,
-        only: Option<&rustc_hash::FxHashSet<Handle>>,
-    ) -> Option<(Vec<Handle>, BoxSelectTiming)> {
+    ) -> BoxPickSource {
         let (view_rot, eye, crate::scene::WireSet { wires: all_wires, points }) =
             self.pick_view(i, edit_cam, bounds);
         let world_aabb = [a, iced::Point::new(a.x, p.y), p, iced::Point::new(p.x, a.y)]
@@ -1331,13 +1395,10 @@ impl OpenCADStudio {
             );
         // A large box selection was slow and two guesses about which step
         // owns the time were both wrong, so each step is timed.
-        let elapsed = |start: Option<Instant>| {
-            start.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0)
-        };
         let mut timing = BoxSelectTiming::default();
         let t_sel = crate::perf::enabled().then(Instant::now);
         let rect = [a.x.min(p.x), a.y.min(p.y), a.x.max(p.x), a.y.max(p.y)];
-        let (mut area_candidates, mut caught_copies) = if crossing {
+        let (candidates, caught_copies) = if crossing {
             self.tabs[i].scene.interaction_crossing_box_candidates(
                 all_wires, world_aabb, rect, view_rot, eye, bounds,
             )
@@ -1347,39 +1408,62 @@ impl OpenCADStudio {
                 .interaction_box_candidates(all_wires, world_aabb, rect, view_rot, eye, bounds);
             (candidates, Vec::new())
         };
-        timing.candidates = elapsed(t_sel);
-        let t_hit = crate::perf::enabled().then(Instant::now);
+        timing.candidates = crate::perf::elapsed_ms(t_sel);
+        let hit_started = crate::perf::enabled().then(Instant::now);
+        let candidate_handles = self.tabs[i].scene.interaction_candidate_handles(&candidates);
+        BoxPickSource {
+            a,
+            p,
+            crossing,
+            area: PointArea { aabb: world_aabb, rect, view_rot, eye, bounds },
+            candidates,
+            candidate_handles,
+            caught_copies,
+            points,
+            timing,
+            hit_started,
+        }
+    }
+
+    /// The entities of `source` that the box really catches. `clip` is set in
+    /// a floating viewport; `only` leaves out all other entities.
+    fn box_pick_hits(
+        &self,
+        i: usize,
+        source: BoxPickSource,
+        clip: bool,
+        only: Option<&rustc_hash::FxHashSet<Handle>>,
+    ) -> (Vec<Handle>, BoxSelectTiming) {
+        let BoxPickSource {
+            a,
+            p,
+            crossing,
+            area,
+            candidates,
+            candidate_handles,
+            mut caught_copies,
+            points,
+            mut timing,
+            hit_started,
+        } = source;
+        let PointArea { view_rot, eye, bounds, .. } = area;
         let scene = &self.tabs[i].scene;
-        let mut candidate_handles = scene.interaction_candidate_handles(&area_candidates);
-        if let Some(only) = only {
-            if !area_candidates.retain_box_handles(only) {
-                return None;
-            }
-            candidate_handles
-                .as_mut()?
-                .retain(|handle| only.contains(handle));
-        }
-        if let Some(only) = only {
-            caught_copies.retain(|handle| only.contains(handle));
-        }
-        timing.handles = elapsed(t_hit);
+        timing.handles = crate::perf::elapsed_ms(hit_started);
         let mut handles: Vec<Handle> =
             scene::pick::hit_test::box_hit_clipped(
                 a,
                 p,
                 crossing,
-                &area_candidates,
+                &candidates,
                 view_rot,
                 eye,
                 bounds,
-                edit_cam.is_some(),
+                clip,
             )
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
                 .collect();
-        let area = PointArea { aabb: world_aabb, rect, view_rot, eye, bounds };
         handles.extend(points.handles_hit(&area, true, only, |wires| {
-            let clip = edit_cam.is_some();
             scene::pick::hit_test::box_hit_clipped(a, p, crossing, wires, view_rot, eye, bounds, clip)
                 .into_iter()
                 .filter_map(Scene::handle_from_wire_name)
@@ -1392,15 +1476,13 @@ impl OpenCADStudio {
             caught_copies.retain(|handle| !hit.contains(handle));
             handles.append(&mut caught_copies);
         }
-        timing.wires = elapsed(t_hit);
+        timing.wires = crate::perf::elapsed_ms(hit_started);
         handles.extend(scene::pick::hit_test::box_hit_hatch(
             a,
             p,
             crossing,
             &scene.visible_hatches_for_click(candidate_handles.as_ref()),
-            view_rot,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot, eye },
             candidate_handles.as_ref(),
         ));
         handles.extend(scene::pick::hit_test::box_hit_insert_hatch(
@@ -1408,12 +1490,10 @@ impl OpenCADStudio {
             p,
             crossing,
             scene.insert_hatches_for_click().as_ref(),
-            view_rot,
-            eye,
-            bounds,
+            PaneView { bounds, view_rot, eye },
             candidate_handles.as_ref(),
         ));
-        timing.hatch = elapsed(t_hit);
+        timing.hatch = crate::perf::elapsed_ms(hit_started);
         // A crossing box has already caught what its edges reach; those
         // solids need no second test against their triangles (#1872).
         let caught: Option<rustc_hash::FxHashSet<Handle>> =
@@ -1422,18 +1502,14 @@ impl OpenCADStudio {
             a,
             p,
             crossing,
-            view_rot,
-            eye,
-            bounds,
+            crate::scene::PickView { view_rot, eye, bounds },
             caught.as_ref(),
         ));
         handles.extend(scene.block_mesh_box_hit(
             a,
             p,
             crossing,
-            view_rot,
-            eye,
-            bounds,
+            crate::scene::PickView { view_rot, eye, bounds },
             caught.as_ref(),
         ));
         // Reference-only entities (API v9) are plugin-owned display geometry:
@@ -1444,8 +1520,8 @@ impl OpenCADStudio {
             // results too, so the cache only replaces affected entities.
             handles.retain(|handle| only.contains(handle));
         }
-        timing.hit = elapsed(t_hit);
-        Some((handles, timing))
+        timing.hit = crate::perf::elapsed_ms(hit_started);
+        (handles, timing)
     }
 
     pub(in crate::app) fn pick_view(
@@ -1458,24 +1534,14 @@ impl OpenCADStudio {
         glam::DVec3,
         crate::scene::WireSet,
     ) {
-        match edit_cam {
-            Some(cam) => {
-                let wires = match self.tabs[i].scene.session.active_viewport {
-                    Some(h) => self.tabs[i]
-                        .scene
-                        .model_wires_for_viewport_arc(h, bounds.height),
-                    None => self.tabs[i].scene.hit_test_wires(),
-                };
-                (cam.view_proj_rte(bounds), cam.eye(), wires)
-            }
+        let (view_rot, eye) = match edit_cam {
+            Some(cam) => (cam.view_proj_rte(bounds), cam.eye()),
             None => {
-                let (view_rot, eye) = {
-                    let c = self.tabs[i].scene.view_state.camera.borrow();
-                    (c.view_proj_rte(bounds), c.eye())
-                };
-                (view_rot, eye, self.tabs[i].scene.hit_test_wires())
+                let c = self.tabs[i].scene.view_state.camera.borrow();
+                (c.view_proj_rte(bounds), c.eye())
             }
-        }
+        };
+        (view_rot, eye, self.pane_wires(i, edit_cam, bounds))
     }
 
     /// Discrete snaps against the original geometry retained by STRETCH.
@@ -1581,6 +1647,58 @@ impl OpenCADStudio {
             return edit;
         }
 
+        let targets = self.grip_drag_targets(i, handle, grip_id, world);
+
+        if targets.is_empty() {
+            let mut edit = GripEdit::single(handle, grip_id, is_translate, world);
+            edit.axis = axis;
+            return edit;
+        }
+
+        // An axis constraint belongs to a single grip. When several coincident
+        // grips participate, let the common cursor delta drive all of them.
+        let axis = (targets.len() == 1).then_some(axis).flatten();
+
+        // A circle's quadrant grip edits its radius, as the grip menu's
+        // Radius does: Dynamic Input shows and takes the radius.
+        let radius = matches!(
+            targets.as_slice(),
+            [target] if !target.is_translate
+                && (1..=4).contains(&target.grip_id)
+                && matches!(
+                    self.tabs[i].scene.session.document.get_entity(target.handle),
+                    Some(document::EntityType::Circle(_))
+                )
+        );
+
+        GripEdit {
+            handle,
+            grip_id,
+            origin_world: world,
+            last_world: world,
+            mode: if radius {
+                GripEditMode::Radius
+            } else {
+                GripEditMode::Stretch
+            },
+            axis,
+            targets,
+            rectangle_frame: None,
+            plane: None,
+            grab: None,
+            gizmo: false,
+        }
+    }
+
+    /// The grips that a drag of this grip moves: the hot ones when it is hot,
+    /// otherwise every selected grip at the same point.
+    fn grip_drag_targets(
+        &mut self,
+        i: usize,
+        handle: Handle,
+        grip_id: usize,
+        world: glam::DVec3,
+    ) -> Vec<GripTarget> {
         let clicked_is_hot = self.tabs[i].hot_grips.contains(&(handle, grip_id));
 
         let mut targets: Vec<GripTarget> = if clicked_is_hot {
@@ -1656,46 +1774,7 @@ impl OpenCADStudio {
                 true
             }
         });
-
-        if targets.is_empty() {
-            let mut edit = GripEdit::single(handle, grip_id, is_translate, world);
-            edit.axis = axis;
-            return edit;
-        }
-
-        // An axis constraint belongs to a single grip. When several coincident
-        // grips participate, let the common cursor delta drive all of them.
-        let axis = (targets.len() == 1).then_some(axis).flatten();
-
-        // A circle's quadrant grip edits its radius, as the grip menu's
-        // Radius does: Dynamic Input shows and takes the radius.
-        let radius = matches!(
-            targets.as_slice(),
-            [target] if !target.is_translate
-                && (1..=4).contains(&target.grip_id)
-                && matches!(
-                    self.tabs[i].scene.session.document.get_entity(target.handle),
-                    Some(document::EntityType::Circle(_))
-                )
-        );
-
-        GripEdit {
-            handle,
-            grip_id,
-            origin_world: world,
-            last_world: world,
-            mode: if radius {
-                GripEditMode::Radius
-            } else {
-                GripEditMode::Stretch
-            },
-            axis,
-            targets,
-            rectangle_frame: None,
-            plane: None,
-            grab: None,
-            gizmo: false,
-        }
+        targets
     }
 
     /// Whether a clicked grip at `grip` still holds the pointer: it does until
@@ -1743,8 +1822,158 @@ impl OpenCADStudio {
         self.sync_dyn_fields();
     }
 
-    pub(in crate::app) fn update_grip_hover(&mut self, i: usize, p: iced::Point) {
+    /// The pane under the cursor, `vp_size` being the whole canvas: its
+    /// rectangle there, and its camera when it is a floating viewport.
+    pub(super) fn pane_frame(
+        &self,
+        i: usize,
+        vp_size: (f32, f32),
+    ) -> (iced::Rectangle, Option<crate::scene::view::camera::Camera>) {
+        let scene = &self.tabs[i].scene;
+        match scene.viewport_edit_frame(vp_size) {
+            Some((cam, full)) => (full, Some(cam)),
+            None => (scene.active_model_tile_bounds(vp_size.0, vp_size.1), None),
+        }
+    }
+
+    /// The wires a pane shows: those of the floating viewport `edit_cam`
+    /// belongs to, or of the current space.
+    pub(super) fn pane_wires(
+        &self,
+        i: usize,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+        bounds: iced::Rectangle,
+    ) -> scene::WireSet {
+        let scene = &self.tabs[i].scene;
+        match (edit_cam, scene.session.active_viewport) {
+            (Some(_), Some(viewport)) => scene.model_wires_for_viewport_arc(viewport, bounds.height),
+            _ => scene.hit_test_wires(),
+        }
+    }
+
+    /// How a pane shows the model: its view, its eye and the step of the
+    /// visible grid.
+    pub(super) fn pane_projection(
+        &self,
+        i: usize,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+        bounds: iced::Rectangle,
+    ) -> (glam::Mat4, glam::DVec3, f32) {
+        let [gx, gy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
+        let adaptive = self.prefs.grid_adaptive;
+        let project = |cam: &crate::scene::view::camera::Camera| {
+            let (sx, sy) = crate::ui::overlay::compute_grid_steps(
+                gx, gy, cam.distance, cam.fov_y, bounds, adaptive,
+            );
+            (cam.view_proj_rte(bounds), cam.eye(), sx.max(sy))
+        };
+        match edit_cam {
+            Some(cam) => project(cam),
+            None => project(&self.tabs[i].scene.view_state.camera.borrow()),
+        }
+    }
+
+    /// The grip of the selection under the pane point `p`: its index, its id,
+    /// whether it moves the whole object, and its world position.
+    pub(super) fn selected_grip_under(
+        &self,
+        i: usize,
+        p: Point,
+        bounds: iced::Rectangle,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+    ) -> Option<(usize, usize, bool, glam::DVec3)> {
+        // In-viewport grips are model-space; project them with the
+        // viewport camera so they hit-test where the GPU draws
+        // them. Paper-space entities use the 2-D paper transform;
+        // the model tab uses the model camera.
+        if let Some(cam) = edit_cam {
+            return find_hit_grip_rte(
+                p,
+                &self.tabs[i].selected_grips,
+                cam.view_proj_rte(bounds),
+                cam.eye(),
+                bounds,
+            );
+        }
+        let cam = self.tabs[i].scene.view_state.camera.borrow();
+        if self.tabs[i].scene.session.current_layout == "Model" {
+            return find_hit_grip(p, &self.tabs[i].selected_grips, &cam, bounds);
+        }
+        let aspect = if bounds.height > 0.0 { bounds.width / bounds.height } else { 1.0 };
+        let half_h = cam.ortho_size();
+        let half_w = half_h * aspect;
+        find_hit_grip_paper(
+            p,
+            &self.tabs[i].selected_grips,
+            cam.target.x as f32,
+            cam.target.y as f32,
+            half_w,
+            half_h,
+            bounds,
+        )
+    }
+
+    /// The grip of the selection under the canvas point `p`.
+    fn hovered_selected_grip(&self, i: usize, p: Point) -> Option<(usize, usize, bool, glam::DVec3)> {
+        let vp_size = self.tabs[i].scene.selection.borrow().view.vp_size;
+        if self.tabs[i].active_block_edit_session().is_some()
+            && self.tabs[i].selected_authoring.is_some()
+        {
+            let canvas = iced::Rectangle::new(Point::ORIGIN, iced::Size::new(vp_size.0, vp_size.1));
+            return self.authoring_grip_hit(p, canvas);
+        }
+        // With the model split into tiles the grips are drawn in the
+        // active tile: test them there, as a click does. In-viewport grips
+        // are model-space, in the viewport's own rect.
+        let (pane, edit_cam) = self.pane_frame(i, vp_size);
+        let local = Point::new(p.x - pane.x, p.y - pane.y);
+        let bounds = iced::Rectangle::new(Point::ORIGIN, pane.size());
+        self.selected_grip_under(i, local, bounds, &edit_cam)
+    }
+
+    /// Opens the menu of a grip that the cursor has rested on.
+    fn open_hovered_grip_popup(&mut self, i: usize, handle: Handle, grip_id: usize, p: Point) {
         const HOVER_OPEN_MS: u128 = 1_000;
+        // Open popup once dwell crosses the threshold. The visibility
+        // grip has its own click-to-open dropdown, so it gets no
+        // hover grip-menu. A group's centre grip only moves the whole
+        // group: its owner is just the first member, whose own menu
+        // (a polyline's Add / Remove Vertex) does not apply.
+        if self.grip_edit.grip_popup.is_none()
+            && grip_id != crate::scene::GROUP_GRIP_ID
+            && grip_id != crate::app::visibility::VIS_GRIP_ID
+            && grip_id != crate::app::visibility::TABLE_GRIP_ID
+            && grip_id != crate::app::visibility::LOOKUP_GRIP_ID
+            && !crate::app::block_actions::is_test_grip(grip_id)
+            && !crate::app::block_authoring_edit::is_editor_grip(grip_id)
+            && self
+                .grip_edit.grip_hover
+                .as_ref()
+                .is_some_and(|h| h.started.elapsed().as_millis() >= HOVER_OPEN_MS)
+        {
+            let entity_opt = self.tabs[i].scene.session.document.get_entity(handle);
+            if let Some(e) = entity_opt {
+                use crate::entities::traits::EntityTypeOps;
+                let items = e.grip_menu(grip_id);
+                if !items.is_empty() {
+                    let selected = items
+                        .iter()
+                        .position(|item| item.label.starts_with('✓'))
+                        .unwrap_or(0);
+                    self.grip_edit.grip_popup = Some(crate::app::GripPopup {
+                        handle,
+                        grip_id,
+                        anchor: p,
+                        items,
+                        selected,
+                        pinned: false,
+                    });
+                }
+            }
+        }
+    }
+
+    pub(in crate::app) fn update_grip_hover(&mut self, i: usize, p: iced::Point) {
         const POPUP_DISMISS_PX: f32 = 80.0;
         // API v11: plugin-declared custom grips hover-highlight through the
         // same pipeline — and, per the always-visible policy, they hover
@@ -1772,68 +2001,7 @@ impl OpenCADStudio {
             self.grip_edit.grip_popup = None;
             return;
         }
-        let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: vw,
-            height: vh,
-        };
-        let is_paper = self.tabs[i].scene.session.current_layout != "Model";
-        // In-viewport grips are model-space — project with the viewport camera
-        // at the viewport's own rect; the cursor is mapped into that rect.
-        let edit_frame = self.tabs[i].scene.viewport_edit_frame((vw, vh));
-        let hit = if self.tabs[i].active_block_edit_session().is_some()
-            && self.tabs[i].selected_authoring.is_some()
-        {
-            self.authoring_grip_hit(p, bounds)
-        } else if let Some((cam, full)) = &edit_frame {
-            let local = iced::Rectangle {
-                x: 0.0,
-                y: 0.0,
-                width: full.width,
-                height: full.height,
-            };
-            let p_local = iced::Point::new(p.x - full.x, p.y - full.y);
-            find_hit_grip_rte(
-                p_local,
-                &self.tabs[i].selected_grips,
-                cam.view_proj_rte(local),
-                cam.eye(),
-                local,
-            )
-        } else if is_paper {
-            let cam = self.tabs[i].scene.view_state.camera.borrow();
-            let aspect = if vh > 0.0 { vw / vh } else { 1.0 };
-            let half_h = cam.ortho_size();
-            let half_w = half_h * aspect;
-            let tx = cam.target.x as f32;
-            let ty = cam.target.y as f32;
-            drop(cam);
-            find_hit_grip_paper(
-                p,
-                &self.tabs[i].selected_grips,
-                tx,
-                ty,
-                half_w,
-                half_h,
-                bounds,
-            )
-        } else {
-            // With the model split into tiles the grips are drawn in the
-            // active tile: test them there, as a click does.
-            let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
-            let local = iced::Rectangle {
-                x: 0.0,
-                y: 0.0,
-                width: tile.width,
-                height: tile.height,
-            };
-            let p_local = iced::Point::new(p.x - tile.x, p.y - tile.y);
-            let cam = self.tabs[i].scene.view_state.camera.borrow();
-            find_hit_grip(p_local, &self.tabs[i].selected_grips, &cam, local)
-        };
-        match hit {
+        match self.hovered_selected_grip(i, p) {
             Some((grip_index, grip_id, _, _)) => {
                 let Some(&handle) = self.tabs[i].selected_grip_handles.get(grip_index) else {
                     self.grip_edit.grip_hover = None;
@@ -1857,43 +2025,7 @@ impl OpenCADStudio {
                 } else if let Some(h) = self.grip_edit.grip_hover.as_mut() {
                     h.screen = p;
                 }
-                // Open popup once dwell crosses the threshold. The visibility
-                // grip has its own click-to-open dropdown, so it gets no
-                // hover grip-menu. A group's centre grip only moves the whole
-                // group: its owner is just the first member, whose own menu
-                // (a polyline's Add / Remove Vertex) does not apply.
-                if self.grip_edit.grip_popup.is_none()
-                    && grip_id != crate::scene::GROUP_GRIP_ID
-                    && grip_id != crate::app::visibility::VIS_GRIP_ID
-                    && grip_id != crate::app::visibility::TABLE_GRIP_ID
-                    && grip_id != crate::app::visibility::LOOKUP_GRIP_ID
-                    && !crate::app::block_actions::is_test_grip(grip_id)
-                    && !crate::app::block_authoring_edit::is_editor_grip(grip_id)
-                    && self
-                        .grip_edit.grip_hover
-                        .as_ref()
-                        .is_some_and(|h| h.started.elapsed().as_millis() >= HOVER_OPEN_MS)
-                {
-                    let entity_opt = self.tabs[i].scene.session.document.get_entity(handle);
-                    if let Some(e) = entity_opt {
-                        use crate::entities::traits::EntityTypeOps;
-                        let items = e.grip_menu(grip_id);
-                        if !items.is_empty() {
-                            let selected = items
-                                .iter()
-                                .position(|item| item.label.starts_with('✓'))
-                                .unwrap_or(0);
-                            self.grip_edit.grip_popup = Some(crate::app::GripPopup {
-                                handle,
-                                grip_id,
-                                anchor: p,
-                                items,
-                                selected,
-                                pinned: false,
-                            });
-                        }
-                    }
-                }
+                self.open_hovered_grip_popup(i, handle, grip_id, p);
             }
             None => {
                 self.grip_edit.grip_hover = None;
@@ -1907,5 +2039,4 @@ impl OpenCADStudio {
             }
         }
     }
-
 }

@@ -966,6 +966,8 @@ mod tests {
         let mut scene = Scene::new();
         let source = circle(&mut scene, 0.0, 0.0);
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns,
             rows,
             column_spacing: 20.0,

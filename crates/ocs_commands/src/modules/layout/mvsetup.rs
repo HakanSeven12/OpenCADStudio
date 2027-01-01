@@ -393,6 +393,16 @@ impl CadCommand for MvsetupCommand {
     fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for MvsetupCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::SecondCorner)
+    }
 }
 
 impl crate::command::EntityPickOptions for MvsetupCommand {

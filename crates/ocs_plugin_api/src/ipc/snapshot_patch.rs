@@ -197,8 +197,8 @@ impl SnapshotCache {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_ready(&self, doc: Document) -> Result<(), Document> {
-        self.ready.set(doc)
+    pub(crate) fn set_ready(&self, doc: Document) {
+        let _ = self.ready.set(doc);
     }
 
     /// The cached drawing, or what `fetch` answers. A failed fetch is not
@@ -473,7 +473,7 @@ mod tests {
         cache.queue_refresh(&[h1]);
         assert!(!cache.is_populated());
 
-        let _ = cache.set_ready(doc);
+        cache.set_ready(doc);
         assert!(cache.is_populated());
         assert!(cache.has_entity(h1));
         assert!(!cache.has_entity(h2));
@@ -503,7 +503,7 @@ mod tests {
             p.location.x = 7.0;
         }
         let mut cache = SnapshotCache::new();
-        let _ = cache.set_ready(doc);
+        cache.set_ready(doc);
         cache.queue_refresh(&[h1, h1]);
 
         let mut fetch_calls = 0usize;

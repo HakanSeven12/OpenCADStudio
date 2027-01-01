@@ -10,11 +10,61 @@ mod storage;
 mod texture;
 
 use super::device_capabilities::DeviceCapabilities;
-use crate::scene::model::hatch_model::HatchModel;
+use crate::scene::model::hatch_model::{GradientContours, GradientKind, HatchModel, HatchPattern};
 use iced::wgpu;
 
 use storage::StorageHatchBatch;
 use texture::TextureHatch;
+
+/// A gradient fill as `gradient.wgsl` draws it: its [`GradientContours`] on
+/// the points the fill is drawn at, and the colours at their two ends.
+#[derive(Clone, Copy, Debug, Default)]
+struct GradientShape {
+    mode: u32,
+    shape: [f32; 4],
+    across: f32,
+    colors: [[f32; 4]; 2],
+}
+
+impl GradientShape {
+    /// The gradient of `hatch`; its first colour for a fill that has none, or
+    /// no area for one.
+    fn of(hatch: &HatchModel) -> Self {
+        let first = Self { mode: 1, colors: [hatch.color; 2], ..Self::default() };
+        let HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, .. } = hatch.pattern else {
+            return first;
+        };
+        let Some(frame) = hatch.drawn_gradient_box(angle_deg) else {
+            return first;
+        };
+        let colors = [0.0, 1.0].map(|share| {
+            let second = kind.blend(invert, shift, share) as f32;
+            std::array::from_fn(|i| hatch.color[i] + (color2[i] - hatch.color[i]) * second)
+        });
+        // The middle of the frame along and across the angle.
+        let [x, y] = frame.center;
+        let middle = [x * frame.cos + y * frame.sin, y * frame.cos - x * frame.sin];
+        // Points times `per` along the angle, less `from`.
+        let along = |per: f64, from: f64| [frame.cos * per, frame.sin * per, (middle[0] + from) * per];
+        let (mode, [a, b, c, d], across) = match frame.contours(kind, shift) {
+            GradientContours::Lines { start, peak, end } => {
+                let [a, b, c] = along(1.0 / (peak - start), start);
+                let back = if end > peak { (peak - start) / (end - peak) } else { 0.0 };
+                let mode = if kind == GradientKind::Linear { 2 } else { 3 };
+                (mode, [a, b, c, back], 0.0)
+            }
+            GradientContours::Circles { center: [u, w], radius } => {
+                let [x, y] = frame.local(u, w);
+                (4, [x, y, 1.0 / radius, 0.0], 0.0)
+            }
+            GradientContours::Parabolas { axis, start, reach, bend } => {
+                let [a, b, c] = along((bend / reach).sqrt(), axis);
+                (5, [a, b, c, (start + middle[1]) / reach], 1.0 / (bend * reach).sqrt())
+            }
+        };
+        Self { mode, shape: [a, b, c, d].map(|v| v as f32), across: across as f32, colors }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HatchBackendKind {
@@ -545,6 +595,85 @@ pub(super) fn dot_corner(local: u32, indices: &[u32]) -> u32 {
     }
 }
 
+/// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
+/// fill out, 1 draws its triangles, 2 its dot. The first placement of a
+/// batch with sources of its own draws by its source's state.
+fn refresh_visibility(
+    batch: &mut StorageHatchBatch,
+    queue: &wgpu::Queue,
+    state: &mut impl FnMut([f64; 4], [f64; 4]) -> u32,
+) -> usize {
+    for index in 0..batch.unique_source_count {
+        batch.source_visibility[index] = state(batch.source_aabbs[index], batch.source_sizes[index]);
+    }
+    for index in batch.unique_source_count..batch.source_visibility.len() {
+        batch.source_visibility[index] = 1;
+    }
+    for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
+        batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
+            1
+        } else {
+            state(aabb, batch.instance_sizes[index])
+        };
+    }
+    batch.upload_visibility(queue);
+    batch.instance_aabbs.len() + batch.unique_source_count
+}
+
+#[cfg(test)]
+mod gradient_shape_tests {
+    use super::*;
+
+    /// `gradient_blend` of `gradient.wgsl`.
+    fn gradient_blend(gradient: &GradientShape, [x, y]: [f64; 2]) -> f64 {
+        let [a, b, c, d] = gradient.shape.map(f64::from);
+        let along = x * a + y * b - c;
+        let share = match gradient.mode {
+            4 => 1.0 - (x - a).hypot(y - b) * c,
+            5 => d - (y * a - x * b) * f64::from(gradient.across) - along * along,
+            _ => along.min(1.0 - (along - 1.0) * d),
+        };
+        let share = share.clamp(0.0, 1.0);
+        if gradient.mode == 2 { share } else { (std::f64::consts::FRAC_PI_2 * share).sin() }
+    }
+
+    /// The packed shapes give the colours of a plot; the shader itself is
+    /// measured in `hatch_gradient_tests`, which needs a GPU.
+    #[test]
+    fn the_packed_shapes_are_those_of_a_plot() {
+        let base = crate::scene::pipeline::hatch_tone_tests::lines_hatch(3.0);
+        for (kind, invert) in GradientKind::CHOICES {
+            for (angle_deg, shift) in [(0.0, 0.0), (90.0, 0.0), (30.0, 0.4), (215.0, 1.0)] {
+                let hatch = HatchModel {
+                    boundary: vec![[10.0, 5.0], [90.0, 5.0], [80.0, 45.0], [10.0, 35.0]].into(),
+                    pattern: HatchPattern::Gradient {
+                        angle_deg,
+                        color2: [1.0; 4],
+                        kind,
+                        invert,
+                        shift,
+                        frame: None,
+                    },
+                    color: [0.0, 0.0, 0.0, 1.0],
+                    ..base.clone()
+                };
+                let packed = GradientShape::of(&hatch);
+                let [from, to] = packed.colors.map(|color| f64::from(color[0]));
+                let frame = hatch.gradient_box(angle_deg).unwrap();
+                for at in [[10.0, 5.0], [50.0, 25.0], [85.0, 10.0], [20.0, 35.0], [79.0, 44.0]] {
+                    let [u, w] = frame.along(at);
+                    let plotted = frame.mix(kind, invert, shift, u, w);
+                    let shown = from + (to - from) * gradient_blend(&packed, at);
+                    assert!(
+                        (shown - plotted).abs() < 1e-4,
+                        "{kind:?} {invert} {angle_deg}° shift {shift} at {at:?}: {shown}, not {plotted}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DeviceCapabilities, HatchBackendKind};
@@ -587,7 +716,9 @@ mod tests {
             _ => [-1.0, -1.0],
         };
         indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .filter(|t| {
                 let [a, b, c] = [place(t[0]), place(t[1]), place(t[2])];
                 ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() > 1e-6
@@ -627,18 +758,20 @@ mod tests {
             let mut indices = mesh_of(&outline);
             assert!(indices.len() >= 3);
             let mut before: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
                     t.sort();
                     t
                 })
                 .collect();
             super::dot_ready_mesh(&mut indices);
             let mut after: Vec<[u32; 3]> = indices
-                .chunks_exact(3)
-                .map(|t| {
-                    let mut t = [t[0], t[1], t[2]];
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&(mut t)| {
                     t.sort();
                     t
                 })
@@ -666,29 +799,4 @@ mod tests {
         assert_eq!(&inner[0..3], &[5, 0, 3], "a corner triangle leads");
         assert_eq!(dot_triangles(&inner), 1);
     }
-}
-
-/// Work out `batch`'s fill states with `state` and upload them: 0 leaves a
-/// fill out, 1 draws its triangles, 2 its dot. The first placement of a
-/// batch with sources of its own draws by its source's state.
-fn refresh_visibility(
-    batch: &mut StorageHatchBatch,
-    queue: &wgpu::Queue,
-    state: &mut impl FnMut([f64; 4], [f64; 4]) -> u32,
-) -> usize {
-    for index in 0..batch.unique_source_count {
-        batch.source_visibility[index] = state(batch.source_aabbs[index], batch.source_sizes[index]);
-    }
-    for index in batch.unique_source_count..batch.source_visibility.len() {
-        batch.source_visibility[index] = 1;
-    }
-    for (index, aabb) in batch.instance_aabbs.iter().copied().enumerate() {
-        batch.placements[index].visible = if index == 0 && batch.unique_source_count > 0 {
-            1
-        } else {
-            state(aabb, batch.instance_sizes[index])
-        };
-    }
-    batch.upload_visibility(queue);
-    batch.instance_aabbs.len() + batch.unique_source_count
 }

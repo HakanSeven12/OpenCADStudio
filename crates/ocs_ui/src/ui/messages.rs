@@ -1248,6 +1248,10 @@ pub enum LayoutMsg {
     Settled,
     /// Switch to a named layout ("Model" or paper space layout name).
     Switch(String),
+    /// A click on a layout's tab: opens it, or with Ctrl or Shift selects.
+    TabPress(String),
+    /// A right click on a layout's tab, whose menu opens.
+    TabRightPress(String),
     /// Move a paper layout before/after another paper layout.
     Reorder {
         from: String,
@@ -1258,12 +1262,32 @@ pub enum LayoutMsg {
     Create,
     /// Copy the named layout, its page setup and paper-space objects.
     Copy(String),
+    /// Copy these layouts in one step.
+    CopyMany(Vec<String>),
     /// Open the named layout's page setup.
     PageSetup(String),
+    /// Open the page setup of `clicked`, for all the layouts `all`.
+    PageSetupMany { clicked: String, all: Vec<String> },
     /// Plot the named layout.
     Plot(String),
+    /// Open Print All with these layouts ticked.
+    PlotMany(Vec<String>),
+    /// Go to the layout and write it to a drawing of its own.
+    Export(String),
+    /// Ask for a folder and write each of these layouts to a drawing in it.
+    ExportMany(Vec<String>),
+    /// The folder for the layouts of the drawing with the id `tab`.
+    ExportTo {
+        tab: u64,
+        layouts: Vec<String>,
+        folder: std::path::PathBuf,
+    },
+    /// One layout of an export is done; the next one starts.
+    ExportStep,
     /// Delete the named paper space layout (Model cannot be deleted).
     Delete(String),
+    /// Delete these paper space layouts in one step.
+    DeleteMany(Vec<String>),
     /// Begin inline rename for the given layout tab.
     RenameStart(String),
     /// Live-update the rename text input buffer.
@@ -1983,6 +2007,21 @@ pub enum ImageMsg {
     EmbedRead(u64, u64, Result<crate::io::ole_embed::EmbeddedImage, String>),
     /// Result of the embedded-image picker: bytes prepared for an OLE2FRAME.
     EmbedPickResult(Result<crate::io::ole_embed::EmbeddedImage, String>),
+    /// Worker result for IMAGEBIND.
+    BindRead(Box<ImageBind>),
+}
+
+/// What the worker of IMAGEBIND gives back.
+#[derive(Debug, Clone)]
+pub struct ImageBind {
+    /// The drawing, and its generation when the worker started.
+    pub tab_id: u64,
+    pub generation: u64,
+    /// Every image of the drawing was asked for, not the selected ones.
+    pub all: bool,
+    /// What to say about the images that the worker did not get.
+    pub left: Vec<String>,
+    pub outcome: crate::io::image_store::Outcome,
 }
 
 /// Picking a PDF to attach or import: the messages it sends the application.

@@ -28,6 +28,15 @@ use ocs_model::entities::civil::{drawing_point, engine_tin, metres_per_unit};
 
 use super::surface_tie::{self as tie, Corners, Spec as Station, TieSettings, TieSide, Tried, SAME};
 
+mod group_surface;
+use group_surface::rebuild;
+pub use group_surface::{
+    clear_group_surface, group_settings, group_surfaces, rebuild_group_surface, set_group_surfaces,
+};
+
+mod rings;
+use rings::{Frame, ring_points, ring_points_by};
+
 /// The application name under which a grading, an infill and a grading
 /// group's surface link keep what they are made from.
 pub const GRADING_APP: &str = "OCS_GRADING";
@@ -95,6 +104,10 @@ pub struct Spec {
     pub range: Option<(f64, f64)>,
 }
 
+/// A center marker, the second face's if there is one, and the daylight they
+/// stand for.
+pub type LinkAnchor = ([f64; 3], Option<[f64; 3]>, Vec<[f64; 3]>);
+
 /// A grading: its footprint, the grading group record it belongs to, the
 /// criteria name it was made with, and how.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,7 +124,7 @@ pub struct Link {
     /// marker (and its second face's, if it kept one), with the daylight
     /// it stood for: the markers stay there (and a record written again
     /// keeps them) while the grading's daylight is that one.
-    pub anchor: Option<([f64; 3], Option<[f64; 3]>, Vec<[f64; 3]>)>,
+    pub anchor: Option<LinkAnchor>,
     /// The handles the grading's record held when it was opened as this
     /// grading: written again, the record takes them back.
     pub kept: Option<c3d::create::GradingHandles>,
@@ -206,6 +219,47 @@ pub fn link_of(entity: &EntityType) -> Option<Link> {
 fn record_link_of(entity: &EntityType) -> Option<Link> {
     tie::arch(entity).filter(|a| a.dxf_name == "AECC_GRADING")?;
     link_in(kept(entity, GRADING)?)
+}
+
+/// What a change to a grading shown for a record kept as it is says: the
+/// record writer would not write its group back (see [`adopt_real_gradings`]).
+pub const KEPT_REFUSAL: &str = "This feature line's site keeps gradings that cannot be written again yet. The change was not made.";
+
+/// XDATA application of a record (and of its lines) hidden while a grading
+/// is shown for it: names that grading. It never reaches a file.
+const SHOWN_APP: &str = "OCS_GRADING_SHOWN";
+
+/// The grading shown for `entity`, a hidden record or a line of one.
+fn shown_as(entity: &EntityType) -> Option<Handle> {
+    let record = entity.common().extended_data.records().iter().find(|r| r.application_name == SHOWN_APP)?;
+    match record.values.first()? {
+        XDataValue::Handle(h) => Some(*h),
+        _ => None,
+    }
+}
+
+/// Whether the grading `member` with link `link` is shown for a record that
+/// stays the drawing's (see [`adopt_real_gradings`]). A copy of it is not:
+/// the record names the grading shown for it.
+fn is_shown(document: &Document, member: Handle, link: &Link) -> bool {
+    link.kept.as_ref().and_then(|k| document.get_entity(k.grading)).and_then(shown_as) == Some(member)
+}
+
+/// The entities of the record a grading is shown for (see [`is_shown`]):
+/// the record and its daylight's and projections' feature lines.
+fn record_entities(kept: &c3d::create::GradingHandles) -> impl Iterator<Item = Handle> + '_ {
+    std::iter::once(kept.grading).chain(kept.lines.iter().copied())
+}
+
+/// Whether grading `member` is shown for a record kept as it is: it cannot
+/// be changed, moved to another group or removed.
+pub fn kept_as_record(document: &Document, member: Handle) -> bool {
+    document.get_entity(member).and_then(link_of).is_some_and(|l| is_shown(document, member, &l))
+}
+
+/// Whether grading group `group` keeps a record shown as a grading.
+fn group_kept_as_record(document: &Document, group: Handle) -> bool {
+    members_of(document, group).into_iter().any(|m| kept_as_record(document, m))
 }
 
 fn link_in(mut r: Reader<'_>) -> Option<Link> {
@@ -622,6 +676,7 @@ fn try_all(aim: &Aim, spec: &Spec, settings: &TieSettings, stations: &[Station],
 ///   angle step asks for (29 over a right angle at 3°, 14 over half);
 /// - their elevations lie on a straight grade between the two, by the
 ///   length along the target line.
+///
 /// `fan` holds each projection's share of the turn; `ray` turns a share
 /// into a direction from the corner `corner`, `pieces` is the turn over
 /// the fan's angle step.
@@ -650,7 +705,7 @@ fn corner_elevations(
     let n = fan.len();
     // The points kept on the surface: the ends, a projection on an edge,
     // and where the target line crosses one between two projections.
-    let mut keys: Vec<(f64, ocs_tin::BatterOutcome)> = vec![fan[0].clone()];
+    let mut keys: Vec<(f64, ocs_tin::BatterOutcome)> = vec![fan[0]];
     for k in 0..n - 1 {
         if k > 0 {
             // A point on an edge: a short piece across it crosses the edge.
@@ -658,7 +713,7 @@ fn corner_elevations(
             let l = (b.x - a.x).hypot(b.y - a.y).max(1e-12);
             let (ux, uy) = ((b.x - a.x) / l * 1e-4, (b.y - a.y) / l * 1e-4);
             if crosses(ocs_tin::Vector3::new(p[k].x - ux, p[k].y - uy, 0.0), ocs_tin::Vector3::new(p[k].x + ux, p[k].y + uy, 0.0)) {
-                keys.push(fan[k].clone());
+                keys.push(fan[k]);
                 continue;
             }
         }
@@ -681,8 +736,8 @@ fn corner_elevations(
             keys.push((t, o));
         }
     }
-    keys.push(fan[n - 1].clone());
-    let mut out = vec![keys[0].clone()];
+    keys.push(fan[n - 1]);
+    let mut out = vec![keys[0]];
     for w in keys.windows(2) {
         let ((t0, o0), (t1, o1)) = (&w[0], &w[1]);
         let (Some(a), Some(b)) = (at(o0), at(o1)) else { return Ok(fan) };
@@ -728,7 +783,7 @@ fn corner_elevations(
                 }),
             ));
         }
-        out.push((*t1, o1.clone()));
+        out.push((*t1, *o1));
     }
     Ok(out)
 }
@@ -767,7 +822,7 @@ fn ray_on_circle(from: (f64, f64), u: (f64, f64), c: (f64, f64), r: f64) -> Opti
     let k = fx * u.0 + fy * u.1;
     let d = k * k - (fx * fx + fy * fy - r * r);
     let t = -k + d.max(0.0).sqrt();
-    (d >= -1e-9 && t > 0.0).then(|| (from.0 + t * u.0, from.1 + t * u.1))
+    (d >= -1e-9 && t > 0.0).then_some((from.0 + t * u.0, from.1 + t * u.1))
 }
 
 /// Where a projection starts.
@@ -1194,7 +1249,7 @@ fn place(document: &mut Document, name: String, record: Handle, layer: &str, val
 fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleComponent; 2]> {
     let plan = c3d::grading_style_settings(document, style_named(document, name)?)?.lists.into_iter().next()?;
     // Components: center marker, daylight line, projection lines, ...
-    Some([plan.get(1)?.clone(), plan.get(2)?.clone()])
+    Some([*plan.get(1)?, *plan.get(2)?])
 }
 
 fn style_named(document: &Document, name: &str) -> Option<Handle> {
@@ -1209,7 +1264,7 @@ fn style_named(document: &Document, name: &str) -> Option<Handle> {
 fn style_marker(document: &Document, name: &str) -> Option<(c3d::ParcelStyleComponent, ocs_model::entities::proxy_graphics::MarkerSize)> {
     let style = style_named(document, name)?;
     let plan = c3d::grading_style_settings(document, style)?.lists.into_iter().next()?;
-    Some((plan.first()?.clone(), ocs_model::entities::civil::grading_marker_size(document, style)?))
+    Some((*plan.first()?, ocs_model::entities::civil::grading_marker_size(document, style)?))
 }
 
 /// Where a grading's center marker stands: its first face's label point
@@ -1384,7 +1439,7 @@ fn label_point(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
             samples
                 .iter()
                 .filter(|s| s.1 >= top - tol)
-                .min_by(|x, y| (x.0.abs(), -x.0.signum()).partial_cmp(&(y.0.abs(), -y.0.signum())).unwrap())
+                .min_by(|x, y| x.0.abs().total_cmp(&y.0.abs()).then(y.0.signum().total_cmp(&x.0.signum())))
                 .map_or(peak, |s| s.0)
         };
         if best.is_none_or(|b| top > b.0 + 1e-9 * scale) {
@@ -1528,6 +1583,9 @@ fn make(document: &mut Document, link: Link, layer: &str) -> Result<Handle, Stri
 fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
     let entity = document.get_entity(insert).ok_or("the grading is gone")?;
     let link = link_of(entity).ok_or("not a grading")?;
+    if is_shown(document, insert, &link) {
+        return Err(KEPT_REFUSAL.into());
+    }
     let layer = entity.common().layer.clone();
     let record = tie::record_of(document, insert).ok_or("the grading's block is gone")?;
     let graded = work_out(document, &link)?;
@@ -1598,8 +1656,7 @@ fn spurs_in(ring: &[Vector3], lines: &[Vec<Vector3>]) -> Vec<(Vector3, Vector3)>
     let same = |p: Vector3, q: Vector3| (p.x - q.x).hypot(p.y - q.y) <= NEAR;
     let mut reached: Vec<Vector3> = Vec::new();
     let mut out = Vec::new();
-    loop {
-        let Some(k) = inside.iter().position(|(a, b)| [a, b].iter().any(|p| on_outline(**p) || reached.iter().any(|r| same(*r, **p)))) else { break };
+    while let Some(k) = inside.iter().position(|(a, b)| [a, b].iter().any(|p| on_outline(**p) || reached.iter().any(|r| same(*r, **p)))) {
         let (a, b) = inside.swap_remove(k);
         reached.extend([a, b]);
         out.push((a, b));
@@ -1782,6 +1839,9 @@ fn region_round(lines: &[Vec<Vector3>], pick: [f64; 2]) -> Option<Vec<Vector3>> 
 /// group's footprints and target lines bound. `Ok(None)`: no closed area
 /// there (measured: the command then ends without a message).
 pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str, style: &str) -> Result<Option<Handle>, String> {
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     // Graded or filled already: nothing to fill. A record's faces (an
     // infill record's among them) by their rings, so the hole a closed
     // footprint's grading leaves (an area it surrounds) stays free.
@@ -1948,13 +2008,17 @@ fn group_of(entity: &EntityType) -> Option<Handle> {
     link_of(entity).map(|l| l.group).or_else(|| infill_of(entity).map(|i| i.group))
 }
 
-/// Removes the reference `member`, its block and the block's contents.
+/// Removes the reference `member`, its block and the block's contents (the
+/// block stays while a copy of the reference draws it).
 fn remove_member(document: &mut Document, member: Handle) {
     let Some(EntityType::Insert(insert)) = document.get_entity(member) else {
         return;
     };
     let name = insert.block_name.clone();
     document.remove_entity(member);
+    if document.entities().any(|e| matches!(e, EntityType::Insert(i) if i.block_name == name)) {
+        return;
+    }
     if let Some(record) = document.block_records.remove(&name) {
         let mut owned = record.entity_handles.clone();
         owned.push(record.block_entity_handle);
@@ -1972,6 +2036,9 @@ fn remove_member(document: &mut Document, member: Handle) {
 /// changed, when the grading cannot be worked out so.
 pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(), String> {
     let old = document.get_entity(insert).and_then(link_of).ok_or("not a grading")?;
+    if is_shown(document, insert, &old) || group_kept_as_record(document, link.group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     work_out(document, &link)?;
     let group = link.group;
     crate::entities::dispatch::set_entity_xdata(document, insert, GRADING_APP, Some(xdata_of(&link)));
@@ -1985,7 +2052,12 @@ pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(
 
 /// Draws again every grading with style `name` (its components changed).
 pub fn restyle(document: &mut Document, name: &str) -> Result<(), String> {
-    let gradings: Vec<Handle> = document.entities().filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name))).map(|e| e.common().handle).collect();
+    // One shown for a record kept as it is stays as it was drawn.
+    let gradings: Vec<Handle> = document
+        .entities()
+        .filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name) && !is_shown(document, e.common().handle, &l)))
+        .map(|e| e.common().handle)
+        .collect();
     gradings.into_iter().try_for_each(|g| update(document, g))
 }
 
@@ -1996,6 +2068,9 @@ pub fn move_to_group(document: &mut Document, member: Handle, group: Handle) -> 
         return set_link(document, member, Link { group, ..link });
     }
     let infill = infill_of(entity).ok_or("not a grading or an infill")?;
+    if group_kept_as_record(document, group) || group_kept_as_record(document, infill.group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     crate::entities::dispatch::set_entity_xdata(document, member, GRADING_APP, Some(infill_values(&Infill { group, ..infill.clone() })));
     rebuild(document, group)?;
     rebuild(document, infill.group).map(|_| ())
@@ -2060,9 +2135,12 @@ pub fn grading_round(document: &Document, footprint: Handle, side: Side, chainag
     side_ranges(document, footprint, side, total).into_iter().find(|r| r.1 - SAME <= chainage && chainage <= r.2 + SAME).map(|r| r.0)
 }
 
+/// A grading beside a place, with the chainage it ends or starts at.
+pub type Neighbour = (Handle, f64);
+
 /// The gradings on `side` of `footprint` ending before `chainage` (the
 /// nearest, with its end) and starting after it (with its start).
-pub fn neighbours(document: &Document, footprint: Handle, side: Side, chainage: f64) -> (Option<(Handle, f64)>, Option<(Handle, f64)>) {
+pub fn neighbours(document: &Document, footprint: Handle, side: Side, chainage: f64) -> (Option<Neighbour>, Option<Neighbour>) {
     let Some((total, _)) = footprint_length(document, footprint) else { return (None, None) };
     let ranges = side_ranges(document, footprint, side, total);
     let before = ranges.iter().filter(|r| r.2 <= chainage + SAME).max_by(|a, b| a.2.total_cmp(&b.2)).map(|r| (r.0, r.2));
@@ -2079,6 +2157,9 @@ pub fn split_at(document: &mut Document, footprint: Handle, side: Side, values: 
     let (total, _) = footprint_length(document, footprint).ok_or("the footprint cannot be read")?;
     let Some(grading) = grading_round(document, footprint, side, values[0]) else { return Ok(Vec::new()) };
     let link = document.get_entity(grading).and_then(link_of).ok_or("not a grading")?;
+    if is_shown(document, grading, &link) {
+        return Err(KEPT_REFUSAL.into());
+    }
     let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
     let (first, last) = (values_at(document, &link, lo)?, values_at(document, &link, hi)?);
     let piece = |from: [f64; 3], to: [f64; 3]| Link { spec: Spec { target: Target::Ramp(from, to), range: Some((from[0], to[0])), ..link.spec }, ..link.clone() };
@@ -2123,6 +2204,9 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
         .get_entity(member)
         .and_then(group_of)
         .ok_or("not a grading or an infill")?;
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     remove_member(document, member);
     rebuild(document, group).map(|_| ())
 }
@@ -2279,8 +2363,8 @@ fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> 
         [] => return None,
         [m] => (m, None),
         _ => {
-            let by = |t: Vector2| *start.iter().min_by(|p, q| across(t)(p).total_cmp(&across(t)(q))).unwrap();
-            (by(segments[0].tangent), Some(by(segments.last()?.tangent)))
+            let by = |t: Vector2| start.iter().min_by(|p, q| across(t)(p).total_cmp(&across(t)(q))).copied();
+            (by(segments[0].tangent)?, by(segments.last()?.tangent))
         }
     };
     let mut points = vec![first];
@@ -2372,6 +2456,21 @@ pub fn count_left_as_blocks<T>(save: impl FnOnce() -> T) -> (T, usize) {
 
 /// The gradings' part of [`write_real_gradings`].
 fn write_grading_records(document: &mut Document) {
+    // A grading shown for a record kept as it is goes; the record is
+    // written as it came, seen again also when its grading is gone.
+    let hidden: Vec<(Handle, Handle)> = document.entities().filter_map(|e| shown_as(e).map(|insert| (e.common().handle, insert))).collect();
+    for &(record, insert) in &hidden {
+        remove_member(document, insert);
+        crate::entities::dispatch::set_entity_xdata(document, record, SHOWN_APP, None);
+        if let Some(e) = document.get_entity_mut(record) {
+            e.common_mut().invisible = false;
+        }
+    }
+    if !hidden.is_empty() {
+        document.app_ids.remove(SHOWN_APP);
+    }
+    // A copy of a grading whose record is in the drawing has none of its own.
+    let taken = |document: &Document, k: &c3d::create::GradingHandles| document.get_entity(k.grading).is_some();
     let mut gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
@@ -2383,7 +2482,8 @@ fn write_grading_records(document: &mut Document) {
     gradings.sort_by_key(|g| g.0.value());
     whole_groups(document, &gradings, |g| g.1.group, |document, (insert, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
-        let real = c3d::create::add_grading_to_distance_as(document, &record, link.kept.as_ref()).map_err(|_| ())?;
+        let kept = link.kept.as_ref().filter(|k| !taken(document, k));
+        let real = c3d::create::add_grading_to_distance_as(document, &record, kept).map_err(|_| ())?;
         remove_member(document, *insert);
         // A record that reads back as this grading on its own keeps no
         // link: one opened from the drawing and left as it was is written
@@ -2394,6 +2494,21 @@ fn write_grading_records(document: &mut Document) {
         }
         Ok(())
     });
+    // One the writer refused stays a block that keeps no handles of the
+    // record it was taken back from once none of them is in the drawing (a
+    // handle to nothing is a fault in the drawing), nor those of a record
+    // another grading has.
+    let left: Vec<(Handle, Link)> = document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(_)))
+        .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l)))
+        .collect();
+    for (insert, link) in left {
+        let gone = link.kept.as_ref().is_some_and(|k| taken(document, k) || [k.copy, k.grading].iter().chain(&k.lines).all(|h| document.get_entity(*h).is_none()));
+        if gone {
+            crate::entities::dispatch::set_entity_xdata(document, insert, GRADING_APP, Some(xdata_of(&Link { kept: None, ..link })));
+        }
+    }
 }
 
 /// The infills' part of [`write_real_gradings`]: each infill of a group
@@ -2442,14 +2557,33 @@ fn write_infill_records(document: &mut Document) {
 /// (their group) all or none: when one fails, the drawing goes back and
 /// the rest run again without its unit, so no group is left part records,
 /// part gradings of these tools.
-fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], unit: impl Fn(&(Handle, Link, String)) -> Handle, mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
+fn whole_groups<G>(document: &mut Document, gradings: &[G], unit: impl Fn(&G) -> Handle, mut each: impl FnMut(&mut Document, &G) -> Result<(), ()>) {
     let mut left_out: Vec<Handle> = Vec::new();
-    loop {
-        let before = document.clone();
-        let failed = gradings.iter().filter(|g| !left_out.contains(&unit(g))).find(|g| each(document, g).is_err());
-        let Some(failed) = failed else { return };
-        *document = before;
-        left_out.push(unit(failed));
+    // The drawing as it was before the grading at `base`. A failure goes
+    // back to it and runs on without the failed unit; what ran before that
+    // unit's first grading is the same again, so the drawing there becomes
+    // the one to go back to next. One copy is kept, whatever the number of
+    // gradings: a drawing's copy can be large.
+    let (mut base, mut before) = (0, document.clone());
+    let (mut first, mut k) = (0, 0);
+    while let Some(g) = gradings.get(k) {
+        if k == first && k > base {
+            // Not while a unit has gradings on both sides: it may fail yet.
+            let (done, ahead) = gradings.split_at(k);
+            let open = |h: &G| !left_out.contains(&unit(h)) && ahead.iter().any(|a| unit(a) == unit(h));
+            if !done.iter().any(open) {
+                (base, before) = (k, document.clone());
+            }
+        }
+        if !left_out.contains(&unit(g)) && each(document, g).is_err() {
+            let failed = unit(g);
+            first = gradings.iter().position(|h| unit(h) == failed).unwrap_or(k);
+            left_out.push(failed);
+            *document = before.clone();
+            k = base;
+            continue;
+        }
+        k += 1;
     }
 }
 
@@ -2462,12 +2596,83 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
-    adopt_gradings_from(document, 0);
+    // Every drawing comes through here on open: without such a record it is
+    // not copied.
+    if !document.entities().any(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
+        return;
+    }
+    // A group the record writer would not write back as it took it stays
+    // the drawing's records: a drawing opened and saved unchanged keeps
+    // them.
+    let original = document.clone();
+    let mut kept_records: Vec<Handle> = Vec::new();
+    // Each such group's gradings as they were taken back (with the handles
+    // of their records), to be shown over the records.
+    let mut shown: Vec<(Link, String)> = Vec::new();
+    loop {
+        adopt_gradings_from(document, 0, &kept_records);
+        // Taken back: the gradings that keep their record's handles; those
+        // still standing after the trial were refused.
+        let taken: Vec<(Handle, Handle)> = document
+            .entities()
+            .filter(|e| matches!(e, EntityType::Insert(_)))
+            .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l.group)))
+            .collect();
+        if taken.is_empty() {
+            show_records(document, shown);
+            return;
+        }
+        let mut trial = document.clone();
+        write_grading_records(&mut trial);
+        let refused: Vec<Handle> = taken.into_iter().filter(|(insert, _)| trial.get_entity(*insert).is_some()).map(|(_, group)| group).collect();
+        // A block the drawing itself holds with a record's handles stands
+        // however often its group is left alone.
+        if refused.iter().all(|g| kept_records.contains(g)) {
+            show_records(document, shown);
+            return;
+        }
+        shown.extend(
+            document
+                .entities()
+                .filter(|e| matches!(e, EntityType::Insert(_)))
+                .filter_map(|e| link_of(e).filter(|l| l.kept.is_some() && refused.contains(&l.group)).map(|l| (l, e.common().layer.clone()))),
+        );
+        kept_records.extend(refused);
+        *document = original.clone();
+    }
+}
+
+/// Shows each grading of `gradings` (taken back from a record of a group
+/// the record writer would not write back) over its record, which stays
+/// the drawing's, unseen with its daylight's and projections' feature
+/// lines: a save writes them as they came and drops the grading (see
+/// [`write_grading_records`]). One that does not draw so (or whose record
+/// the drawing hides) leaves its record as it is.
+fn show_records(document: &mut Document, mut gradings: Vec<(Link, String)>) {
+    gradings.sort_by_key(|g| g.0.kept.as_ref().map_or(0, |k| k.grading.value()));
+    for (link, layer) in gradings {
+        let Some(kept) = link.kept.clone() else { continue };
+        if record_entities(&kept).any(|h| document.get_entity(h).is_none_or(|e| e.common().invisible)) {
+            continue;
+        }
+        let before = document.clone();
+        match make(document, link, &layer) {
+            Ok(insert) => {
+                for h in record_entities(&kept) {
+                    crate::entities::dispatch::set_entity_xdata(document, h, SHOWN_APP, Some(vec![XDataValue::Handle(insert)]));
+                    if let Some(e) = document.get_entity_mut(h) {
+                        e.common_mut().invisible = true;
+                    }
+                }
+            }
+            Err(_) => *document = before,
+        }
+    }
 }
 
 /// [`adopt_real_gradings`] for the grading records from handle `from` on
-/// (the infills only from the first).
-fn adopt_gradings_from(document: &mut Document, from: u64) {
+/// (the infills only from the first), but those of the groups in `keep`.
+fn adopt_gradings_from(document: &mut Document, from: u64, keep: &[Handle]) {
     // The infill records first (their elements stand among the gradings'):
     // each taken back and drawn as the infill it keeps, on its layer; the
     // record stays its face's. One that does not take back stays a record.
@@ -2489,7 +2694,7 @@ fn adopt_gradings_from(document: &mut Document, from: u64) {
         },
         _ => usize::MAX,
     };
-    infills.retain(|_| from == 0);
+    infills.retain(|i| from == 0 && !keep.contains(&i.1.group));
     infills.sort_by_cached_key(|i| member_at(document, i));
     let (start, mut back) = (document.clone(), Vec::new());
     for (real, infill, layer) in infills.into_iter().rev() {
@@ -2520,7 +2725,7 @@ fn adopt_gradings_from(document: &mut Document, from: u64) {
         .collect();
     let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
     records.extend(made);
-    records.retain(|r| r.0.value() >= from);
+    records.retain(|r| r.0.value() >= from && !keep.contains(&r.1.group));
     if records.is_empty() {
         return;
     }
@@ -2606,289 +2811,6 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
         .unwrap_or(TESSELLATION)
 }
 
-/// The settings the group's record keeps (description aside).
-pub fn group_settings(document: &Document, group: Handle) -> Option<c3d::GradingGroupSettings> {
-    match document.objects.get(&group) {
-        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group()? {
-            c3d::GradingGroupRecord::Group(g) => g.settings,
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The group's automatic surface and its volume base surface.
-pub fn group_surfaces(document: &Document, group: Handle) -> (Option<Handle>, Option<Handle>) {
-    let (mut surface, mut base, mut listed) = (None, None, None);
-    for e in document.entities() {
-        let Some(values) = values_of(e) else { continue };
-        match values {
-            [XDataValue::String(kind), XDataValue::Handle(g), XDataValue::Handle(b), ..] if kind == GROUP_SURFACE && *g == group => {
-                surface = Some(e.common().handle);
-                base = (*b != Handle::NULL).then_some(*b);
-            }
-            [XDataValue::String(kind), groups @ ..] if kind == GROUP_BASE && groups.contains(&XDataValue::Handle(group)) => {
-                listed = Some(e.common().handle);
-            }
-            _ => {}
-        }
-    }
-    // A group no link speaks for keeps its surfaces in its record.
-    let (surface, base) = if surface.is_some() || listed.is_some() { (surface, base.or(listed)) } else { (record_surface(document, group), record_base(document, group)) };
-    let base = base.filter(|b| document.get_entity(*b).is_some());
-    (surface, base)
-}
-
-/// The volume base surface the group's own record keeps: the TIN surface it
-/// references that is not made from its gradings.
-fn record_base(document: &Document, group: Handle) -> Option<Handle> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
-    let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
-    let tin = |h: &Handle| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_TIN_SURFACE");
-    match g.settings.as_ref().and_then(|s| s.volume_base) {
-        Some(false) => return None,
-        // The record's last reference is its base.
-        Some(true) => return g.references.last().map(|h| Handle::new(*h)).filter(tin),
-        None => {}
-    }
-    let own = record_surface(document, group);
-    g.references
-        .iter()
-        .map(|h| Handle::new(*h))
-        .filter(|h| Some(*h) != own)
-        .find(tin)
-}
-
-/// Links `surface` to `group` as its automatic surface (and `base` as its
-/// volume base surface), then builds it from the group's members.
-pub fn set_group_surfaces(
-    document: &mut Document,
-    group: Handle,
-    surface: Option<Handle>,
-    base: Option<Handle>,
-    tessellation: (f64, f64),
-) -> Result<(), String> {
-    // A group whose record keeps its automatic surface, or that no link
-    // speaks for, keeps its surfaces in its own record, the automatic
-    // surface made from the group (measured: turned off, it is deleted or
-    // kept as a surface of its own and the base stays; turned on again, a
-    // new surface).
-    let own = record_surface(document, group);
-    let recorded = own.filter(|_| surface.is_none());
-    let linked = document.entities().filter_map(values_of).any(|v| match v {
-        [XDataValue::String(k), XDataValue::Handle(g), ..] if k == GROUP_SURFACE => *g == group,
-        [XDataValue::String(k), groups @ ..] if k == GROUP_BASE => groups.contains(&XDataValue::Handle(group)),
-        _ => false,
-    });
-    let switches = group_settings(document, group).and_then(|s| s.automatic_surface).filter(|_| own.is_some() || !linked);
-    let kind_on = |document: &Document, h: Handle| {
-        document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {
-            Some(XDataValue::String(k)) => Some(k.clone()),
-            _ => None,
-        })
-    };
-    if let Some(s) = surface {
-        tie::arch(document.get_entity(s).ok_or("the surface is gone")?)
-            .filter(|a| a.dxf_name == "AECC_TIN_SURFACE")
-            .ok_or("the surface is not a TIN surface")?;
-        let (own, _) = group_surfaces(document, group);
-        if kind_on(document, s).is_some() && own != Some(s) {
-            return Err("the surface already belongs to another grading group".into());
-        }
-    }
-    if let Some(b) = base {
-        engine_tin(document, b).ok_or("the base is not a surface")?;
-        if surface.is_none() && (recorded == Some(b) || kind_on(document, b).is_some_and(|k| k != GROUP_BASE)) {
-            return Err("the base surface is the surface of a grading group".into());
-        }
-    }
-    // Unlink what the group had: a link left behind would speak before the
-    // record.
-    let linked: Vec<(Handle, Vec<XDataValue>)> = document
-        .entities()
-        .filter_map(|e| Some((e.common().handle, values_of(e)?.to_vec())))
-        .collect();
-    for (h, values) in linked {
-        match values.first() {
-            Some(XDataValue::String(k)) if k == GROUP_SURFACE && values.get(1) == Some(&XDataValue::Handle(group)) => {
-                crate::entities::dispatch::set_entity_xdata(document, h, GRADING_APP, None);
-            }
-            Some(XDataValue::String(k)) if k == GROUP_BASE && values.contains(&XDataValue::Handle(group)) => {
-                let kept: Vec<XDataValue> = values.into_iter().filter(|v| *v != XDataValue::Handle(group)).collect();
-                crate::entities::dispatch::set_entity_xdata(document, h, GRADING_APP, (kept.len() > 1).then_some(kept));
-            }
-            _ => {}
-        }
-    }
-    if let Some(on) = switches {
-        if let Some(s) = surface.filter(|s| Some(*s) != own) {
-            c3d::create::set_tin_surface_grading_group(document, s, group).map_err(tie::refused)?;
-        }
-        if surface != own || on != surface.is_some() || base != record_base(document, group) {
-            c3d::create::set_grading_group_surfaces(document, group, surface, base).map_err(tie::refused)?;
-        }
-        // A surface another one takes the place of; one only turned off is
-        // the caller's to erase or keep.
-        if let Some(old) = own.filter(|o| surface.is_some_and(|s| s != *o)) {
-            document.remove_entity(old);
-        }
-        // The base is not one of the surface's definitions.
-        return if surface.is_some() && surface != own { rebuild(document, group).map(|_| ()) } else { Ok(()) };
-    }
-    match (surface, base) {
-        (Some(s), b) => {
-            let values = vec![
-                XDataValue::String(GROUP_SURFACE.into()),
-                XDataValue::Handle(group),
-                XDataValue::Handle(b.unwrap_or(Handle::NULL)),
-                XDataValue::Real(tessellation.0),
-                XDataValue::Real(tessellation.1),
-            ];
-            crate::entities::dispatch::set_entity_xdata(document, s, GRADING_APP, Some(values));
-        }
-        (None, Some(b)) => {
-            let mut values = document
-                .get_entity(b)
-                .and_then(values_of)
-                .map(<[XDataValue]>::to_vec)
-                .unwrap_or_else(|| vec![XDataValue::String(GROUP_BASE.into())]);
-            values.push(XDataValue::Handle(group));
-            crate::entities::dispatch::set_entity_xdata(document, b, GRADING_APP, Some(values));
-        }
-        (None, None) => {}
-    }
-    rebuild(document, group).map(|_| ())
-}
-
-/// Takes the group's surface away, keeping its volume base surface `base`,
-/// and returns the surface: for the caller to erase (`delete`), or kept as
-/// a surface of its own built from the gradings' lines (a surface the
-/// group's record keeps as made from the group gets the group's
-/// definitions in place of its grading group one).
-pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<Handle>, delete: bool) -> Result<Option<Handle>, String> {
-    let (surface, _) = group_surfaces(document, group);
-    if let Some(s) = surface.filter(|s| !delete && record_surface(document, group) == Some(*s)) {
-        // Measured: the detached surface is still rebuilt automatically.
-        let (definitions, auto) = match detached_definitions(document, group) {
-            Some(d) => (d, true),
-            None => (group_definitions(document, group), false),
-        };
-        // Measured: the triangles stay as they are (1907 before and after);
-        // the definitions build them again only on a rebuild.
-        let kept = document.get_entity(s).and_then(tie::arch).and_then(|a| a.tin_surface());
-        c3d::set_tin_surface_definitions(document, s, &definitions, auto).map_err(tie::refused)?;
-        if let Some(tin) = kept.filter(|t| !t.triangles.is_empty()) {
-            c3d::create::set_tin_surface_stored_triangles(document, s, &tin).map_err(tie::refused)?;
-        }
-        ocs_model::entities::civil::refresh_elevation_ranges(document, s);
-    }
-    set_group_surfaces(document, group, None, base, TESSELLATION)?;
-    Ok(surface)
-}
-
-/// The definitions of the group's surface: the surface tie's for the
-/// gradings (footprints, target lines and projections as breaklines, each
-/// graded area shown), then each infill's boundary as a breakline and an
-/// area shown.
-fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
-    definitions_with(document, group, &[], Vec::new(), &[], None)
-}
-
-/// [`group_definitions`] with the gradings `records` describe (the
-/// group's gradings the drawing keeps as its own records); with the
-/// records' `projections`, in the form of a detached surface (see
-/// [`tie::detached_definitions`]).
-fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vec<Vector3>>>, taken: &[Handle], projections: Option<Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>>) -> Vec<c3d::TinDefinition> {
-    let mut graded = tie::Tie::default();
-    let mut infills = Vec::new();
-    for link in records {
-        if let Ok(g) = work_out(document, link) {
-            graded.strings.extend(g.strings().strings);
-        }
-    }
-    // A record already brought in (by its faces or worked out) is not a
-    // second time as a member.
-    for member in members_of(document, group).into_iter().filter(|m| !taken.contains(m)) {
-        let Some(entity) = document.get_entity(member) else { continue };
-        if let Some(link) = link_of(entity) {
-            if let Ok(g) = work_out(document, &link) {
-                graded.strings.extend(g.strings().strings);
-            }
-        } else if let Some(infill) = infill_of(entity) {
-            let mut ring = infill.boundary;
-            ring.push(ring[0]);
-            infills.push(ring);
-        }
-    }
-    // The faces the records keep go in with the tie's areas: the first
-    // bounds the surface, the rest show in one boundary (a surface holds
-    // 31 definitions at most).
-    let detached = projections.is_some();
-    let mut out = match projections {
-        Some(p) => tie::detached_definitions(&graded, faces, p),
-        None => tie::surface_definitions_with(&graded, faces),
-    };
-    let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
-        objects: 0,
-        polylines,
-        mid_ordinate: 1.0,
-        maximum_distance: 0.0,
-        weeding_distance: 0.0,
-        weeding_angle: 0.0,
-    };
-    let definition = |operation, name: &str| c3d::TinDefinition {
-        operation,
-        id: [0; 16],
-        texts: vec![name.into()],
-        sources: Vec::new(),
-    };
-    // Looked for only when an infill takes them: every site is searched.
-    let site = if infills.is_empty() { Vec::new() } else { site_lines(document, group) };
-    for ring in infills {
-        // The site's lines inside the area go in with its outline (measured:
-        // a feature line lying inside a pad's top is a breakline of the
-        // infill there and its inner end a point of it, i1).
-        let mut breaklines = vec![ring.clone()];
-        breaklines.extend(site.iter().filter(|s| tie::inside_ring(&ring, (s[0] + s[1]) * 0.5)).cloned());
-        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)), if detached { "Boundary" } else { "Infill" }));
-        let shown = out.iter().filter(|d| matches!(d.operation, c3d::TinOperation::Boundary { boundary_type: c3d::TinBoundaryType::Outer | c3d::TinBoundaryType::Show, .. })).count();
-        let boundary_type = if shown > 0 { c3d::TinBoundaryType::Show } else { c3d::TinBoundaryType::Outer };
-        // Measured, a detached surface: an infill's area is one more
-        // secondary boundary.
-        let name = match (detached, shown) {
-            (false, _) => "Infill area".to_string(),
-            (true, 0) => "Outer Boundary".into(),
-            (true, k) => format!("Secondary Boundary: {}", k + 1),
-        };
-        out.push(definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: detached, lines: lines(vec![ring]) }, &name));
-    }
-    if detached {
-        out.iter_mut().for_each(tie::as_detached);
-    }
-    // Lines first: a line brought in after a boundary swaps edges of the
-    // triangles it has hidden and shows them again.
-    out.sort_by_key(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. }));
-    out
-}
-
-/// Builds the group's surface again from its members, when it has one.
-pub fn rebuild_group_surface(document: &mut Document, group: Handle) -> Result<(), String> {
-    rebuild(document, group).map(|_| ())
-}
-
-/// Builds the group's surface again from its members, when it has one.
-/// Returns the surface.
-fn rebuild(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
-    if record_surface(document, group).is_some() {
-        return rebuild_record_surface(document, group);
-    }
-    let (Some(surface), _) = group_surfaces(document, group) else { return Ok(None) };
-    let definitions = group_definitions(document, group);
-    c3d::set_tin_surface_definitions(document, surface, &definitions, false).map_err(tie::refused)?;
-    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
-    Ok(Some(surface))
-}
-
 thread_local! {
     /// Why the last change left a group's surface as it was.
     static NOTICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -2897,523 +2819,6 @@ thread_local! {
 /// Why the last change left a grading group's surface as it was, once.
 pub fn take_notice() -> Option<String> {
     NOTICE.with(|n| n.borrow_mut().take())
-}
-
-/// The surface the group's own record keeps as made from its gradings
-/// (its one definition is the grading group, with the group as source).
-fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
-    let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
-    g.references.iter().map(|h| Handle::new(*h)).find(|h| {
-        document.get_entity(*h).and_then(tie::arch).and_then(|a| a.tin_definitions()).is_some_and(|(d, _)| {
-            matches!(d.as_slice(), [c3d::TinDefinition { operation: c3d::TinOperation::GradingGroup, sources, .. }] if *sources == [group.value()])
-        })
-    })
-}
-
-/// [`ring_points_by`] at the default angle.
-fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
-    ring_points_by(ring, &[ring], spacing, TESSELLATION.1, frame)
-}
-
-/// A face's ring as a grading's record keeps it (each point with the bulge
-/// of the segment that leaves it) as the points the group's surface takes:
-/// each straight side in even pieces, as many as `spacing` goes into it
-/// whole (measured: 25 in two, 20 in two, 50 in five), each arc by rays
-/// at even angles from the corner it goes round (the point of the
-/// grading's `rings` nearest its center, within half its radius), as
-/// many pieces as the group's `angle` goes into the corner's turn, rounded
-/// up, less one (measured with the
-/// angle at 3 and 6 degrees on turns of 30, 45, 60, 90, 100 and 125: 10,
-/// 14, 20, 29, 33, 41 and 5, 7, 10, 14, 16, 20; the spacing changes none),
-/// the elevation running evenly along both; with its grading's `frame`, a
-/// daylight side takes the points across from the footprint's instead (see
-/// [`Frame::daylight_points`]).
-// ponytail: a side of 1.5 spacings gives one piece; the application's
-// rounding past halves is not measured, nor is why a turn the angle goes
-// into whole gives a piece more at 30 and 60 degrees and not at 90.
-fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
-    let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
-    let mut points = Vec::with_capacity(ring.len());
-    for (i, &(a, bulge)) in ring.iter().enumerate() {
-        points.push(Vector3::new(a[0], a[1], a[2]));
-        let Some(&(b, _)) = ring.get(i + 1) else { break };
-        if let Some(Some(inside)) = projected.get(i) {
-            points.extend(inside.iter().map(|&t| Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)));
-            continue;
-        }
-        let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
-        // A node of the footprint (any point of the rings without a frame):
-        // the frame keeps its arcs as chords, so a point on one is no node.
-        let node = |p: [f64; 3]| frame.map_or(true, |f| f.footprint.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= 1e-6 * (1.0 + p[0].abs().max(p[1].abs()))));
-        let own = frame.is_some() && node(a) && node(b);
-        // The corner an arc goes round and its turn there, signed as the arc.
-        // Not its center: where the slope changes round the corner the
-        // daylight's circle is off the node (measured: 0.21 off at radius
-        // 2.02, the 95.74 degree arc), so the nearest node within half the
-        // radius; another node is nearer only past an edge shorter than
-        // twice that offset.
-        let corner = arc.as_ref().map(|arc| {
-            // A footprint's own arc goes round none.
-            let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
-            let v = rings
-                .iter()
-                .flat_map(|r| r.iter())
-                .filter(|(p, _)| !own && node(*p))
-                .map(|(p, _)| [p[0], p[1]])
-                .filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0)
-                .min_by(|p, q| near(p).total_cmp(&near(q)));
-            let o = v.unwrap_or(c);
-            let start = (a[1] - o[1]).atan2(a[0] - o[0]);
-            let turn = ((b[1] - o[1]).atan2(b[0] - o[0]) - start).rem_euclid(std::f64::consts::TAU);
-            (o, start, if arc.sweep < 0.0 { turn - std::f64::consts::TAU } else { turn }, v.is_some())
-        });
-        let step = if angle > 0.0 { angle } else { TESSELLATION.1 };
-        let steps = match (&arc, corner) {
-            // An arc no corner holds: a footprint's own arc in as many
-            // pieces as the spacing goes into it, rounded up; the daylight
-            // across from one in its pieces, each cut again the same way
-            // (measured on a half circle of radius 15 at a spacing of 10
-            // and 4: itself 5 and 12, its daylight at radius 25 10 and 24,
-            // at radius 5 5 and 12, whatever the angle).
-            (Some(arc), Some((.., false))) if spacing > 0.0 => {
-                let pieces = |length: f64| (length / spacing).ceil().clamp(1.0, MAX_PIECES);
-                let across = (frame.is_some() && !own)
-                    .then(|| rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].1 != 0.0 && node(w[0].0) && node(w[1].0)))
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|w| ocs_geom::geom2d::BulgeArc::from_bulge([w[0].0[0], w[0].0[1]], [w[1].0[0], w[1].0[1]], w[0].1))
-                    .find(|o| (o.center[0] - arc.center[0]).hypot(o.center[1] - arc.center[1]) <= 1e-6 * (1.0 + arc.radius));
-                let length = arc.radius * arc.sweep.abs();
-                match across {
-                    Some(o) => {
-                        let n = pieces(o.radius * o.sweep.abs());
-                        (n * pieces(length / n)).min(MAX_PIECES)
-                    }
-                    None => pieces(length),
-                }
-            }
-            (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).clamp(1.0, MAX_PIECES),
-            (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
-            _ => 1.0,
-        } as usize;
-        points.extend((1..steps).map(|k| {
-            let t = k as f64 / steps as f64;
-            let z = a[2] + (b[2] - a[2]) * t;
-            match (&arc, corner) {
-                (Some(arc), Some((v, start, turn, _))) => {
-                    // The ray from the corner meets the arc's circle.
-                    let (sin, cos) = (start + turn * t).sin_cos();
-                    let f = [v[0] - arc.center[0], v[1] - arc.center[1]];
-                    let along = f[0] * cos + f[1] * sin;
-                    let r = -along + (along * along - (f[0] * f[0] + f[1] * f[1] - arc.radius * arc.radius)).max(0.0).sqrt();
-                    Vector3::new(v[0] + r * cos, v[1] + r * sin, z)
-                }
-                _ => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
-            }
-        }));
-    }
-    points
-}
-
-/// The most pieces a straight side of a face is cut in, whatever spacing
-/// the drawing's record gives.
-const MAX_PIECES: f64 = 10_000.0;
-
-/// What a face's ring needs from its grading's site to place its daylight
-/// points: the footprint line and the other gradings' projection
-/// segments lying on it.
-struct Frame {
-    footprint: Vec<[f64; 2]>,
-    doubled: Vec<([f64; 2], [f64; 2])>,
-}
-
-impl Frame {
-    /// The frame of `grading` as its site's container keeps it.
-    fn of(document: &Document, grading: Handle) -> Option<Frame> {
-        let (container, gradings) = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find_map(|(h, _)| {
-            let gradings = c3d::site_gradings(document, *h);
-            gradings.iter().any(|g| g.grading == grading).then_some((*h, gradings))
-        })?;
-        let Some(document::objects::ObjectType::Civil(o)) = document.objects.get(&container) else { return None };
-        let topology = o.topology()?;
-        let points = |id: i32| -> Vec<[f64; 2]> {
-            topology.edge_ids.iter().position(|e| *e == id && id != 0).map(|i| topology.edges[i].iter().map(|v| [v.point.x, v.point.y]).collect()).unwrap_or_default()
-        };
-        let own = gradings.iter().find(|g| g.grading == grading)?;
-        let doubled = gradings
-            .iter()
-            .filter(|g| g.grading != grading)
-            .flat_map(|g| [points(g.start_edge), points(g.end_edge)])
-            .flat_map(|line| line.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
-            .collect();
-        Some(Frame { footprint: points(own.footprint_edge), doubled })
-    }
-
-    fn on_footprint(&self, p: [f64; 2]) -> bool {
-        let f = self.foot(p);
-        (f[0] - p[0]).hypot(f[1] - p[1]) <= 1e-6 * (1.0 + p[0].abs().max(p[1].abs()))
-    }
-
-    /// The footprint's point nearest `p` (`p` itself without a footprint).
-    fn foot(&self, p: [f64; 2]) -> [f64; 2] {
-        self.footprint
-            .windows(2)
-            .map(|w| {
-                let (a, b) = (w[0], w[1]);
-                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let length = dx * dx + dy * dy;
-                let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-                [a[0] + dx * t, a[1] + dy * t]
-            })
-            .min_by(|f, g| (f[0] - p[0]).hypot(f[1] - p[1]).total_cmp(&(g[0] - p[0]).hypot(g[1] - p[1])))
-            .unwrap_or(p)
-    }
-
-    /// For each straight daylight side of `ring` (neither end on the
-    /// footprint), the parameters along it of the points the surface puts
-    /// there: where the lines square to the footprint from the footprint's
-    /// points meet it (measured: a pad's daylight side takes a point across
-    /// from every point its footprint side keeps, the side's own pieces and
-    /// its straight-through nodes, t1; of another grading's projection lying
-    /// on the footprint only its later node in the ring, s1 and u1). `None`
-    /// for every other side.
-    fn daylight_points(&self, ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Option<Vec<f64>>> {
-        let xy = |i: usize| [ring[i].0[0], ring[i].0[1]];
-        let on: Vec<bool> = (0..ring.len()).map(|i| self.on_footprint(xy(i))).collect();
-        let sides = ring.len().saturating_sub(1);
-        let footprint_side = |i: usize| on[i] && on[i + 1] && ring[i].1 == 0.0 && self.on_footprint([(xy(i)[0] + xy(i + 1)[0]) / 2.0, (xy(i)[1] + xy(i + 1)[1]) / 2.0]);
-        let same = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) <= 1e-9 * (1.0 + p[0].abs().max(p[1].abs()));
-        let doubled = |i: usize| self.doubled.iter().any(|(p, q)| (same(*p, xy(i)) && same(*q, xy(i + 1))) || (same(*q, xy(i)) && same(*p, xy(i + 1))));
-        let unit = |i: usize| {
-            let (a, b) = (xy(i), xy(i + 1));
-            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
-        };
-        // The footprint's points, each with its side's direction.
-        let mut stations: Vec<([f64; 2], [f64; 2])> = Vec::new();
-        for i in (0..sides).filter(|i| footprint_side(*i)) {
-            let (a, b, d) = (xy(i), xy(i + 1), unit(i));
-            let pieces = if spacing > 0.0 { ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES) as usize } else { 1 };
-            stations.extend((1..pieces).map(|k| {
-                let t = k as f64 / pieces as f64;
-                ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d)
-            }));
-            // The node it runs on to, when the footprint goes straight
-            // through it.
-            let next = if i + 1 == sides { 0 } else { i + 1 };
-            if footprint_side(next) && (d[0] * unit(next)[1] - d[1] * unit(next)[0]).abs() < 1e-9 && !doubled(next) {
-                stations.push((b, d));
-            }
-        }
-        // A ring the footprint does not bound (a closed grading's daylight
-        // ring, its footprint ring apart) keeps its sides cut evenly
-        // (measured: the same points, s1).
-        // ponytail: the points across from the other ring's footprint are
-        // not measured apart from the even cut.
-        if !(0..sides).any(footprint_side) {
-            return Vec::new();
-        }
-        let daylight: Vec<usize> = (0..sides).filter(|i| !on[*i] && !on[i + 1] && ring[*i].1 == 0.0).collect();
-        let mut out: Vec<Option<Vec<f64>>> = (0..sides).map(|i| daylight.contains(&i).then(Vec::new)).collect();
-        for (p, d) in stations {
-            let n = [-d[1], d[0]];
-            // The nearest daylight side the square line meets.
-            let hit = daylight
-                .iter()
-                .filter_map(|&i| {
-                    let (a, b) = (xy(i), xy(i + 1));
-                    let e = [b[0] - a[0], b[1] - a[1]];
-                    let det = e[0] * n[1] - e[1] * n[0];
-                    if det.abs() < 1e-12 {
-                        return None;
-                    }
-                    let w = [p[0] - a[0], p[1] - a[1]];
-                    let t = (w[0] * n[1] - w[1] * n[0]) / det;
-                    let u = (w[0] * e[1] - w[1] * e[0]) / det;
-                    (t > 1e-9 && t < 1.0 - 1e-9).then_some((i, t, u.abs()))
-                })
-                .min_by(|x, y| x.2.total_cmp(&y.2));
-            if let Some((i, t, _)) = hit {
-                if let Some(Some(list)) = out.get_mut(i) {
-                    list.push(t);
-                }
-            }
-        }
-        for list in out.iter_mut().flatten() {
-            list.sort_by(f64::total_cmp);
-            list.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
-        }
-        out
-    }
-}
-
-
-/// Builds the surface the group's record keeps (see [`record_surface`])
-/// again from all its gradings: each record by the faces it keeps, these
-/// tools' own gradings worked out.
-/// Left as it is, with a notice (see [`take_notice`]), when a record's
-/// faces cannot be read either.
-fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
-    let Some(surface) = record_surface(document, group) else { return Ok(None) };
-    // Read from the drawing as a save writes it: these tools' gradings as
-    // records, so the faces of the records they meet are the ones they
-    // leave (measured: a grading graded inside a closed footprint puts its
-    // start on the footprint's face, s1, and the face's sides are cut from
-    // there).
-    let mut written = document.clone();
-    // The infills stay references: the surface takes their areas from them.
-    write_grading_records(&mut written);
-    let definitions = match record_definitions(&written, group) {
-        Some(d) => d,
-        None => return Ok(None),
-    };
-    // A surface the record cannot hold leaves the grading made and the
-    // surface as it was, with the reason.
-    if c3d::create::set_tin_surface_triangles(document, surface, &definitions).is_err() {
-        NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: its surface cannot hold all its faces.".into()));
-        return Ok(None);
-    }
-    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
-    Ok(Some(surface))
-}
-
-/// The definitions [`rebuild_record_surface`] builds the group's surface
-/// from; `None` (with a notice) when a record's faces cannot be read and
-/// it cannot be worked out either.
-fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::TinDefinition>> {
-    let RecordParts { records, faces, taken, mut order, .. } = record_parts(document, group)?;
-    let mut definitions = definitions_with(document, group, &records, faces, &taken, None);
-    // The faces' points go in first, in the order the application adds
-    // them, so a tie between two diagonals falls as there: of four points
-    // on one circle, the last one in keeps the triangle it lies on.
-    let mut seen = std::collections::HashSet::new();
-    order.retain(|p: &Vector3| seen.insert((p.x.to_bits(), p.y.to_bits())));
-    if !order.is_empty() && !definitions.is_empty() {
-        // Each added in turn (a first definition of points is triangulated
-        // in one pass, which settles such ties otherwise): after a line
-        // definition with no lines.
-        let none = c3d::TinLines { objects: 0, polylines: Vec::new(), mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 };
-        definitions.splice(
-            0..0,
-            [
-                c3d::TinDefinition { operation: c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, none), id: [0; 16], texts: vec!["Face points".into()], sources: Vec::new() },
-                c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(order), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
-            ],
-        );
-    }
-    Some(definitions)
-}
-
-/// The definitions the group's surface keeps once it is detached from the
-/// group (see [`tie::detached_definitions`]): the faces [`rebuild_record_surface`]
-/// builds it from, as lines and boundaries alone. `None` as there.
-fn detached_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::TinDefinition>> {
-    let mut written = document.clone();
-    write_grading_records(&mut written);
-    let RecordParts { records, faces, taken, projections, .. } = record_parts(&written, group)?;
-    Some(definitions_with(&written, group, &records, faces, &taken, Some(projections)))
-}
-
-/// What a group's surface is built from: the gradings worked out
-/// (`records`), each record's face rings (`faces`) and projections, the
-/// gradings brought in either way (`taken`) and the faces' points in the
-/// order the application adds them.
-struct RecordParts {
-    records: Vec<Link>,
-    faces: Vec<Vec<Vec<Vector3>>>,
-    taken: Vec<Handle>,
-    order: Vec<Vector3>,
-    projections: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>,
-}
-
-fn record_parts(document: &Document, group: Handle) -> Option<RecordParts> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
-    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
-    let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut order, mut split, mut projections) = (Vec::new(), Vec::new(), Vec::new());
-    let (spacing, angle) = tessellation_of(document, group);
-    for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
-        // The faces the record keeps (measured: the application builds the
-        // surface from those, each side cut in even pieces near the group's
-        // spacing, its arcs in short chords; a record's own daylight
-        // stands, also one older than its footprint); worked out only
-        // where the record gives none.
-        taken.push(h);
-        let rings = c3d::create::grading_face_rings(document, h);
-        if let Some(rings) = rings.as_ref().filter(|r| !r.is_empty()) {
-            // Two nodes and the first again bound a face only by an arc.
-            let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
-            let frame = Frame::of(document, h);
-            let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
-            let all: Vec<&[([f64; 3], f64)]> = kept.iter().map(|r| r.as_slice()).collect();
-            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, &all, spacing, angle, frame.as_ref())).collect();
-            put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
-            projections.push(projections_of(&points, frame.as_ref()));
-            faces.push(points);
-            continue;
-        }
-        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
-            Some(link) => records.push(link),
-            // Read, without a face of its own.
-            None if rings.is_some() => {}
-            None => {
-                NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
-                return None;
-            }
-        }
-    }
-    order.extend(split);
-    Some(RecordParts { records, faces, taken, order, projections })
-}
-
-/// A record's projections, read from its face rings (`points`): the ones
-/// its rings run along from the footprint out (its end and corner
-/// projections, measured: "Legs"), and from every other point of its rings
-/// off the footprint, the line square back to the footprint point there.
-fn projections_of(points: &[Vec<Vector3>], frame: Option<&Frame>) -> (Vec<[Vector3; 2]>, Vec<[Vector3; 2]>) {
-    let Some(frame) = frame else { return (Vec::new(), Vec::new()) };
-    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-6 * (1.0 + a[0].abs().max(a[1].abs()));
-    let on = |p: &Vector3| near(frame.foot([p.x, p.y]), [p.x, p.y]);
-    let same = |l: &[Vector3; 2], m: &[Vector3; 2]| near([l[0].x, l[0].y], [m[0].x, m[0].y]) && near([l[1].x, l[1].y], [m[1].x, m[1].y]);
-    let mut legs: Vec<[Vector3; 2]> = Vec::new();
-    for w in points.iter().flat_map(|r| r.windows(2)) {
-        let leg = match (on(&w[0]), on(&w[1])) {
-            (true, false) => [w[0], w[1]],
-            (false, true) => [w[1], w[0]],
-            _ => continue,
-        };
-        if !legs.iter().any(|l| same(l, &leg)) {
-            legs.push(leg);
-        }
-    }
-    let footprint: Vec<Vector3> = points.iter().flatten().copied().filter(|p| on(p)).collect();
-    let mut others: Vec<[Vector3; 2]> = Vec::new();
-    for d in points.iter().flatten().filter(|p| !on(p)) {
-        let foot = frame.foot([d.x, d.y]);
-        let Some(f) = footprint.iter().find(|f| near([f.x, f.y], foot)) else { continue };
-        let line = [*f, *d];
-        if !legs.iter().chain(&others).any(|l| same(l, &line)) {
-            others.push(line);
-        }
-    }
-    (legs, others)
-}
-
-/// Puts a grading's face points (`points`, of its `rings`) in the order the
-/// application adds them to the group's surface (measured, i1 and s1): the
-/// footprint's nodes along it, each with the daylight nodes square to it
-/// (the incoming side's first); then ring by ring its other nodes and its
-/// pieces along the footprint, each footprint piece before the daylight
-/// piece across from it; one grading after another. A node two of its
-/// rings share comes in after every grading (`split`).
-// ponytail: the application adds some gradings' pieces in a later pass
-// (s1: past the first 430 points), and the shared nodes' order among
-// themselves is not known (v3, v4); neither is matched.
-fn put_in_order(rings: &[&Vec<([f64; 3], f64)>], points: &[Vec<Vector3>], frame: Option<&Frame>, order: &mut Vec<Vector3>, split: &mut Vec<Vector3>) {
-    let node = |r: &Vec<([f64; 3], f64)>, x: f64, y: f64| r.iter().any(|(q, _)| q[0] == x && q[1] == y);
-    let shared = |x: f64, y: f64| rings.iter().filter(|o| node(o, x, y)).count() > 1;
-    let at = |p: &[f64; 3]| Vector3::new(p[0], p[1], p[2]);
-    let footprint: &[[f64; 2]] = frame.map_or(&[], |f| &f.footprint);
-    // Station along the footprint and the side end a point lies square to
-    // (0 none, 1 a side's end, 2 a side's start); the nearest point when
-    // none is square to it.
-    let lengths: Vec<f64> = footprint.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
-    let total: f64 = lengths.iter().sum();
-    let station = |x: f64, y: f64| -> (f64, u8, f64) {
-        let (mut best, mut start) = (None::<(bool, f64, f64, u8)>, 0.0);
-        for (k, w) in footprint.windows(2).enumerate() {
-            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-            let l = lengths[k];
-            if l > 0.0 {
-                let t = ((x - w[0][0]) * dx + (y - w[0][1]) * dy) / (l * l);
-                let square = (-1e-9..=1.0 + 1e-9).contains(&t);
-                let tc = t.clamp(0.0, 1.0);
-                let d = (w[0][0] + dx * tc - x).hypot(w[0][1] + dy * tc - y);
-                let end = if !square { 0 } else if tc >= 1.0 - 1e-9 { 1 } else if tc <= 1e-9 { 2 } else { 0 };
-                let better = match best {
-                    None => true,
-                    Some((sq, bd, _, _)) => (square && !sq) || (square == sq && d < bd - 1e-9),
-                };
-                if better {
-                    best = Some((square, d, start + l * tc, end));
-                }
-            }
-            start += l;
-        }
-        best.map_or((0.0, 0, f64::INFINITY), |(_, d, s, e)| (s, e, d))
-    };
-    let vertex = |x: f64, y: f64| footprint.iter().any(|v| (v[0] - x).hypot(v[1] - y) < 1e-9);
-    let closed = footprint.len() > 2 && footprint.first() == footprint.last();
-    // The footprint's nodes with their daylight nodes.
-    let mut first: Vec<(f64, u8, usize, Vector3)> = Vec::new();
-    let mut taken: Vec<(f64, f64)> = Vec::new();
-    for r in rings {
-        for (p, _) in r.iter() {
-            if taken.contains(&(p[0], p[1])) {
-                continue;
-            }
-            if shared(p[0], p[1]) {
-                taken.push((p[0], p[1]));
-                split.push(at(p));
-                continue;
-            }
-            let (s, end, d) = station(p[0], p[1]);
-            let kind = if vertex(p[0], p[1]) && d < 1e-9 {
-                0
-            } else if end != 0 {
-                end
-            } else {
-                continue;
-            };
-            // The footprint's start is its first node, not its last.
-            let s = if closed && kind == 0 && (s - total).abs() < 1e-9 { 0.0 } else { s };
-            taken.push((p[0], p[1]));
-            first.push((s, kind, first.len(), at(p)));
-        }
-    }
-    first.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    order.extend(first.into_iter().map(|f| f.3));
-    for (r, ps) in rings.iter().zip(points) {
-        for (p, _) in r.iter() {
-            if !taken.contains(&(p[0], p[1])) {
-                taken.push((p[0], p[1]));
-                order.push(at(p));
-            }
-        }
-        let pieces: Vec<&Vector3> = ps.iter().filter(|q| !node(r, q.x, q.y)).collect();
-        if footprint.len() < 2 {
-            order.extend(pieces.into_iter().copied());
-            continue;
-        }
-        // Along the footprint from where the ring's run on it starts.
-        let on = |q: &Vector3| station(q.x, q.y).2 < 1e-9;
-        let mut runs: Vec<f64> = ps.iter().filter(|q| on(q)).map(|q| station(q.x, q.y).0).collect();
-        runs.sort_by(f64::total_cmp);
-        let begin = match (closed, runs.first(), runs.last()) {
-            (true, Some(&low), Some(&high)) => {
-                let mut gap = (total - high + low, low);
-                for w in runs.windows(2) {
-                    if w[1] - w[0] > gap.0 {
-                        gap = (w[1] - w[0], w[1]);
-                    }
-                }
-                gap.1
-            }
-            _ => 0.0,
-        };
-        let mut keyed: Vec<(f64, u8, usize, Vector3)> = pieces
-            .iter()
-            .enumerate()
-            .map(|(i, q)| {
-                let (s, _, d) = station(q.x, q.y);
-                let s = if closed { (s - begin).rem_euclid(total) } else { s };
-                (s, u8::from(d >= 1e-9), i, **q)
-            })
-            .collect();
-        keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        order.extend(keyed.into_iter().map(|k| k.3));
-    }
 }
 
 /// Cut and fill (positive volumes, drawing units cubed) of the group's
@@ -3442,6 +2847,9 @@ pub fn volumes(document: &Document, group: Handle, base: Handle) -> Result<(f64,
 pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, String> {
     if !dz.is_finite() {
         return Err("the height is not a number".into());
+    }
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
     }
     let (mut gradings, mut footprints, mut infills) = (Vec::new(), Vec::new(), Vec::new());
     for member in members_of(document, group) {
@@ -3502,6 +2910,15 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
 /// before, on the gradings of these tools. One refused there too leaves the
 /// drawing as it was.
 pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
+    // A line of a site that keeps records shown as gradings is not written:
+    // the records would no longer be the site's.
+    let site = |h: Handle| document.get_entity(h).and_then(tie::arch).and_then(|a| a.feature_line_container());
+    let kept: Vec<Link> = document.entities().filter_map(|e| link_of(e).filter(|l| is_shown(document, e.common().handle, l))).collect();
+    if site(feature).is_some_and(|s| kept.iter().any(|l| site(l.footprint) == Some(s))) {
+        return Err(KEPT_REFUSAL.into());
+    }
+    // A group kept as the drawing's records is not taken back here either.
+    let keep: Vec<Handle> = kept.into_iter().map(|l| l.group).collect();
     let mut real = document.clone();
     write_real_gradings(&mut real);
     let graded_from = |document: &Document| -> Vec<u64> {
@@ -3514,7 +2931,7 @@ pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c
             .collect()
     };
     if let Some(from) = graded_from(&real).into_iter().min() {
-        adopt_gradings_from(&mut real, from);
+        adopt_gradings_from(&mut real, from, &keep);
     }
     if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
         write_real_gradings(&mut real);
@@ -3523,7 +2940,10 @@ pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c
         return Ok(());
     }
     let mut next = document.clone();
-    c3d::set_feature_line_vertices(&mut next, feature, vertices).map_err(|e| e.to_string())?;
+    c3d::set_feature_line_vertices(&mut next, feature, vertices).map_err(|e| match e {
+        document::error::DxfError::Parse(message) => message,
+        e => e.to_string(),
+    })?;
     footprint_changed(&mut next, feature)?;
     put_in_place(document, next);
     Ok(())
@@ -3668,205 +3088,44 @@ impl crate::scene::Scene {
 }
 
 #[cfg(test)]
-mod ring_tests {
-    use super::*;
+mod whole_groups_tests {
+    use super::{whole_groups, Document, Handle};
 
-    /// An infill keeps its group, outline and style. One kept before it had a
-    /// style reads with none, and a record's layer after the style is not one.
+    /// What each grading leaves in the drawing, with a run started over from
+    /// the first one after every refusal (the plain way) as the measure.
     #[test]
-    fn an_infill_keeps_its_style_with_its_outline() {
-        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
-        let infill = Infill { group: Handle::new(0x2A), boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
-        let read = |values: Vec<XDataValue>| {
-            let mut entity = EntityType::Insert(Box::new(document::entities::Insert::new("A", Vector3::ZERO)));
-            let mut data = document::xdata::ExtendedDataRecord::new(GRADING_APP);
-            values.into_iter().for_each(|v| data.add_value(v));
-            entity.common_mut().extended_data.add_record(data);
-            infill_of(&entity).unwrap()
-        };
-        let mut values = infill_values(&infill);
-        assert_eq!(read(values.clone()), infill);
-        values.push(XDataValue::String("C-GRAD".into()));
-        assert_eq!(read(values.clone()), infill);
-        values.truncate(5);
-        assert_eq!(read(values), Infill { style: String::new(), ..infill });
-    }
-
-    /// A group made in its site keeps its surfaces in its own record: turned
-    /// off, the automatic surface leaves it and the base stays.
-    #[test]
-    fn a_groups_record_takes_and_gives_back_its_surface() {
-        ocs_model::entities::civil::use_surface_engine();
-        let mut document = Document::new();
-        let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
-        let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
-        let corners = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(10.0, 0.0, 2.0), Vector3::new(0.0, 10.0, 3.0)];
-        let [own, base] = ["Pad (1)", "Ground"].map(|n| c3d::create::add_tin_surface(&mut document, n, &corners, None).unwrap());
-        assert_eq!(group_surfaces(&document, group), (None, None));
-        set_group_surfaces(&mut document, group, Some(own), Some(base), TESSELLATION).unwrap();
-        assert_eq!(group_surfaces(&document, group), (Some(own), Some(base)));
-        assert!(document.entities().all(|e| values_of(e).is_none()), "no link beside the record");
-        // The caller erases the surface through the drawing on screen.
-        assert_eq!(clear_group_surface(&mut document, group, Some(base), true), Ok(Some(own)));
-        assert_eq!(group_surfaces(&document, group), (None, Some(base)));
-        assert!(document.get_entity(own).is_some());
-        // On again: another surface, before the base.
-        let next = c3d::create::add_tin_surface(&mut document, "Pad (2)", &corners, None).unwrap();
-        set_group_surfaces(&mut document, group, Some(next), Some(base), TESSELLATION).unwrap();
-        assert_eq!(group_surfaces(&document, group), (Some(next), Some(base)));
-    }
-
-    /// Detached from its group (#6259), the surface keeps its faces, and it
-    /// is built from its own definitions from then on: of an open footprint
-    /// alone, with a closed one, and with more definitions than 31.
-    #[test]
-    fn a_detached_surface_keeps_its_faces() {
-        ocs_model::entities::civil::use_surface_engine();
-        for pads in [0, 1, 6] {
-            let mut document = Document::new();
-            let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
-            let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
-            let corners = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(10.0, 0.0, 2.0), Vector3::new(0.0, 10.0, 3.0)];
-            let surface = c3d::create::add_tin_surface(&mut document, "Pad (1)", &corners, None).unwrap();
-            let mut footprints = vec![vec![Vector3::new(0.0, -50.0, 5.0), Vector3::new(30.0, -50.0, 6.0), Vector3::new(45.0, -40.0, 6.0)]];
-            for k in 0..pads {
-                let x = 60.0 * f64::from(k);
-                let ring = [(0.0, 0.0), (20.0, 0.0), (20.0, 15.0), (0.0, 15.0), (0.0, 0.0)];
-                footprints.push(ring.map(|(dx, dy)| Vector3::new(x + dx, dy, 10.0)).to_vec());
-            }
-            for (k, points) in footprints.iter().enumerate() {
-                let footprint = c3d::add_feature_line(&mut document, site, &format!("F{k}"), points, None).unwrap();
-                let spec = Spec { target: Target::Distance(8.0), cut_grade: 0.5, fill_grade: 0.5, grade: -0.5, side: Side::Right, range: None };
-                let link = Link { footprint, group, criteria: "Grade to Distance".into(), spec, grades: [false; 3], styles: Default::default(), anchor: None, kept: None };
-                create(&mut document, link, "0").unwrap();
-            }
-            set_group_surfaces(&mut document, group, Some(surface), None, TESSELLATION).unwrap();
-            let faces = |document: &Document| {
-                let tin = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_surface()).unwrap();
-                let shown = tin.triangles.iter().filter(|t| t.is_visible());
-                shown.map(|t| t.vertices.map(|v| tin.vertices[v as usize].position)).collect::<Vec<_>>()
+    fn going_back_to_the_refused_group_gives_what_starting_over_gives() {
+        let made = |document: &Document| -> Vec<String> { document.layers.iter().map(|l| l.name.clone()).collect() };
+        // (number, unit); units interleave, and a grading is refused by its
+        // number or by what the ones before it left.
+        let mut seed = 1u32;
+        for round in 0..400 {
+            let mut next = |n: u32| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) % n
             };
-            let area = |faces: &[[Vector3; 3]]| {
-                let twice = |[a, b, c]: &[Vector3; 3]| ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
-                faces.iter().map(twice).sum::<f64>() / 2.0
+            let units = 1 + next(6);
+            let list: Vec<(u32, u32)> = (0..next(14)).map(|n| (n, next(units))).collect();
+            let refused: Vec<u32> = (0..14).filter(|_| next(5) == 0).collect();
+            let each = |document: &mut Document, g: &(u32, u32)| {
+                let crowded = (document.layers.iter().count() as u32 + g.0) % 9 == 0;
+                document.layers.add(document::tables::Layer::new(format!("G{}", g.0))).unwrap();
+                if refused.contains(&g.0) || crowded { Err(()) } else { Ok(()) }
             };
-            let before = faces(&document);
-            assert!(before.len() > 3, "{pads}: {}", before.len());
-            // Three points well inside each face.
-            let inside: Vec<Vector3> = before.iter().flat_map(|&[a, b, c]| [a, b, c].map(|p| (a + b + c) * 0.2 + p * 0.4)).collect();
-            assert_eq!(clear_group_surface(&mut document, group, None, false), Ok(Some(surface)));
-            assert_eq!(faces(&document), before, "{pads} pads");
-            let (definitions, auto) = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_definitions()).unwrap();
-            // Built again from its definitions, a face of four points on one
-            // circle may be cut along either diagonal: the ground is the same.
-            c3d::set_tin_surface_definitions(&mut document, surface, &definitions, auto).unwrap();
-            let after = faces(&document);
-            assert!((area(&after) - area(&before)).abs() < 1e-6, "{pads} pads: {} {}", area(&after), area(&before));
-            let plan: Vec<[f64; 2]> = inside.iter().map(|p| [p.x, p.y]).collect();
-            for (p, z) in inside.iter().zip(surface_elevations(&document, surface, &plan)) {
-                assert!(z.is_some_and(|z| (z - p.z).abs() < 1e-6), "{pads} pads: {p:?} {z:?}");
+            let mut want = Document::new();
+            let mut out: Vec<u32> = Vec::new();
+            loop {
+                let before = want.clone();
+                let Some(failed) = list.iter().filter(|g| !out.contains(&g.1)).find(|g| each(&mut want, g).is_err()) else { break };
+                out.push(failed.1);
+                want = before;
             }
-            assert!(auto);
-            assert_eq!(group_surfaces(&document, group).0, None);
-            assert!(pads < 6 || definitions.len() > 31, "{}", definitions.len());
+            let mut got = Document::new();
+            whole_groups(&mut got, &list, |g| Handle::new(u64::from(g.1) + 1), each);
+            assert_eq!(made(&got), made(&want), "round {round}: {list:?} refused {refused:?}");
         }
-    }
-
-    /// A save gives a group without a site the drawing's one site, and
-    /// leaves it alone when there are two and nothing tells which.
-    #[test]
-    fn a_save_gives_a_group_the_drawings_only_site() {
-        let site_of = |document: &Document, group: Handle| match document.objects.get(&group) {
-            Some(document::objects::ObjectType::Civil(a)) => match a.grading_group() {
-                Some(c3d::GradingGroupRecord::Group(g)) => g.parcel,
-                _ => panic!("not a group"),
-            },
-            _ => panic!("not a civil record"),
-        };
-        for two in [false, true] {
-            let mut document = Document::new();
-            let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
-            if two {
-                c3d::add_site(&mut document, "Site 2", "").unwrap();
-            }
-            let group = c3d::create::add_grading_group_named(&mut document, "Old").unwrap();
-            write_real_gradings(&mut document);
-            assert_eq!(site_of(&document, group), (!two).then_some(site.value()));
-        }
-    }
-
-    /// A drawing without the infill's grading style keeps the infill as it is.
-    #[test]
-    fn an_infill_without_its_style_in_the_drawing_stays_a_block() {
-        let mut document = Document::new();
-        let group = c3d::create::add_grading_group_named(&mut document, "Group").unwrap();
-        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
-        let infill = Infill { group, boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
-        let handle = place_infill(&mut document, &infill, "0").unwrap();
-        assert_eq!(count_left_as_blocks(|| write_real_gradings(&mut document)).1, 1);
-        assert_eq!(document.get_entity(handle).and_then(infill_of), Some(infill));
-        // A write nobody counted, as an autosave's, adds nothing to the next.
-        write_real_gradings(&mut document);
-        assert_eq!(count_left_as_blocks(|| ()).1, 0);
-        adopt_real_gradings(&mut document);
-        assert!(document.get_entity(handle).is_some());
-    }
-
-    /// A quarter turn to the left round the origin and one back to the
-    /// right: on the circle, rising evenly, both ends kept once.
-    #[test]
-    fn the_arcs_of_a_face_ring_are_points_along_them() {
-        let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
-        for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
-            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, None);
-            assert_eq!(points.len(), 29 + 3);
-            assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
-            assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
-            assert_eq!([points[29].x, points[29].y, points[29].z], to);
-        }
-    }
-
-    /// A group's angle comes from the file: one next to nothing stays within
-    /// bounds.
-    #[test]
-    fn an_angle_next_to_nothing_cuts_no_endless_arc() {
-        let ring = [([2.0, 0.0, 0.0], 1.0), ([-2.0, 0.0, 0.0], 0.0), ([0.0, 0.0, 0.0], 0.0)];
-        assert!(ring_points_by(&ring, &[&ring], 0.0, 1e-300, None).len() <= MAX_PIECES as usize + 3);
-    }
-
-    /// Straight sides in even pieces, as many whole spacings as they hold;
-    /// the elevation runs evenly.
-    #[test]
-    fn the_straight_sides_of_a_face_ring_are_cut_by_the_spacing() {
-        for (length, pieces) in [(25.0, 2), (20.0, 2), (50.0, 5), (9.0, 1)] {
-            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, None);
-            assert_eq!(points.len(), pieces + 1);
-            assert!(points.iter().all(|p| (p.z - p.x * 10.0 / length).abs() < 1e-9));
-        }
-    }
-
-    /// A footprint through a roof (its ridge at x 10, 5 high): crossed on a
-    /// slope, right at the ridge's edge, and not where it only touches or
-    /// where the surface has a hole.
-    #[test]
-    fn a_footprint_crosses_its_surface_where_it_passes_through() {
-        let v = |x: f64, y: f64, z: f64| ocs_tin::Vector3::new(x, y, z);
-        let vertices = vec![v(0.0, -5.0, 0.0), v(10.0, -5.0, 5.0), v(20.0, -5.0, 0.0), v(0.0, 5.0, 0.0), v(10.0, 5.0, 5.0), v(20.0, 5.0, 0.0)];
-        let triangles = vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
-        let found = |points: &[[f64; 2]], drawn: &[bool], range| {
-            let line: Vec<Vector3> = points.iter().map(|p| Vector3::new(p[0], 0.0, p[1])).collect();
-            let cut = ocs_tin::TriangleCut::new(vertices.clone(), triangles.clone(), drawn).unwrap();
-            crossings(&cut, &tie::segments(&line).0, range).into_iter().map(|(c, z)| ((c * 1e6).round() / 1e6, (z * 1e6).round() / 1e6)).collect::<Vec<_>>()
-        };
-        let whole = [true; 4];
-        // Level at 2: through both slopes, x 4 and x 16.
-        assert_eq!(found(&[[1.0, 2.0], [19.0, 2.0]], &whole, None), [(3.0, 2.0), (15.0, 2.0)]);
-        assert_eq!(found(&[[1.0, 2.0], [19.0, 2.0]], &whole, Some((0.0, 10.0))), [(3.0, 2.0)]);
-        // Through the ridge itself, and through a slope at a vertex of its own.
-        assert_eq!(found(&[[0.0, 12.0], [20.0, -2.0]], &whole, None), [(10.0, 5.0)]);
-        assert_eq!(found(&[[5.0, 0.0], [10.0, 5.0], [15.0, 10.0]], &whole, None), [(5.0, 5.0)]);
-        // Only touching the ridge, or on the other side beyond a hole.
-        assert!(found(&[[0.0, 5.0], [20.0, 5.0]], &whole, None).is_empty());
-        assert!(found(&[[1.0, 2.0], [10.0, 2.0]], &[false, false, true, true], None).is_empty());
     }
 }
+
+#[cfg(test)]
+mod ring_tests;

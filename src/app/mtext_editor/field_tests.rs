@@ -254,9 +254,10 @@ fn formatting_beside_a_field_is_saved_and_over_it_is_refused() {
     assert_eq!(raw(&app), r"\fSimplex;{\La} 12 b");
     assert!(app.mtext_commit());
     assert_eq!(container(&app, h).1, r"\fSimplex;{\La} %<\_FldIdx 0>% b");
+    let span = 16..18;
     assert_eq!(
         document::fields::field_spans(&app.tabs[1].scene.session.document, h, &value(&app, h)),
-        Some(vec![16..18]),
+        Some(vec![span]),
         "the field is found again in the formatted text"
     );
 }
@@ -274,9 +275,10 @@ fn an_edited_field_host_reopens_editable_after_dwg_and_dxf() {
             panic!()
         };
         assert_eq!(t.value, "xa 12 b", "{ext}");
+        let span = 3..5;
         assert_eq!(
             document::fields::field_spans(&doc, h, &t.value),
-            Some(vec![3..5]),
+            Some(vec![span]),
             "{ext}: the field is found again"
         );
         let mut reopened = OpenCADStudio::new_for_test();
@@ -354,9 +356,10 @@ fn a_field_inserted_at_the_caret_is_saved_between_the_texts() {
     assert!(app.mtext_commit());
     assert_eq!(value(&app, h), "a42-7b");
     assert_eq!(container(&app, h).1, r"a%<\_FldIdx 0>%b");
+    let span = 1..5;
     assert_eq!(
         document::fields::field_spans(&app.tabs[1].scene.session.document, h, "a42-7b"),
-        Some(vec![1..5])
+        Some(vec![span])
     );
 }
 

@@ -360,10 +360,10 @@ mod tests {
             command.on_text_input("Object"),
             Some(CmdResult::NeedPoint)
         ));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(document::entities::Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(document::entities::Line::from_points(
             Vector3::ZERO,
             Vector3::UNIT_X,
-        ))));
+        ))); }
         let handle = Handle::new(7);
         assert!(matches!(
             command.on_entity_pick(handle, DVec3::ZERO),

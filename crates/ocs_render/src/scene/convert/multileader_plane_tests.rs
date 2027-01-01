@@ -20,10 +20,12 @@ use crate::scene::explode::explode_entity;
 /// A label of two lines whose leader comes from (-20, -10) to the origin and
 /// lands ten units further, one short of its text.
 fn label() -> MultiLeader {
-    let mut ml = MultiLeader::default();
-    ml.content_type = LeaderContentType::MText;
-    ml.path_type = MultiLeaderPathType::StraightLineSegments;
-    ml.line_color = Color::from_index(1);
+    let mut ml = MultiLeader {
+        content_type: LeaderContentType::MText,
+        path_type: MultiLeaderPathType::StraightLineSegments,
+        line_color: Color::from_index(1),
+        ..MultiLeader::default()
+    };
     let context = &mut ml.context;
     context.base_point = Vector3::new(-20.0, -10.0, 0.0);
     context.arrowhead_size = 2.0;
@@ -35,12 +37,16 @@ fn label() -> MultiLeader {
         document::entities::multileader::TextAttachmentPointType::TopLeft;
     context.text_location = Vector3::new(11.0, 1.0, 0.0);
     context.content_base_point = Vector3::new(10.0, 0.0, 0.0);
-    let mut line = LeaderLine::default();
-    line.points = vec![Vector3::new(-20.0, -10.0, 0.0)];
-    let mut root = LeaderRoot::default();
-    root.direction = Vector3::new(1.0, 0.0, 0.0);
-    root.landing_distance = 10.0;
-    root.lines = vec![line];
+    let line = LeaderLine {
+        points: vec![Vector3::new(-20.0, -10.0, 0.0)],
+        ..LeaderLine::default()
+    };
+    let root = LeaderRoot {
+        direction: Vector3::new(1.0, 0.0, 0.0),
+        landing_distance: 10.0,
+        lines: vec![line],
+        ..LeaderRoot::default()
+    };
     context.leader_roots = vec![root];
     ml
 }
@@ -54,17 +60,7 @@ fn drawn_in(document: &Document, ml: &MultiLeader) -> Vec<WireModel> {
     ml.tessellate(
         document,
         handle,
-        false,
-        [1.0; 4],
-        1.0,
-        1.0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
+        crate::scene::convert::tessellate::WireDraw::new([1.0; 4], [0.0, 0.0, 0.0, 1.0]),
         Default::default(),
     )
 }

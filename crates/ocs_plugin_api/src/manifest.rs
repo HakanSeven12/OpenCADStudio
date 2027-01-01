@@ -681,8 +681,32 @@
 /// SDF glyphs for `Text` and `MText`), hiding non-null source handles while
 /// active.
 ///
+/// v117 appends `RibbonItem::MediumTool` and `RibbonItem::MediumDropdown`
+/// (wire tags 10 and 11, #6432): ribbon buttons with a 24 px icon, two rows in
+/// the height of a large one. A v116 host cannot decode them, so a plugin that
+/// uses them declares v117.
+///
+/// v118 appends `HostApi::entity_bounds` (`PluginRequest::EntityBounds` /
+/// `PluginResponse::EntityBounds`): tight world-space bounding box of an entity
+/// measured against the host's active drawing tables and font layout (glyph-exact
+/// for `Text`, `MText`, `AttributeEntity`, and `AttributeDefinition`).
+///
+/// v119 appends `DialogDef::italic_rows`, `PanelDef::italic_rows` and
+/// `DialogValue::RowItalic` (wire tag 22, #6466): rows of a `ListBox` in
+/// italics. An older host ignores the lists and cannot decode the value, so a
+/// plugin that sends it declares v119.
+///
+/// v120 appends `DialogValue::RowTooltip` (wire tag 23, #6477) and shows a
+/// `tooltips` entry keyed by a row's `list_row_id`: a tooltip for one row of a
+/// `ListBox`. An older host ignores the entry and cannot decode the value, so
+/// a plugin that sends it declares v120.
+///
+/// v121 lets `drawing.marks@1` take `"model_hidden_layers"` (#6526): layers
+/// hidden on the Model tab alone, without a change to the drawing. Nothing is
+/// appended to the wire; an older host answers `InvalidRequest`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 116;
+pub const API_VERSION: u32 = 121;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -80,19 +80,7 @@ impl OpenCADStudio {
             TsCellMsg::CreateOpen => return self.ts_create_open(false),
             TsCellMsg::ManageNew => return self.ts_create_open(true),
             TsCellMsg::CreateOk => return self.ts_create_ok(),
-            TsCellMsg::ManageOpen => {
-                let Some(style) = self.ts_style() else {
-                    return Task::none();
-                };
-                self.table_style_dialog.ts_cards.manage = Some(ManageCells {
-                    before: style.modern_overrides.clone(),
-                    selected: self.table_style_dialog.ts_cell.clone(),
-                    rename: None,
-                    notice: None,
-                    delete_ask: false,
-                    in_use: false,
-                });
-            }
+            TsCellMsg::ManageOpen => return self.on_table_style_cells_manage_open(),
             TsCellMsg::RenameStart => {
                 if let Some(manage) = self.table_style_dialog.ts_cards.manage.as_mut() {
                     if !document::objects::is_row_cell_style(&manage.selected) {
@@ -105,27 +93,7 @@ impl OpenCADStudio {
             }
             TsCellMsg::RenameCommit => self.ts_rename_commit(),
             TsCellMsg::DeleteAnswer(yes) => self.ts_delete_answer(yes),
-            TsCellMsg::ManageOk => {
-                // A name being typed is committed first; a refused one
-                // keeps the card open with its notice.
-                self.ts_rename_commit();
-                if self
-                    .table_style_dialog.ts_cards
-                    .manage
-                    .as_ref()
-                    .is_some_and(|manage| manage.notice.is_some())
-                {
-                    return Task::none();
-                }
-                self.table_style_dialog.ts_cards.manage = None;
-                let exists = self
-                    .ts_style()
-                    .is_some_and(|style| style.cell_style(&self.table_style_dialog.ts_cell).is_some());
-                if !exists {
-                    self.table_style_dialog.ts_cell = document::objects::DATA_CELL_STYLE.to_string();
-                }
-                self.load_tablestyle_bufs(i);
-            }
+            TsCellMsg::ManageOk => return self.on_table_style_cells_manage_ok(i),
             TsCellMsg::ManageCancel => {
                 if let Some(manage) = self.table_style_dialog.ts_cards.manage.take() {
                     if let Some(style) = self.tablestyle_mut(i) {
@@ -138,42 +106,13 @@ impl OpenCADStudio {
             TsCellMsg::ManageHelp => self
                 .command_line
                 .push_info(crate::tr!("table-style-cells", "manage-help").as_str()),
-            TsCellMsg::QuickRename => {
-                if document::objects::is_row_cell_style(&self.table_style_dialog.ts_cell) {
-                    return Task::none();
-                }
-                self.table_style_dialog.ts_cards.quick_delete = false;
-                self.table_style_dialog.ts_cards.quick_notice = None;
-                let label = cell_style_label(&self.table_style_dialog.ts_cell).into_owned();
-                self.table_style_dialog.ts_cards.quick_rename = Some(label);
-                return iced::widget::operation::focus(iced::widget::Id::new(
-                    crate::ui::style::tablestyle::QUICK_RENAME_ID,
-                ));
-            }
+            TsCellMsg::QuickRename => return self.on_table_style_cells_quick_rename(),
             TsCellMsg::QuickRenameText(value) => {
                 if let Some(typed) = self.table_style_dialog.ts_cards.quick_rename.as_mut() {
                     *typed = value;
                 }
             }
-            TsCellMsg::QuickRenameCommit => {
-                let Some(typed) = self.table_style_dialog.ts_cards.quick_rename.take() else {
-                    return Task::none();
-                };
-                let old = self.table_style_dialog.ts_cell.clone();
-                match self.ts_rename_cell(&old, &typed) {
-                    Ok(Some(new_name)) => {
-                        self.table_style_dialog.ts_cards.quick_notice = None;
-                        self.table_style_dialog.ts_cell = new_name;
-                        self.load_tablestyle_bufs(i);
-                    }
-                    Ok(None) => self.table_style_dialog.ts_cards.quick_notice = None,
-                    Err(notice) => {
-                        // The name stays in the field with why it is refused.
-                        self.table_style_dialog.ts_cards.quick_notice = Some(notice);
-                        self.table_style_dialog.ts_cards.quick_rename = Some(typed);
-                    }
-                }
-            }
+            TsCellMsg::QuickRenameCommit => return self.on_table_style_cells_quick_rename_commit(i),
             TsCellMsg::QuickDelete => {
                 let name = self.table_style_dialog.ts_cell.clone();
                 if !document::objects::is_row_cell_style(&name)
@@ -260,6 +199,81 @@ impl OpenCADStudio {
             }
             // `TableStyleDialog::edit` applied the rest.
             _ => {}
+        }
+        Task::none()
+    }
+
+    fn on_table_style_cells_manage_open(&mut self) -> Task<Message> {
+        let Some(style) = self.ts_style() else {
+            return Task::none();
+        };
+        self.table_style_dialog.ts_cards.manage = Some(ManageCells {
+            before: style.modern_overrides.clone(),
+            selected: self.table_style_dialog.ts_cell.clone(),
+            rename: None,
+            notice: None,
+            delete_ask: false,
+            in_use: false,
+        });
+        Task::none()
+    }
+
+    fn on_table_style_cells_manage_ok(&mut self, i: usize) -> Task<Message> {
+        // A name being typed is committed first; a refused one
+        // keeps the card open with its notice.
+        self.ts_rename_commit();
+        if self
+            .table_style_dialog.ts_cards
+            .manage
+            .as_ref()
+            .is_some_and(|manage| manage.notice.is_some())
+        {
+            return Task::none();
+        }
+        self.table_style_dialog.ts_cards.manage = None;
+        let exists = self
+            .ts_style()
+            .is_some_and(|style| style.cell_style(&self.table_style_dialog.ts_cell).is_some());
+        if !exists {
+            self.table_style_dialog.ts_cell = document::objects::DATA_CELL_STYLE.to_string();
+        }
+        self.load_tablestyle_bufs(i);
+        Task::none()
+    }
+
+    /// Rename / Delete under the cell style list act on the edited cell
+    /// style in place: its row turns into a name field, or the question
+    /// shows under the list.
+    fn on_table_style_cells_quick_rename(&mut self) -> Task<Message> {
+        if document::objects::is_row_cell_style(&self.table_style_dialog.ts_cell) {
+            return Task::none();
+        }
+        self.table_style_dialog.ts_cards.quick_delete = false;
+        self.table_style_dialog.ts_cards.quick_notice = None;
+        let label = cell_style_label(&self.table_style_dialog.ts_cell).into_owned();
+        self.table_style_dialog.ts_cards.quick_rename = Some(label);
+        iced::widget::operation::focus(iced::widget::Id::new(
+            crate::ui::style::tablestyle::QUICK_RENAME_ID,
+        ))
+    }
+
+    fn on_table_style_cells_quick_rename_commit(&mut self, i: usize) -> Task<Message> {
+        let Some(typed) = self.table_style_dialog.ts_cards.quick_rename.take() else {
+            return Task::none();
+        };
+        let old = self.table_style_dialog.ts_cell.clone();
+        match self.ts_rename_cell(&old, &typed) {
+            Ok(Some(new_name)) => {
+                self.table_style_dialog.ts_cards.quick_notice = None;
+                self.table_style_dialog.ts_cell = new_name;
+                self.load_tablestyle_bufs(i);
+            }
+            Ok(None) => self.table_style_dialog.ts_cards.quick_notice = None,
+            Err(notice) => {
+                // The name stays in the field with why it is refused.
+                self.table_style_dialog.ts_cards.quick_notice = Some(notice);
+                self.table_style_dialog.ts_cards.quick_rename = Some(typed);
+            }
         }
         Task::none()
     }

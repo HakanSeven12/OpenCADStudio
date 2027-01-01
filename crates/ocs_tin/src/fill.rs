@@ -227,7 +227,7 @@ pub fn fill(points: &[Vector3], boundary: &[(usize, usize)]) -> Option<Vec<[usiz
         for (k, outer) in outers.iter().enumerate() {
             // A hole point that is not also a point of the outer ring.
             let Some(probe) = hole.iter().find(|v| !outer.contains(v)) else { continue };
-            if inside(points, outer, points[*probe]) && best.map_or(true, |b| sizes[k] < sizes[b]) {
+            if inside(points, outer, points[*probe]) && best.is_none_or(|b| sizes[k] < sizes[b]) {
                 best = Some(k);
             }
         }

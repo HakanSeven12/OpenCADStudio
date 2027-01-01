@@ -196,7 +196,6 @@ fn a_write_rule_on_a_list_field_needs_the_same_read_path_and_an_element() {
         write: Some("/civil/position".to_owned()),
         read: read.map(str::to_owned),
         index,
-        ..Default::default()
     };
     let panel = |columns: Vec<HostTableColumn>| PanelDef::new("survey", "Survey points").with_control(DialogControl::HostPagedTable {
         id: "points".to_owned(),
@@ -335,7 +334,7 @@ fn acquire_grant(
     };
     let ocs_plugin_api::ops::OpItemOutcome::Applied { summary_json } = &response.results[0].outcome
     else {
-        panic!("the acquire is applied: {:?}", &response.results[0].outcome);
+        panic!("the acquire is applied: {:?}", response.results[0].outcome);
     };
     let summary: serde_json::Value = serde_json::from_str(summary_json).unwrap();
     summary["grant_id"].as_str().expect("a grant id").to_owned()
@@ -380,20 +379,22 @@ fn commit_cell(
     )));
 }
 
-/// S08, part 1: a 10,000-row table is served by the host in bounded pages
+/// S08, part 1: a 1,000-row table is served by the host in bounded pages
 /// and produces zero row frames — the plugin receives no row of the bound
 /// data, the op pages are fetched host-internally through the real
 /// dispatch, and the window the host keeps stays at the plan's
 /// host-internal page cap.
 #[test]
-fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
+fn a_1000_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
     {
-        // The drawing holds 10,000 real COGO points, created the way the
-        // host's own creation functions create them.
+        // The drawing holds 1,000 real COGO points, created the way the
+        // host's own creation functions create them: twice the window the
+        // host keeps. Each creation reads all points before it, so more
+        // rows would cost minutes and page the same way.
         let doc = &mut app.tabs[0].scene.session.document;
-        for number in 1..=10_000u32 {
+        for number in 1..=1_000u32 {
             document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
@@ -415,7 +416,7 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
             "acme.points",
             points_panel("points", false, &grant)
         ),
-        "the object list of 10,000 points registers"
+        "the object list of 1,000 points registers"
     );
     // The first page is served at registration; the rest through the
     // panel's fetch-next path. The window is re-fetched from scratch so
@@ -443,11 +444,11 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
         served += outcome.served;
     }
     assert_eq!(
-        served, 10_000,
+        served, 1_000,
         "the host pages through the whole kind: every row is served once"
     );
-    // The bound op pages at its own page cap: 10,000 rows over 50 pages.
-    assert_eq!(fetches, 50, "10,000 rows are served in {fetches} pages");
+    // The bound op pages at its own page cap: 1,000 rows over 5 pages.
+    assert_eq!(fetches, 5, "1,000 rows are served in {fetches} pages");
     // The window the host keeps is the host-internal page cap.
     assert!(
         app.host_table_state("survey", "points").unwrap().rows.len()
@@ -503,8 +504,7 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
     };
     let reasons = |panel: &PanelDef| {
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the binding is refused with a reason")
+            .expect_err("the binding is refused with a reason")
     };
     // The page cap: an op serves 1..=200 rows per page, no more.
     let over = table(
@@ -681,8 +681,7 @@ fn a_read_column_whose_path_the_kind_does_not_list_refuses_the_registration() {
         });
     let reason =
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the read column the kind does not list is refused");
+            .expect_err("the read column the kind does not list is refused");
     assert!(reason.contains("cogo_point"), "{reason}");
     assert!(reason.contains("/civil/vertices"), "{reason}");
     assert!(
@@ -727,8 +726,7 @@ fn a_page_source_table_refuses_a_column_with_a_read_path() {
     });
     let reason =
         crate::app::plugin_host::host_tables::validate_host_table_bindings(&panel.controls)
-            .err()
-            .expect("the page source's read column is refused");
+            .expect_err("the page source's read column is refused");
     assert!(reason.contains("grid"), "{reason}");
     assert!(reason.contains("/civil/position"), "{reason}");
     // A page source whose columns carry no read path still checks clean.
@@ -984,8 +982,7 @@ fn a_table_with_more_read_columns_than_the_get_paths_refuses_the_registration() 
             child: None,
         });
     let reason = crate::app::plugin_host::host_tables::validate_host_table_bindings(&wide.controls)
-        .err()
-        .expect("the over-wide read table is refused");
+        .expect_err("the over-wide read table is refused");
     assert!(reason.contains("65 read columns"), "{reason}");
     assert!(reason.contains("entity.get@1"), "{reason}");
     assert!(!register(&mut app, "acme.points", wide));

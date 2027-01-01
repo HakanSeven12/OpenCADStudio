@@ -345,7 +345,7 @@ impl OpenCADStudio {
             }
             _ => {
                 let v: Vec<f64> = rest.iter().filter_map(|v| v.parse().ok()).collect();
-                let area: Vec<[f64; 2]> = v.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+                let area: Vec<[f64; 2]> = v.as_chunks::<2>().0.iter().map(|p| [p[0], p[1]]).collect();
                 (area.len() >= 3).then(|| {
                     // A point of a cloud without classes has none: the row
                     // then has no classes at all.
@@ -515,7 +515,6 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_surface_dialog(&mut self, message: M) -> Task<Message> {
-        let i = self.active_tab;
         // The Name Template and Object Layer steps of the Grading menu's
         // windows.
         if self.active_modal == Some(ModalKind::Grading) {
@@ -628,6 +627,44 @@ impl OpenCADStudio {
                 self.active_modal = None;
                 self.start_cloud_pick(Some(false));
             }
+            message @ (M::OpenLayer | M::LayerModifier(_) | M::LayerValue(_) | M::LayerOk | M::LayerCancel
+            | M::OpenLayerList | M::LayerPick(_) | M::LayerNewName(_) | M::LayerNew | M::LayerListOk
+            | M::LayerListCancel) => self.edit_surface_object_layer(message),
+            message @ (M::OpenName | M::NameText(_) | M::InsertCounter | M::NumberStyle(_)
+            | M::NameStart(_) | M::NameIncrement(_) | M::NameOk | M::NameCancel) => self.edit_surface_name_template(message),
+            message @ (M::GradingSite(_) | M::GradingGroup(_) | M::GradingDescription(_) | M::GradingOk) => self.edit_detached_grading_surface(message),
+            message @ (M::CorridorPick(..) | M::CorridorAll(_) | M::CorridorFilter(_)
+            | M::CorridorSearch(_) | M::CorridorBulkStyle(_) | M::CorridorBulkMaterial(_)
+            | M::CorridorList(_) | M::CorridorStyle(..) | M::CorridorMaterial(..)) => self.edit_corridor_surfaces(message),
+            M::CorridorOk => self.corridor_extract_ok(),
+            message @ (M::CropSource(_) | M::CropArea | M::CropTarget(_) | M::CropTemplate(_)
+            | M::CropExistingPath(_) | M::CropOpen(_) | M::CropStyle(_) | M::CropLayer(_)
+            | M::CropLayerOpen | M::CropLayerSource(_) | M::CropName(_) | M::CropDescription(_)
+            | M::CropBrowseNew | M::CropBrowseExisting) => return self.edit_crop_surface(message),
+            M::CropOk => return self.crop_surface_ok(),
+            M::DemFile(path) => self.dem_surface(&path),
+            M::CropIntoNew => self.crop_into_new(),
+            M::DismissError => {}
+            M::Help(topic) => self.command_line.push_info(
+                crate::t!(match topic {
+                    "layer" => "The object layer is the base layer with the modifier's value before (prefix) or after (suffix) it; an asterisk stands for the object's name.",
+                    "layers" => "Pick the base layer, or type a new layer's name and choose New; the layer is made with the surface.",
+                    "name" => "The name template: the Next Counter field takes the lowest number from the starting number, in steps of the increment, that names no surface yet.",
+                    "grading" => "The new surface keeps a copy of the grading group's surface; it does not follow later changes to the gradings.",
+                    "corridor" => "Each surface picked becomes a static TIN surface named after it, with its style.",
+                    _ => "Creates an empty surface; its type sets its layer, the name template its name.",
+                })
+                .as_ref(),
+            ),
+        }
+        Task::none()
+    }
+
+    /// The Object Layer step of Create Surface and its Layer Selection.
+    fn edit_surface_object_layer(&mut self, message: M) {
+        let i = self.active_tab;
+        let w = self.dialogs.surface_dialogs.create.as_mut();
+        match message {
             M::OpenLayer => {
                 if let Some(w) = w {
                     w.layer_step = Some(ObjectLayerStep { base: w.layer.clone(), modifier: w.modifier, value: w.modifier_value.clone(), list: None });
@@ -690,6 +727,14 @@ impl OpenCADStudio {
                     step.list = None;
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// The Name Template step of Create Surface.
+    fn edit_surface_name_template(&mut self, message: M) {
+        let w = self.dialogs.surface_dialogs.create.as_mut();
+        match message {
             M::OpenName => {
                 if let Some(w) = w {
                     w.name_step = Some(NameStep { text: w.name.clone(), style: w.number_style, start: w.start.to_string(), increment: w.increment.to_string() });
@@ -741,6 +786,13 @@ impl OpenCADStudio {
                 }
             }
             M::NameCancel => w.into_iter().for_each(|w| w.name_step = None),
+            _ => {}
+        }
+    }
+
+    /// Detach Grading Surface.
+    fn edit_detached_grading_surface(&mut self, message: M) {
+        match message {
             M::GradingSite(s) => {
                 if let Some(g) = self.dialogs.surface_dialogs.grading.as_mut() {
                     g.site = g.sites.iter().position(|x| x.0 == s).unwrap_or(g.site);
@@ -764,6 +816,13 @@ impl OpenCADStudio {
                     self.open_create_surface(Purpose::Detach(group));
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// The rows and lists of the corridor surfaces window.
+    fn edit_corridor_surfaces(&mut self, message: M) {
+        match message {
             M::CorridorPick(k, on) => {
                 if let Some(row) = self.dialogs.surface_dialogs.corridor.as_mut().and_then(|c| c.rows.get_mut(k)) {
                     row.1 = on;
@@ -786,7 +845,14 @@ impl OpenCADStudio {
                     row.3 = m;
                 }
             }
-            M::CorridorOk => self.corridor_extract_ok(),
+            _ => {}
+        }
+    }
+
+    /// Create Cropped Surface.
+    fn edit_crop_surface(&mut self, message: M) -> Task<Message> {
+        let i = self.active_tab;
+        match message {
             M::CropSource(s) => {
                 if let Some(c) = self.dialogs.surface_dialogs.crop.as_mut() {
                     c.source = c.surfaces.iter().position(|x| x.0 == s);
@@ -852,21 +918,7 @@ impl OpenCADStudio {
                     },
                 );
             }
-            M::CropOk => return self.crop_surface_ok(),
-            M::DemFile(path) => self.dem_surface(&path),
-            M::CropIntoNew => self.crop_into_new(),
-            M::DismissError => {}
-            M::Help(topic) => self.command_line.push_info(
-                crate::t!(match topic {
-                    "layer" => "The object layer is the base layer with the modifier's value before (prefix) or after (suffix) it; an asterisk stands for the object's name.",
-                    "layers" => "Pick the base layer, or type a new layer's name and choose New; the layer is made with the surface.",
-                    "name" => "The name template: the Next Counter field takes the lowest number from the starting number, in steps of the increment, that names no surface yet.",
-                    "grading" => "The new surface keeps a copy of the grading group's surface; it does not follow later changes to the gradings.",
-                    "corridor" => "Each surface picked becomes a static TIN surface named after it, with its style.",
-                    _ => "Creates an empty surface; its type sets its layer, the name template its name.",
-                })
-                .as_ref(),
-            ),
+            _ => {}
         }
         Task::none()
     }

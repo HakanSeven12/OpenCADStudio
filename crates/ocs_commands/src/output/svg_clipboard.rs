@@ -221,9 +221,11 @@ mod tests {
 
     #[test]
     fn a_line_becomes_a_path_in_millimetres_with_y_up() {
-        let mut wire = WireModel::default();
+        let mut wire = WireModel {
+            color: [1.0, 0.0, 0.0, 1.0],
+            ..WireModel::default()
+        };
         wire.points = vec![[0.0, 0.0, 0.0], [10.0, 5.0, 0.0]].into();
-        wire.color = [1.0, 0.0, 0.0, 1.0];
         let svg = wires_svg(&[&wire]).unwrap();
         // 10 × 5 mm; the coordinates in CSS pixels, 96 to the inch.
         let px = |mm: f64| mm * (96.0 / 25.4);
@@ -267,7 +269,10 @@ mod tests {
 
     #[test]
     fn a_reader_taking_svg_units_as_pixels_gets_the_size_in_millimetres() {
-        let mut wire = WireModel::default();
+        let mut wire = WireModel {
+            color: [0.0, 0.0, 1.0, 1.0],
+            ..WireModel::default()
+        };
         wire.points = vec![
             [0.0, 0.0, 0.0],
             [60.0, 0.0, 0.0],
@@ -275,7 +280,6 @@ mod tests {
             [0.0, 40.0, 0.0],
             [0.0, 0.0, 0.0],
         ].into();
-        wire.color = [0.0, 0.0, 1.0, 1.0];
         let svg = wires_svg(&[&wire]).unwrap();
         assert!(svg.contains(r#"width="60mm" height="40mm""#), "{svg}");
         let [width, height] = size_at_one_unit_per_px(&svg);

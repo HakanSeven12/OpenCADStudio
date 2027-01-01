@@ -41,6 +41,10 @@ Some tabs appear only when they apply: **Block Editor** while you edit a block, 
 
 **Search.** The search box finds any command on the ribbon, the menus or the Quick Access Toolbar by name and runs it as its button would. Commands that have no button or menu item, such as `BURST`, come last under **Command List**, with their toolbox.
 
+The program opens maximized. To have it open as you left it, with the same size and place or maximized, turn on **Options › Display › Window Elements › Remember the size of the main window**. On Wayland only the size comes back: the desktop places the window.
+
+Double-click the empty part of the title bar to maximize the window, and again to restore it. On macOS, GNOME and KDE the double-click does what the system's own setting says; on macOS that is **System Settings › Desktop & Dock › Double-click a window's title bar to**. A window in full screen on macOS ignores it.
+
 To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (**Ctrl+0**) hides the ribbon and the palettes together.
 
 ## Toolbars and workspaces
@@ -57,7 +61,7 @@ Right-click any toolbar to show or hide toolbars, choose the **button size**, lo
 
 Everything in the program is a command, and every command can be typed. The command line:
 
-- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one, and a click runs the one under the pointer. With `DYNPROMPT` on, the list opens at the crosshairs and takes a click there too. Every command that runs when you type its name is in the list. The steps that other commands and buttons use are not, and if you type the name of a step, the command line answers "Unknown command".
+- **Suggests** matching commands and system variables as you type, each with a one-line description. Arrow keys move through the list; Enter runs the highlighted one, and a click runs the one under the pointer. With `DYNPROMPT` on, the list opens at the crosshairs and stays there until it closes; a click on a row there picks it. **Options › Display › Command Line › List commands above the command line** lists them at the command line instead, and at the crosshairs only while it is hidden (Ctrl+9). Every command that runs when you type its name is in the list. The steps that other commands and buttons use are not, and if you type the name of a step, the command line answers "Unknown command".
 - **Accepts aliases**: `L` for `LINE`, `C` for `CIRCLE`, `TR` for `TRIM` and so on. See the [Command Reference](Command-Reference) and [Customization](Customization#command-aliases).
 - **Shows options** in square brackets, for example `[Polyline/Radius]`. Type the capital letter of an option, or click it.
 - **Repeats the last command** when you press Enter or Space at an empty prompt.

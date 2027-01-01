@@ -1,6 +1,6 @@
 //! Edit native action selections without replacing their graph nodes.
 use crate::command::SelectionGathering;
-use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, PointPickContext};
+use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, MarkerRegion, PointPickContext};
 use crate::scene::block_actions::{self as actions, Kind, Parameter};
 use document::objects::ObjectType;
 use document::{Document, Handle};
@@ -197,6 +197,10 @@ impl ActionSetCommand {
             context: None,
         }
     }
+    /// The action being edited.
+    fn chosen_action(&self) -> Option<&Candidate> {
+        self.chosen.and_then(|i| self.candidates.get(i))
+    }
     fn has_point_choices(&self) -> bool {
         self.chosen
             .and_then(|i| self.candidates[i].target_source)
@@ -205,6 +209,11 @@ impl ActionSetCommand {
                     .iter()
                     .any(|p| p.is_action_target(kind, source))
             })
+    }
+
+    fn choose_mode(&mut self, mode: Mode) -> CmdResult {
+        self.mode = Some(mode);
+        CmdResult::DeselectAndContinue
     }
 
     fn finish_polygon(&self) -> CmdResult {
@@ -219,8 +228,11 @@ impl ActionSetCommand {
         }
     }
     fn finish(&self) -> CmdResult {
-        let c = &self.candidates[self.chosen.unwrap()];
-        let targets = match self.mode.unwrap() {
+        // The action or what to do with it is still to be answered: ask for it.
+        let (Some(c), Some(mode)) = (self.chosen_action(), self.mode) else {
+            return CmdResult::NeedPoint;
+        };
+        let targets = match mode {
             Mode::New => self.picked.clone(),
             Mode::Add => c.targets.iter().chain(&self.picked).copied().collect(),
             Mode::Remove => c
@@ -274,8 +286,9 @@ impl CadCommand for ActionSetCommand {
         if matches!(self.mode, Some(Mode::New | Mode::Add | Mode::Remove))
             && self.has_point_choices()
         {
-            return if self.candidates[self.chosen.unwrap()]
-                .target_source
+            return if self
+                .chosen_action()
+                .and_then(|c| c.target_source)
                 .is_some_and(|(kind, _)| kind == Kind::Flip)
             {
                 crate::tr!("block-action-targets", "flip-prompt")
@@ -285,11 +298,11 @@ impl CadCommand for ActionSetCommand {
         }
         crate::t!(if self.chosen.is_none() {
             "BACTIONSET  Pick an action marker or enter its name:"
-        } else if self.mode.is_none() && self.candidates[self.chosen.unwrap()].polar {
+        } else if self.mode.is_none() && self.chosen_action().is_some_and(|c| c.polar) {
             "BACTIONSET  [New/Add/Remove/Frame/RotateOnly] <New>:"
         } else if matches!(self.mode, Some(Mode::RotateOnly)) {
             "BACTIONSET  Select objects from this action to rotate only, then press Enter <None>:"
-        } else if self.mode.is_none() && self.candidates[self.chosen.unwrap()].stretch {
+        } else if self.mode.is_none() && self.chosen_action().is_some_and(|c| c.stretch) {
             "BACTIONSET  [New/Add/Remove/Frame] <New>:"
         } else if self.mode.is_none() {
             "BACTIONSET  [New/Add/Remove] <New>:"
@@ -305,16 +318,16 @@ impl CadCommand for ActionSetCommand {
         .into_owned()
     }
     fn options(&self) -> Vec<CmdOption> {
-        if self.chosen.is_some() && self.mode.is_none() {
+        if let (Some(c), None) = (self.chosen_action(), self.mode) {
             let mut options = vec![
                 CmdOption::new("New", "New"),
                 CmdOption::new("Add", "Add"),
                 CmdOption::new("Remove", "Remove"),
             ];
-            if self.candidates[self.chosen.unwrap()].stretch {
+            if c.stretch {
                 options.push(CmdOption::new("Frame", "Frame"));
             }
-            if self.candidates[self.chosen.unwrap()].polar {
+            if c.polar {
                 options.push(CmdOption::new("RotateOnly", "RotateOnly"));
             }
             options
@@ -357,7 +370,7 @@ impl CadCommand for ActionSetCommand {
                 } else {
                     name.trim().to_owned()
                 };
-                let source = self.candidates[self.chosen.unwrap()].target_source;
+                let source = self.chosen_action().and_then(|c| c.target_source);
                 let matches = self
                     .parameters
                     .iter()
@@ -390,7 +403,7 @@ impl CadCommand for ActionSetCommand {
             }
         }
 
-        if self.chosen.is_none() {
+        let Some(c) = self.chosen_action() else {
             let matches = self
                 .candidates
                 .iter()
@@ -406,14 +419,14 @@ impl CadCommand for ActionSetCommand {
                     crate::t!("Enter a unique action name or pick its marker.").into_owned(),
                 )
             });
-        }
+        };
         if self.mode.is_none() {
             let mode = match text.to_ascii_uppercase().as_str() {
                 "NEW" | "N" => Mode::New,
                 "ADD" | "A" => Mode::Add,
                 "REMOVE" | "R" => Mode::Remove,
-                "FRAME" | "F" if self.candidates[self.chosen.unwrap()].stretch => Mode::Frame,
-                "ROTATEONLY" | "RO" if self.candidates[self.chosen.unwrap()].polar => {
+                "FRAME" | "F" if c.stretch => Mode::Frame,
+                "ROTATEONLY" | "RO" if c.polar => {
                     Mode::RotateOnly
                 }
                 _ => {
@@ -422,13 +435,12 @@ impl CadCommand for ActionSetCommand {
                     ))
                 }
             };
-            self.mode = Some(mode);
-            return Some(CmdResult::DeselectAndContinue);
+            return Some(self.choose_mode(mode));
         }
         None
     }
     fn on_point(&mut self, point: DVec3) -> CmdResult {
-        if self.chosen.is_none() {
+        let Some(plane) = self.chosen_action().map(|c| c.at.z) else {
             let Some(c) = self.context else {
                 return CmdResult::ReportError(crate::t!("Enter the action name.").into_owned());
             };
@@ -446,9 +458,8 @@ impl CadCommand for ActionSetCommand {
                 return CmdResult::NeedPoint;
             }
             return CmdResult::ReportError(crate::t!("Pick an action marker.").into_owned());
-        }
+        };
         if matches!(self.mode, Some(Mode::Frame)) {
-            let plane = self.candidates[self.chosen.unwrap()].at.z;
             if !point.is_finite() || (point.z - plane).abs() > 1e-8 {
                 return CmdResult::ReportError(
                     crate::t!("Specify a finite corner in the action's XY plane.").into_owned(),
@@ -496,7 +507,7 @@ impl CadCommand for ActionSetCommand {
             return CmdResult::Cancel;
         }
         if self.mode.is_none() {
-            return self.on_text_input("New").unwrap();
+            return self.choose_mode(Mode::New);
         }
         if self.is_selection_gathering() {
             self.finish()
@@ -535,6 +546,16 @@ impl CadCommand for ActionSetCommand {
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ActionSetCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.mode, Some(Mode::Frame)) && !self.polygon_frame && self.frame.len() == 1
+    }
 }
 
 impl crate::command::SelectionGathering for ActionSetCommand {
@@ -545,7 +566,7 @@ impl crate::command::SelectionGathering for ActionSetCommand {
         )
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        let source = self.candidates[self.chosen.unwrap()].target_source;
+        let source = self.chosen_action().and_then(|c| c.target_source);
         self.picked.retain(|handle| {
             self.parameters.iter().any(|p| {
                 p.handle == *handle
@@ -619,13 +640,11 @@ impl crate::command::SelectionMarkers for ActionSetCommand {
     fn on_selection_marker_region(
         &mut self,
         scene: &crate::scene::Scene,
-        polygon: &[iced::Point],
+        region: MarkerRegion,
         context: PointPickContext,
-        crossing: bool,
         remove: bool,
-        replace: bool,
-        geometry_hit: bool,
     ) -> Vec<String> {
+        let MarkerRegion { polygon, crossing, replace, geometry_hit } = region;
         if !matches!(self.mode, Some(Mode::New | Mode::Add | Mode::Remove)) {
             return Vec::new();
         }

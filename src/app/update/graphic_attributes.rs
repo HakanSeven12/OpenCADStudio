@@ -716,6 +716,9 @@ impl OpenCADStudio {
                         ..Default::default()
                     },
                 ];
+                if state.tinted {
+                    crate::entities::hatch::store_tinted_color(gradient);
+                }
                 // An angle that does not read keeps the hatch's own; the box
                 // shows red until it reads.
                 if let Some(angle) = angle {
@@ -1223,6 +1226,65 @@ mod tests {
                 && (hatch.gradient_color.angle.to_degrees() - 45.0).abs() < 1.0e-9
                 && (hatch.gradient_color.shift - 1.0).abs() < 1.0e-9
         }));
+    }
+
+    /// A one-colour gradient keeps the second colour its file stores until
+    /// colour 1 or the tint is edited, in the editor or in Properties; then
+    /// the stored colour follows, as that is what the fill is drawn with.
+    #[test]
+    fn editing_a_one_colour_gradient_stores_its_second_colour() {
+        use document::types::Color;
+        let mut app = fresh();
+        let i = app.active_tab;
+        let (_, handle) = filled_square(&mut app, GraphicAttribute::Gradient);
+        let mut entity = app.tabs[i]
+            .scene
+            .session
+            .document
+            .get_entity(handle)
+            .unwrap()
+            .clone();
+        let EntityType::Hatch(hatch) = &mut entity else {
+            panic!("the fill is a hatch");
+        };
+        hatch.gradient_color.is_single_color = true;
+        hatch.gradient_color.color_tint = 0.0;
+        hatch.gradient_color.colors[0].color = Color::Index(5);
+        hatch.gradient_color.colors[1].color = Color::Index(7);
+        app.tabs[i].scene.update_entity(entity);
+        select(&mut app, &[handle]);
+        let stored = |app: &OpenCADStudio| hatches(app)[0].gradient_color.colors[1].color;
+        let drawn = |app: &OpenCADStudio| match app.tabs[i].scene.models.hatches[&handle].pattern {
+            HatchPattern::Gradient { color2, .. } => color2.map(|c| (c * 255.0).round() as u8),
+            _ => panic!("the fill is a gradient"),
+        };
+        let edit = |app: &mut OpenCADStudio, messages: Vec<GradientMsg>| {
+            app.open_gradient_editor();
+            for message in messages {
+                let _ = app.on_gradient_editor(message);
+            }
+            let _ = app.on_gradient_editor(GradientMsg::Apply);
+        };
+
+        assert_eq!(drawn(&app), [255; 4]);
+        let one = GradientMsg::ColorMode(GradientColorMode::One);
+        edit(&mut app, vec![one, GradientMsg::Angle("45".into())]);
+        assert_eq!(stored(&app), Color::Index(7));
+        assert_eq!(drawn(&app), [255; 4]);
+
+        edit(&mut app, vec![GradientMsg::ShadeTint(0.25)]);
+        assert_eq!(stored(&app), Color::Rgb { r: 0, g: 0, b: 128 });
+        assert_eq!(drawn(&app), [0, 0, 128, 255]);
+
+        edit(&mut app, vec![GradientMsg::Color(1, Color::Index(1))]);
+        assert_eq!(stored(&app), Color::Rgb { r: 128, g: 0, b: 0 });
+
+        let _ = app.update(Message::Prop(PropMsg::ColorFieldChanged {
+            field: "gradient_color_1".into(),
+            color: Color::Index(3),
+        }));
+        assert_eq!(stored(&app), Color::Rgb { r: 0, g: 128, b: 0 });
+        assert_eq!(drawn(&app), [0, 128, 0, 255]);
     }
 
     #[test]

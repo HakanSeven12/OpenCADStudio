@@ -108,7 +108,19 @@ impl OpenCADStudio {
         let hit = match wires {
             Some(wires) => self
                 .snapper
-                .snap(raw, p, wires, view_rot, eye, bounds, go, gr, None),
+                .snap(
+                    crate::snap::SnapView {
+                        cursor_world: raw,
+                        cursor_screen: p,
+                        view_rot,
+                        eye,
+                        bounds,
+                    },
+                    wires,
+                    go,
+                    gr,
+                    None,
+                ),
             None => {
                 let scene = &self.tabs[i].scene;
                 let all_wires = if bounds.contains(p) {
@@ -125,7 +137,19 @@ impl OpenCADStudio {
                     self.snapper.osnap_radius_px,
                 );
                 self.snapper
-                    .snap(raw, p, &candidates, view_rot, eye, bounds, go, gr, None)
+                    .snap(
+                        crate::snap::SnapView {
+                            cursor_world: raw,
+                            cursor_screen: p,
+                            view_rot,
+                            eye,
+                            bounds,
+                        },
+                        &candidates,
+                        go,
+                        gr,
+                        None,
+                    )
             }
         };
         self.snapper.from_point = live_from;
@@ -147,12 +171,7 @@ impl OpenCADStudio {
         // Same pane framing as the rest of the move handler: pane-local cursor
         // and origin-zero bounds, with the floating-viewport camera when inside
         // one. `cursor_model_point` handles the paper→model round-trip.
-        let edit_frame = self.tabs[i].scene.viewport_edit_frame((vw, vh));
-        let tile_b = match &edit_frame {
-            Some((_, full)) => *full,
-            None => self.tabs[i].scene.active_model_tile_bounds(vw, vh),
-        };
-        let edit_cam = edit_frame.map(|(cam, _)| cam);
+        let (tile_b, edit_cam) = self.pane_frame(i, (vw, vh));
         let p = Point::new(p_full.x - tile_b.x, p_full.y - tile_b.y);
         let bounds = iced::Rectangle {
             x: 0.0,
@@ -179,69 +198,7 @@ impl OpenCADStudio {
             self.cursor_model_point(i, &edit_cam, p, bounds)
         };
 
-        // Object/grid snap, same path as an entity grip or command drag: the
-        // dragged UCS point sticks to endpoints/midpoints/grid under the cursor,
-        // and the snap marker is published via `snap_result`.
-        let [dgx, dgy] = self.drafting_settings.spacing.grid.map(|step| step as f32);
-        let dadaptive = self.prefs.grid_adaptive;
-        let dvisible_step = |distance: f32, fov_y: f32| {
-            let (sx, sy) = crate::ui::overlay::compute_grid_steps(
-                dgx, dgy, distance, fov_y, bounds, dadaptive,
-            );
-            sx.max(sy)
-        };
-        let (view_rot, eye, grid_spacing) = match &edit_cam {
-            Some(cam) => (
-                cam.view_proj_rte(bounds),
-                cam.eye(),
-                dvisible_step(cam.distance, cam.fov_y),
-            ),
-            None => {
-                let cam = self.tabs[i].scene.view_state.camera.borrow();
-                (
-                    cam.view_proj_rte(bounds),
-                    cam.eye(),
-                    dvisible_step(cam.distance, cam.fov_y),
-                )
-            }
-        };
-        let all_wires = if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport)
-        {
-            self.tabs[i]
-                .scene
-                .model_wires_for_viewport_arc(h, bounds.height)
-        } else {
-            self.tabs[i].scene.hit_test_wires()
-        };
-        let snap_candidates = self.tabs[i].scene.interaction_candidates_near(
-            all_wires,
-            raw,
-            view_rot,
-            eye,
-            bounds,
-            self.snapper.osnap_radius_px,
-        );
-        self.snapper.grid_spacing = grid_spacing;
-        // No rubber-band origin (perp/extension feet don't apply to a free drag).
-        self.snapper.from_point = None;
-        let (go, gr) = self.drafting_grid_basis(i);
-        self.sync_osnap_z_plane(i, view_rot);
-        let snap_hit = self.snapper.snap(
-            raw,
-            p,
-            &snap_candidates,
-            view_rot,
-            eye,
-            bounds,
-            go,
-            gr,
-            None,
-        );
-        let world = snap_hit.map(|s| s.world).unwrap_or(raw);
-        self.tabs[i].snap_result = snap_hit;
-        if let Some(s) = self.tabs[i].snap_result.as_mut() {
-            snap_pixels_to_canvas(s, tile_b);
-        }
+        let world = self.snap_ucs_grip(i, raw, p, tile_b, &edit_cam);
 
         use document::types::Vector3;
         let v3 = |d: glam::DVec3| Vector3::new(d.x, d.y, d.z);
@@ -297,6 +254,54 @@ impl OpenCADStudio {
         }
         self.tabs[i].sync_ucs_to_scene();
         self.tabs[i].scene.epochs.camera_generation += 1;
+    }
+
+    /// Object/grid snap, same path as an entity grip or command drag: the
+    /// dragged UCS point sticks to endpoints/midpoints/grid under the cursor,
+    /// and the snap marker is published via `snap_result`.
+    fn snap_ucs_grip(
+        &mut self,
+        i: usize,
+        raw: glam::DVec3,
+        p: Point,
+        tile_b: iced::Rectangle,
+        edit_cam: &Option<crate::scene::view::camera::Camera>,
+    ) -> glam::DVec3 {
+        let bounds = iced::Rectangle::new(Point::ORIGIN, tile_b.size());
+        let (view_rot, eye, grid_spacing) = self.pane_projection(i, edit_cam, bounds);
+        let all_wires = self.pane_wires(i, edit_cam, bounds);
+        let snap_candidates = self.tabs[i].scene.interaction_candidates_near(
+            all_wires,
+            raw,
+            view_rot,
+            eye,
+            bounds,
+            self.snapper.osnap_radius_px,
+        );
+        self.snapper.grid_spacing = grid_spacing;
+        // No rubber-band origin (perp/extension feet don't apply to a free drag).
+        self.snapper.from_point = None;
+        let (go, gr) = self.drafting_grid_basis(i);
+        self.sync_osnap_z_plane(i, view_rot);
+        let snap_hit = self.snapper.snap(
+            crate::snap::SnapView {
+                cursor_world: raw,
+                cursor_screen: p,
+                view_rot,
+                eye,
+                bounds,
+            },
+            &snap_candidates,
+            go,
+            gr,
+            None,
+        );
+        let world = snap_hit.map(|s| s.world).unwrap_or(raw);
+        self.tabs[i].snap_result = snap_hit;
+        if let Some(s) = self.tabs[i].snap_result.as_mut() {
+            snap_pixels_to_canvas(s, tile_b);
+        }
+        world
     }
 
     /// Commit the live UCS to its owning space. Model/viewport panes persist
@@ -382,6 +387,16 @@ impl OpenCADStudio {
     }
 
     // ── Per-pane Model viewport (pane_grid) ───────────────────────────────
+
+    /// Focus Model pane `idx` for a pointer event it reported, unless a button
+    /// pressed in a pane is still down: a drag stays with the pane it began in.
+    /// Past that pane's edge both it and the pane under the pointer report
+    /// every move and the release.
+    pub(in crate::app) fn focus_pane_under_pointer(&mut self, idx: usize) {
+        if !self.layout_ui.pane_button_down {
+            self.focus_model_pane(idx);
+        }
+    }
 
     /// Focus Model pane `idx` (cursor entered it): swap in its camera, sync the
     /// render-mode / grid display. No-op if already active.

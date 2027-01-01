@@ -28,7 +28,7 @@ pub fn marker_graphic(
     }
     graphic
 }
-fn set_block_origin(document: &mut Document, definition: Handle, origin: Vector3) {
+pub fn set_block_origin(document: &mut Document, definition: Handle, origin: Vector3) {
     let Some(record) = document
         .block_records
         .iter_mut()
@@ -59,16 +59,16 @@ pub fn create(
         .block_records
         .iter()
         .find(|b| b.handle == definition)
-        .unwrap()
+        .ok_or("The block definition is unavailable.")?
         .name
         .clone();
     let old_base = super::render_graph::block_base_point(document, &name);
     if let Some((handle, _)) = parameter(document, definition) {
-        let ObjectType::DynamicBlock(object) = document.objects.get_mut(&handle).unwrap() else {
-            unreachable!()
+        let Some(ObjectType::DynamicBlock(object)) = document.objects.get_mut(&handle) else {
+            return Err("The base point parameter is unavailable.");
         };
         let DynamicBlockData::BasePointParameter(p) = &mut object.data else {
-            unreachable!()
+            return Err("The base point parameter is unavailable.");
         };
         p.parameter.definition_point = location;
         p.point = location;
@@ -112,7 +112,7 @@ pub fn create(
             DynamicBlockData::BasePointParameter(Box::new(native)),
         )),
     );
-    authoring::append_single(document, graph, slots, handle);
+    authoring::append_single(document, graph, slots, handle)?;
     set_block_origin(document, definition, location);
     move_attributes(document, &name, old_base, location);
     Ok(handle)

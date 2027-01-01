@@ -1095,6 +1095,8 @@ fn a_table_in_an_associative_array_keeps_its_fields() {
         &[original],
         DVec3::ZERO,
         &crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 1,
             column_spacing: 200.0,
@@ -1472,6 +1474,8 @@ fn exploded_array_tables_keep_their_own_formulas() {
         &[handle],
         DVec3::ZERO,
         &crate::scene::assoc_array::AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 2,
             rows: 1,
             column_spacing: 200.0,
@@ -1717,7 +1721,8 @@ fn a_field_inside_a_shown_formula_is_shaded() {
 fn operand_ranges_follow_the_edited_text() {
     use crate::app::mtext_editor::operand_ranges;
     let old = "=(B2*455)/1000";
-    let spans = [5..8];
+    let span = 5..8;
+    let spans = [span];
     assert_eq!(operand_ranges(old, "=(B2*455)/1000+1", &spans), vec![Some(5..8)]);
     assert_eq!(operand_ranges(old, "=(B22*455)/1000", &spans), vec![Some(6..9)]);
     assert_eq!(operand_ranges(old, "=(B2*4)/1000", &spans), vec![None]);
@@ -2000,7 +2005,7 @@ fn first_colour_edit_redraws_named(reload: bool, nameless: bool) {
         .entity_wires()
         .iter()
         .filter(|wire| wire.name == handle.value().to_string())
-        .flat_map(|wire| table_wire_colors(wire))
+        .flat_map(table_wire_colors)
         .collect();
     let _ = app.set_property_value(row, &serde_json::json!(3)).unwrap();
     app.finish_pending_history(i);
@@ -2013,7 +2018,7 @@ fn first_colour_edit_redraws_named(reload: bool, nameless: bool) {
             .entity_wires()
             .iter()
             .filter(|wire| wire.name.starts_with(&name))
-            .flat_map(|wire| table_wire_colors(wire))
+            .flat_map(table_wire_colors)
             .collect()
     };
     let after = drawn(&app);

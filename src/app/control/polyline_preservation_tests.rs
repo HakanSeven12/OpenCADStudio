@@ -167,14 +167,16 @@ fn ifccad_polyline_supplement_host_grip_history_and_preserving_save() {
     app.prepare_native_save(i);
     let fail_task = app.queue_native_save(
         i,
-        failed.clone(),
-        document::DxfVersion::AC1032,
-        crate::app::SavePurpose::SaveAs,
-        crate::app::SaveContinuation::None,
-        true,
-        // Force this new, artificial destination through the real writer rather
-        // than failing early in external-change fingerprint capture.
-        false,
+        crate::app::NativeSave {
+            path: failed.clone(),
+            version: document::DxfVersion::AC1032,
+            purpose: crate::app::SavePurpose::SaveAs,
+            continuation: crate::app::SaveContinuation::None,
+            set_current_path: true,
+            // Force this new, artificial destination through the real writer rather
+            // than failing early in external-change fingerprint capture.
+            check_external_change: false,
+        },
     );
     app.drive_headless_task(fail_task).unwrap();
     approve_save_notices(&mut app);
@@ -214,12 +216,14 @@ fn ifccad_polyline_supplement_host_grip_history_and_preserving_save() {
     app.prepare_native_save(i);
     let task = app.queue_native_save(
         i,
-        output.clone(),
-        document::DxfVersion::AC1032,
-        crate::app::SavePurpose::SaveAs,
-        crate::app::SaveContinuation::None,
-        true,
-        true,
+        crate::app::NativeSave {
+            path: output.clone(),
+            version: document::DxfVersion::AC1032,
+            purpose: crate::app::SavePurpose::SaveAs,
+            continuation: crate::app::SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: true,
+        },
     );
     app.drive_headless_task(task).unwrap();
     approve_save_notices(&mut app);

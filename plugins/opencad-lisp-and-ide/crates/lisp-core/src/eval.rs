@@ -446,7 +446,10 @@ pub fn eval_with_depth(
             }
             Ok(val)
         }
-        Err(e) => Err(e),
+        Err(e) => {
+            crate::error::record_error_place(expr);
+            Err(e)
+        }
     }
 }
 

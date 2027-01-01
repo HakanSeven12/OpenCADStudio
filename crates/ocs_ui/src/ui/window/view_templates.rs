@@ -422,24 +422,7 @@ impl State {
             }
             Msg::RulesScrolled(offset, height) => self.rules_scroll = (offset, height),
             Msg::LayersScrolled(offset, height) => self.layers_scroll = (offset, height),
-            Msg::AddRule => {
-                let at = self.rule.map_or(0, |rule| rule + 1);
-                if let Some(template) = self.template_mut() {
-                    let at = at.min(template.rules.len());
-                    template.rules.insert(
-                        at,
-                        Rule {
-                            pattern: String::new(),
-                            settings: Settings {
-                                frozen: Some(true),
-                                ..Default::default()
-                            },
-                        },
-                    );
-                    self.select_rule(Some(at));
-                    self.match_layers();
-                }
-            }
+            Msg::AddRule => self.add_rule(),
             Msg::RemoveRule => {
                 let rule = self.rule?;
                 if let Some(template) = self.template_mut() {
@@ -528,6 +511,26 @@ impl State {
             Msg::ImportPicked(..) => return Some(msg),
         }
         None
+    }
+
+    /// A new rule below the picked one; it freezes its layers until told otherwise.
+    fn add_rule(&mut self) {
+        let at = self.rule.map_or(0, |rule| rule + 1);
+        if let Some(template) = self.template_mut() {
+            let at = at.min(template.rules.len());
+            template.rules.insert(
+                at,
+                Rule {
+                    pattern: String::new(),
+                    settings: Settings {
+                        frozen: Some(true),
+                        ..Default::default()
+                    },
+                },
+            );
+            self.select_rule(Some(at));
+            self.match_layers();
+        }
     }
 }
 

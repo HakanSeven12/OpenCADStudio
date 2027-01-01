@@ -706,21 +706,17 @@ impl GuiClient {
         let mut last_error: Option<CallError> = None;
         for _attempt in 0..2 {
             if self.conn.is_none() {
-                match connect_bridge(&self.descriptor, timeout) {
-                    Ok(stream) => {
-                        let writer = match stream.try_clone() {
-                            Ok(writer) => writer,
-                            Err(error) => {
-                                return Err(CallError::infra(error.to_string()));
-                            }
-                        };
-                        self.conn = Some(PersistentConn {
-                            writer,
-                            reader: BufReader::new(stream),
-                        });
+                let stream = connect_bridge(&self.descriptor, timeout)?;
+                let writer = match stream.try_clone() {
+                    Ok(writer) => writer,
+                    Err(error) => {
+                        return Err(CallError::infra(error.to_string()));
                     }
-                    Err(error) => return Err(error),
-                }
+                };
+                self.conn = Some(PersistentConn {
+                    writer,
+                    reader: BufReader::new(stream),
+                });
             }
             let conn = self.conn.as_mut().expect("connection opened above");
             let _ = conn.writer.set_read_timeout(Some(timeout));
@@ -2118,7 +2114,7 @@ pub(crate) fn resolve_batch_step(step: &Value, index: usize, results: &[Value]) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{task_arguments, tool_result_era};
+    use crate::protocol::{task_arguments, tool_result};
     use crate::testsupport::*;
     #[test]
     fn intent_session_selection_prefers_an_explicit_non_empty_id() {
@@ -2609,7 +2605,7 @@ mod tests {
             }),
             "s1",
         );
-        assert!(tool_result_era(early, false)["structuredContent"]["state"].is_object());
+        assert!(tool_result(early)["structuredContent"]["state"].is_object());
 
         for status in ["failed", "cancelled", "waiting_input"] {
             let step = json!({"step":1,"op":"run","status":status,

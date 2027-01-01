@@ -96,12 +96,10 @@ impl OpenCADStudio {
                             self.refresh_properties();
                         }
                         self.persist_settings_if_changed();
-                        self.command_line.push_output(&format!(
-                            "{name} = {}",
-                            self.prefs.block_editor
-                                .display_variable(&name)
-                                .unwrap()
-                        ));
+                        // What it reads back as, which can differ from the text given.
+                        if let Some(set) = self.prefs.block_editor.display_variable(&name) {
+                            self.command_line.push_output(&format!("{name} = {set}"));
+                        }
                     }
                     Err(error) => self.command_line.push_rejection(crate::t!(error).as_ref()),
                 }

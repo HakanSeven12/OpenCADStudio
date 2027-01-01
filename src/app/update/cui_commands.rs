@@ -16,7 +16,7 @@ use crate::ui::window::cui_editor::{Dialog, Msg, Node, TreeTarget};
 impl OpenCADStudio {
     /// The command list's messages, on the working copy. `Err` gives back
     /// a message they do not handle.
-    pub(super) fn update_cui_commands(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_commands(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         match msg {
             Msg::PickCommand(id) => {
                 // Picked, and held: it may be dragged into the tree.
@@ -101,9 +101,9 @@ impl OpenCADStudio {
                     state.command_pick = None;
                     state.tools_pick = None;
                 }
-                return Err(msg);
+                return Err(Box::new(msg));
             }
-            msg => return Err(msg),
+            msg => return Err(Box::new(msg)),
         }
         Ok(Task::none())
     }
@@ -208,7 +208,7 @@ impl OpenCADStudio {
                 TreeTarget::PanelPart(alias, Part::Entry(path, index, entry)) => {
                     match resolved.ribbon_panel(&alias)?.item_at(&path, index)? {
                         PanelItem::Split(split) => match split.entries().get(entry)? {
-                            SplitEntry::Tool(tool) => Some(tool.clone()),
+                            SplitEntry::Tool(tool) => Some(tool.as_ref().clone()),
                             SplitEntry::Separator => None,
                         },
                         _ => None,
@@ -472,11 +472,11 @@ fn browse_picture(id: String, large: bool) -> Task<Message> {
             Some(std::fs::read(path).map_err(|error| error.to_string()))
         },
         move |picked| {
-            Message::Cui(crate::ui::cui::Msg::Editor(Msg::PicturePicked(
+            Message::Cui(crate::ui::cui::Msg::Editor(Box::new(Msg::PicturePicked(
                 id.clone(),
                 large,
                 picked,
-            )))
+            ))))
         },
     )
 }

@@ -13,7 +13,7 @@ use super::base::Base;
 use super::density::BulkDensity;
 use super::params::{GridSpacing, MetresPerUnit, PileMinArea, PileMinHeight, ToeTolerance};
 use super::settings::{BaseChoice, Choices};
-use super::split::{split_pile, split_toe, SplitLine};
+use super::split::{meets, split_pile, Meets, SplitLine};
 use super::toe::{self, find_piles, index_of, Outline, ToeSettings};
 use super::volume::{measure, PileResult, VolumeMethod, VolumeSettings};
 use super::Error;
@@ -56,6 +56,8 @@ pub enum Note {
     PileRefused(String, String),
     /// Line number `n` (from 1) cuts no pile in two.
     LineUnused(usize),
+    /// Line number `n` (from 1) ends inside pile `name`, so it does not cut it.
+    LineEndsInside(usize, String),
     /// Line number `n` cuts a pile another line already cuts.
     LineSecond(usize),
 }
@@ -142,8 +144,14 @@ pub fn run(input: &Input, watch: &Watch) -> Option<Result<Found, Error>> {
         let mut cut = None;
         for (n, line) in lines.iter().enumerate() {
             let Some(line) = line else { continue };
-            if split_toe(toe, line).is_err() {
-                continue;
+            match meets(toe, line) {
+                Meets::Across => {}
+                Meets::EndsInside => {
+                    found.notes.push(Note::LineEndsInside(n + 1, name.clone()));
+                    used[n] = true;
+                    continue;
+                }
+                Meets::Not | Meets::TooOften => continue,
             }
             if cut.is_some() {
                 found.notes.push(Note::LineSecond(n + 1));

@@ -2,6 +2,16 @@ use super::*;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
+/// What EXTRUDE does to each object of its set.
+struct Extrusion {
+    extent: crate::command::ExtrudeExtent,
+    mode: crate::command::ExtrudeMode,
+    taper_angle: f64,
+    /// The path of [`crate::command::ExtrudeExtent::Path`].
+    path: Option<document::EntityType>,
+    ucs_z: [f64; 3],
+}
+
 impl OpenCADStudio {
     pub(super) fn handle_extrude_entities(&mut self, result: CmdResult) -> Option<Task<Message>> {
         let i = self.active_tab;
@@ -24,9 +34,7 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = None;
             return Some(Task::none());
         }
-        use crate::command::{ExtrudeExtent, ExtrudeMode};
-        use crate::modules::insert::solid3d_cmds::{empty_extruded_surface, empty_solid3d};
-        use crate::scene::model::sweep_model;
+        use crate::command::ExtrudeExtent;
         let path = match extent {
             ExtrudeExtent::Path(handle) => self.tabs[i]
                 .scene
@@ -42,144 +50,36 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = None;
             return Some(Task::none());
         }
-        let ucs_z = self.tabs[i].ucs_xform().axes().3.to_array();
+        let extrusion = Extrusion {
+            extent,
+            mode,
+            taper_angle,
+            path: path.map(|(_, entity)| entity),
+            ucs_z: self.tabs[i].ucs_xform().axes().3.to_array(),
+        };
         let pending = self.begin_undo(i, "EXTRUDE", handles.len(), true);
         let mut created_handles = Vec::new();
-        let mut associative_sources = Vec::new();
         let mut consumed = Vec::new();
         let mut failed = 0usize;
         for handle in &handles {
-            let Some(entity) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
+            let Some((created, associative)) = self.extrude_object(i, *handle, &extrusion) else {
                 failed += 1;
                 continue;
-            };
-            let Some((profile, closed)) = sweep_model::extrusion_profile_of(&entity) else {
-                failed += 1;
-                continue;
-            };
-            let direction = match extent {
-                ExtrudeExtent::Height(height) => sweep_model::extrusion_axis(&entity, ucs_z)
-                    .map(|normal| glam::DVec3::from_array(normal) * height),
-                ExtrudeExtent::Direction(direction) => Some(direction),
-                ExtrudeExtent::Path(_) => None,
-            };
-            let path_direction = path
-                .as_ref()
-                .and_then(|(_, path)| sweep_model::straight_path_direction(path))
-                .map(glam::DVec3::from_array);
-            // The creation mode controls closed profiles. Open curves
-            // always create sheet surfaces.
-            let creates_surface = matches!(mode, ExtrudeMode::Surface) || !closed;
-            let body = match (creates_surface, &path, direction) {
-                (false, Some((_, path)), _) => {
-                    sweep_model::extruded_along_path(&entity, path, taper_angle)
-                }
-                (false, None, Some(direction)) => {
-                    sweep_model::extruded_direction(&entity, direction.to_array(), taper_angle)
-                }
-                (true, None, Some(direction)) => {
-                    sweep_model::extruded_surface(&entity, direction.to_array(), taper_angle)
-                }
-                (true, Some(_), _) => path_direction.and_then(|direction| {
-                    sweep_model::extruded_surface(&entity, direction.to_array(), taper_angle)
-                }),
-                _ => None,
-            };
-            let Some(body) = body else {
-                failed += 1;
-                continue;
-            };
-            let created = if creates_surface {
-                let direction = direction.or(path_direction).unwrap_or(glam::DVec3::ZERO);
-                let history = path
-                    .is_none()
-                    .then(|| {
-                        sweep_model::extrusion_history(
-                            &entity,
-                            None,
-                            direction.to_array(),
-                            taper_angle,
-                            profile.plane.origin,
-                        )
-                    })
-                    .flatten();
-                let mut surface = empty_extruded_surface(direction, taper_angle);
-                if let (
-                    Some(document::objects::SolidHistoryOperation::Extrusion(value)),
-                    document::EntityType::Surface(entity),
-                ) = (&history, &mut surface)
-                {
-                    if let Some(data) =
-                        crate::scene::model::solid_history::extrusion_surface_data(value)
-                    {
-                        entity.surface_data = data;
-                    }
-                }
-                let created = match history {
-                    Some(history) => self.add_surface_model_with_history(surface, body, history),
-                    None => self.add_surface_model(surface, body),
-                };
-                // An associative surface keeps reading its profile.
-                if self.prefs.surface_associativity && path.is_none() && !created.is_null() {
-                    use crate::scene::model::surface_sources::{
-                        link_surface_sources, SurfaceSources,
-                    };
-                    let (height, given) = match extent {
-                        ExtrudeExtent::Height(height) => (height, None),
-                        _ => (direction.length(), Some(direction)),
-                    };
-                    link_surface_sources(
-                        &mut self.tabs[i].scene.session.document,
-                        created,
-                        &SurfaceSources::Extrude {
-                            profile: *handle,
-                            height,
-                            direction: given,
-                            taper: taper_angle,
-                        },
-                    );
-                    associative_sources.push(*handle);
-                }
-                created
-            } else {
-                let direction = direction.unwrap_or(glam::DVec3::ZERO);
-                let history = path
-                    .as_ref()
-                    .and_then(|(_, path)| {
-                        sweep_model::sweep_history(&entity, path, taper_angle, profile.plane.origin)
-                    })
-                    .or_else(|| {
-                        sweep_model::extrusion_history(
-                            &entity,
-                            None,
-                            direction.to_array(),
-                            taper_angle,
-                            profile.plane.origin,
-                        )
-                    })
-                    .unwrap_or_else(|| crate::scene::model::solid_history::brep_op(&body));
-                self.add_solid_model(empty_solid3d(), body, history)
             };
             if created.is_null() {
                 failed += 1;
             } else {
                 created_handles.push(created);
-                if delete_sources && !associative_sources.contains(handle) {
+                if delete_sources && !associative {
                     consumed.push(*handle);
                 }
             }
         }
         if delete_sources && !created_handles.is_empty() {
-            consumed.sort_unstable_by_key(|handle| handle.value());
-            consumed.dedup();
-            self.tabs[i].scene.erase_entities(&consumed);
+            self.erase_solid_sources(i, consumed);
         }
         if !created_handles.is_empty() {
-            self.tabs[i].scene.session.deselect_all();
-            for handle in &created_handles {
-                self.tabs[i].scene.select_entity(*handle, true);
-            }
-            self.tabs[i].dirty = true;
+            self.select_created_solids(i, &created_handles);
             self.command_line.push_output(
                 crate::t!(
                     "EXTRUDE: created %{created} object(s); %{failed} source(s) could not be extruded.",
@@ -202,12 +102,157 @@ impl OpenCADStudio {
                 self.commit_undo_delta(i, pending);
             }
         }
+        self.end_solid_command(i);
+        None
+    }
+
+    /// Extrude object `handle`: the solid or surface made of it (null when it
+    /// could not be drawn), and whether that surface goes on reading its
+    /// profile. `None` when the object cannot be extruded this way.
+    fn extrude_object(
+        &mut self,
+        i: usize,
+        handle: Handle,
+        extrusion: &Extrusion,
+    ) -> Option<(Handle, bool)> {
+        use crate::command::{ExtrudeExtent, ExtrudeMode};
+        use crate::modules::insert::solid3d_cmds::{empty_extruded_surface, empty_solid3d};
+        use crate::scene::model::sweep_model;
+        let &Extrusion {
+            extent,
+            mode,
+            taper_angle,
+            ref path,
+            ucs_z,
+        } = extrusion;
+        let path = path.as_ref();
+        let entity = self.tabs[i].scene.session.document.get_entity(handle).cloned()?;
+        let (profile, closed) = sweep_model::extrusion_profile_of(&entity)?;
+        let direction = match extent {
+            ExtrudeExtent::Height(height) => sweep_model::extrusion_axis(&entity, ucs_z)
+                .map(|normal| glam::DVec3::from_array(normal) * height),
+            ExtrudeExtent::Direction(direction) => Some(direction),
+            ExtrudeExtent::Path(_) => None,
+        };
+        let path_direction = path
+            .and_then(sweep_model::straight_path_direction)
+            .map(glam::DVec3::from_array);
+        // The creation mode controls closed profiles. Open curves
+        // always create sheet surfaces.
+        let creates_surface = matches!(mode, ExtrudeMode::Surface) || !closed;
+        let body = match (creates_surface, path, direction) {
+            (false, Some(path), _) => {
+                sweep_model::extruded_along_path(&entity, path, taper_angle)
+            }
+            (false, None, Some(direction)) => {
+                sweep_model::extruded_direction(&entity, direction.to_array(), taper_angle)
+            }
+            (true, None, Some(direction)) => {
+                sweep_model::extruded_surface(&entity, direction.to_array(), taper_angle)
+            }
+            (true, Some(_), _) => path_direction.and_then(|direction| {
+                sweep_model::extruded_surface(&entity, direction.to_array(), taper_angle)
+            }),
+            _ => None,
+        };
+        let body = body?;
+        let mut associative = false;
+        let created = if creates_surface {
+            let direction = direction.or(path_direction).unwrap_or(glam::DVec3::ZERO);
+            let history = path
+                .is_none()
+                .then(|| {
+                    sweep_model::extrusion_history(
+                        &entity,
+                        None,
+                        direction.to_array(),
+                        taper_angle,
+                        profile.plane.origin,
+                    )
+                })
+                .flatten();
+            let mut surface = empty_extruded_surface(direction, taper_angle);
+            if let (
+                Some(document::objects::SolidHistoryOperation::Extrusion(value)),
+                document::EntityType::Surface(entity),
+            ) = (&history, &mut surface)
+            {
+                if let Some(data) =
+                    crate::scene::model::solid_history::extrusion_surface_data(value)
+                {
+                    entity.surface_data = data;
+                }
+            }
+            let created = match history {
+                Some(history) => self.add_surface_model_with_history(surface, body, history),
+                None => self.add_surface_model(surface, body),
+            };
+            // An associative surface keeps reading its profile.
+            if self.prefs.surface_associativity && path.is_none() && !created.is_null() {
+                use crate::scene::model::surface_sources::{
+                    link_surface_sources, SurfaceSources,
+                };
+                let (height, given) = match extent {
+                    ExtrudeExtent::Height(height) => (height, None),
+                    _ => (direction.length(), Some(direction)),
+                };
+                link_surface_sources(
+                    &mut self.tabs[i].scene.session.document,
+                    created,
+                    &SurfaceSources::Extrude {
+                        profile: handle,
+                        height,
+                        direction: given,
+                        taper: taper_angle,
+                    },
+                );
+                associative = true;
+            }
+            created
+        } else {
+            let direction = direction.unwrap_or(glam::DVec3::ZERO);
+            let history = path
+                .and_then(|path| {
+                    sweep_model::sweep_history(&entity, path, taper_angle, profile.plane.origin)
+                })
+                .or_else(|| {
+                    sweep_model::extrusion_history(
+                        &entity,
+                        None,
+                        direction.to_array(),
+                        taper_angle,
+                        profile.plane.origin,
+                    )
+                })
+                .unwrap_or_else(|| crate::scene::model::solid_history::brep_op(&body));
+            self.add_solid_model(empty_solid3d(), body, history)
+        };
+        Some((created, associative))
+    }
+
+    /// Erase the objects the new solids were made of.
+    fn erase_solid_sources(&mut self, i: usize, mut consumed: Vec<Handle>) {
+        consumed.sort_unstable_by_key(|handle| handle.value());
+        consumed.dedup();
+        self.tabs[i].scene.erase_entities(&consumed);
+    }
+
+    /// The new solids are the selection the command leaves.
+    fn select_created_solids(&mut self, i: usize, created: &[Handle]) {
+        self.tabs[i].scene.session.deselect_all();
+        for handle in created {
+            self.tabs[i].scene.select_entity(*handle, true);
+        }
+        self.tabs[i].dirty = true;
+    }
+
+    /// End a solid command once its result stands.
+    fn end_solid_command(&mut self, i: usize) {
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
         self.restore_pre_cmd_tangent();
         self.refresh_properties();
-        None
     }
 
     pub(super) fn handle_thicken_entities(
@@ -444,16 +489,10 @@ impl OpenCADStudio {
             }
         }
         if delete_sources && !created_handles.is_empty() {
-            consumed.sort_unstable_by_key(|handle| handle.value());
-            consumed.dedup();
-            self.tabs[i].scene.erase_entities(&consumed);
+            self.erase_solid_sources(i, consumed);
         }
         if !created_handles.is_empty() {
-            self.tabs[i].scene.session.deselect_all();
-            for handle in &created_handles {
-                self.tabs[i].scene.select_entity(*handle, true);
-            }
-            self.tabs[i].dirty = true;
+            self.select_created_solids(i, &created_handles);
             self.command_line.push_output(
                 crate::t!(
                     "REVOLVE: created %{created} object(s); %{failed} source(s) could not be revolved.",
@@ -473,11 +512,7 @@ impl OpenCADStudio {
         if let Some(pending) = pending {
             self.commit_undo_delta(i, pending);
         }
-        self.tabs[i].active_cmd = None;
-        self.tabs[i].snap_result = None;
-        self.tabs[i].scene.clear_preview_wire();
-        self.restore_pre_cmd_tangent();
-        self.refresh_properties();
+        self.end_solid_command(i);
         None
     }
 
@@ -494,7 +529,6 @@ impl OpenCADStudio {
         else {
             unreachable!("router only routes the matching variant");
         };
-        use crate::command::ExtrudeMode;
         use crate::modules::insert::solid3d_cmds::empty_solid3d;
         use crate::scene::model::sweep_model;
         let delete_objects = self.prefs.delete_objects;
@@ -534,48 +568,16 @@ impl OpenCADStudio {
         for (handle, profile) in profiles {
             // A refused sweep reports the modeler error code, as the
             // reference does; another modeling failure its reason (#3536).
-            let result = (|| -> Result<_, Option<Result<u32, String>>> {
-                let (path, options) = path.as_ref().zip(options).ok_or(None)?;
-                if let Some(spatial) = sweep_model::spatial_profile(&profile) {
-                    not_flat |= mode == ExtrudeMode::Solid && spatial.outline().1;
-                    let record = sweep_model::spatial_sweep_record(&profile, path, options)
-                        .map_err(|code| code.map(Ok))?;
-                    let body = ocs_solid::rebuild_sweep_with_mode(&record, true)
-                        .map_err(|error| Some(Err(error.to_string())))?;
-                    return Ok((body, record, true));
+            let result = match path.as_ref().zip(options) {
+                Some((path, options)) => {
+                    swept_body(&profile, path, options, mode, picked_base, &mut not_flat)
                 }
-                let mut record = sweep_model::sweep_record(&profile, path, options).ok_or(None)?;
-                record.flags_294_296[0] |= picked_base;
-                let (_, _, closed) = ocs_solid::sweep_profile_geometry(
-                    record.sweep_entity.as_ref().ok_or(None)?,
-                    record.sweep_entity_transform,
-                )
-                .map_err(|_| None)?;
-                let surface = mode == ExtrudeMode::Surface || !closed;
-                let body =
-                    ocs_solid::rebuild_sweep_with_mode(&record, surface).map_err(|error| {
-                        match error {
-                            ocs_solid::HistoryRebuildError::Refused(why) => {
-                                Some(Ok(sweep_model::sweep_refusal_code(why)))
-                            }
-                            other => Some(Err(other.to_string())),
-                        }
-                    })?;
-                Ok((body, record, surface))
-            })();
+                None => Err(None),
+            };
             let (body, record, surface) = match result {
                 Ok(value) => value,
                 Err(failure) => {
-                    if let Some(failure) = failure {
-                        self.command_line
-                            .push_output(crate::t!("Modeling Operation Error:").as_ref());
-                        match failure {
-                            Ok(code) => self.command_line.push_output(
-                                crate::tf!("Error Code Number is {code}", code = code).as_ref(),
-                            ),
-                            Err(reason) => self.command_line.push_output(&reason),
-                        }
-                    }
+                    self.report_sweep_failure(failure);
                     failed += 1;
                     continue;
                 }
@@ -635,14 +637,8 @@ impl OpenCADStudio {
             }
         }
         if !created_handles.is_empty() {
-            consumed.sort_unstable_by_key(|handle| handle.value());
-            consumed.dedup();
-            self.tabs[i].scene.erase_entities(&consumed);
-            self.tabs[i].scene.session.deselect_all();
-            for handle in &created_handles {
-                self.tabs[i].scene.select_entity(*handle, true);
-            }
-            self.tabs[i].dirty = true;
+            self.erase_solid_sources(i, consumed);
+            self.select_created_solids(i, &created_handles);
         }
         if failed > 0 {
             self.command_line.push_output(
@@ -662,11 +658,21 @@ impl OpenCADStudio {
         if let Some(pending) = pending {
             self.commit_undo_delta(i, pending);
         }
-        self.tabs[i].active_cmd = None;
-        self.tabs[i].snap_result = None;
-        self.tabs[i].scene.clear_preview_wire();
-        self.restore_pre_cmd_tangent();
-        self.refresh_properties();
+        self.end_solid_command(i);
+    }
+
+    /// Tell why a sweep was refused: the modeler's error code, or its reason.
+    fn report_sweep_failure(&mut self, failure: Option<Result<u32, String>>) {
+        if let Some(failure) = failure {
+            self.command_line
+                .push_output(crate::t!("Modeling Operation Error:").as_ref());
+            match failure {
+                Ok(code) => self.command_line.push_output(
+                    crate::tf!("Error Code Number is {code}", code = code).as_ref(),
+                ),
+                Err(reason) => self.command_line.push_output(&reason),
+            }
+        }
     }
 
     pub(super) fn handle_loft_entities(&mut self, result: CmdResult) -> Option<Task<Message>> {
@@ -748,46 +754,12 @@ impl OpenCADStudio {
                 }
                 let dirty_before = self.tabs[i].dirty;
                 let pending = self.begin_undo(i, "LOFT", 1, true);
-                let mut associative = false;
-                let created = if surface {
-                    let handle =
-                        self.add_surface_model(loft_command_model::surface_entity(&record), body);
-                    if !handle.is_null() {
-                        self.tabs[i].scene.create_solid_history(
-                            handle,
-                            document::objects::SolidHistoryOperation::Loft(Box::new(record)),
-                        );
-                        // An associative surface keeps reading its cross
-                        // sections (each section a single object).
-                        let single: Option<Vec<Handle>> = sections
-                            .iter()
-                            .map(|section| match section {
-                                LoftSectionSelection::Entity(handle) => Some(*handle),
-                                _ => None,
-                            })
-                            .collect();
-                        if let Some(single) = single.filter(|_| {
-                            self.prefs.surface_associativity
-                                && guides.is_empty()
-                                && path.is_none()
-                        }) {
-                            crate::scene::model::surface_sources::link_surface_sources(
-                                &mut self.tabs[i].scene.session.document,
-                                handle,
-                                &crate::scene::model::surface_sources::SurfaceSources::Loft {
-                                    sections: single,
-                                },
-                            );
-                            associative = true;
-                        }
-                    }
-                    handle
+                let (created, associative) = if surface {
+                    let free = guides.is_empty() && path.is_none();
+                    self.add_loft_surface(i, record, body, &sections, free)
                 } else {
-                    self.add_solid_model(
-                        empty_solid3d(),
-                        body,
-                        document::objects::SolidHistoryOperation::Loft(Box::new(record)),
-                    )
+                    let history = document::objects::SolidHistoryOperation::Loft(Box::new(record));
+                    (self.add_solid_model(empty_solid3d(), body, history), false)
                 };
                 if created.is_null() {
                     // The creation helper already removed its provisional
@@ -828,12 +800,51 @@ impl OpenCADStudio {
                 return Some(Task::none());
             }
         }
-        self.tabs[i].active_cmd = None;
-        self.tabs[i].snap_result = None;
-        self.tabs[i].scene.clear_preview_wire();
-        self.restore_pre_cmd_tangent();
-        self.refresh_properties();
+        self.end_solid_command(i);
         None
+    }
+
+    /// The surface of a loft with its history, and whether it goes on reading
+    /// its cross `sections`; `free` when no guide or path shapes it.
+    fn add_loft_surface(
+        &mut self,
+        i: usize,
+        record: document::objects::SolidHistoryLoft,
+        body: ocs_solid::model::Brep,
+        sections: &[crate::command::LoftSectionSelection],
+        free: bool,
+    ) -> (Handle, bool) {
+        use crate::command::LoftSectionSelection;
+        use crate::scene::model::loft_command_model;
+        let mut associative = false;
+        let handle =
+            self.add_surface_model(loft_command_model::surface_entity(&record), body);
+        if !handle.is_null() {
+            self.tabs[i].scene.create_solid_history(
+                handle,
+                document::objects::SolidHistoryOperation::Loft(Box::new(record)),
+            );
+            // An associative surface keeps reading its cross
+            // sections (each section a single object).
+            let single: Option<Vec<Handle>> = sections
+                .iter()
+                .map(|section| match section {
+                    LoftSectionSelection::Entity(handle) => Some(*handle),
+                    _ => None,
+                })
+                .collect();
+            if let Some(single) = single.filter(|_| self.prefs.surface_associativity && free) {
+                crate::scene::model::surface_sources::link_surface_sources(
+                    &mut self.tabs[i].scene.session.document,
+                    handle,
+                    &crate::scene::model::surface_sources::SurfaceSources::Loft {
+                        sections: single,
+                    },
+                );
+                associative = true;
+            }
+        }
+        (handle, associative)
     }
 
     pub(super) fn handle_solid_edge_blend(&mut self, result: CmdResult) -> Task<Message> {
@@ -926,11 +937,11 @@ impl OpenCADStudio {
     pub(super) fn handle_slice_surface_entities(
         &mut self,
         targets: Vec<Handle>,
-        cutter: Box<ocs_solid::model::Brep>,
+        cutter: ocs_solid::model::Brep,
         keep_point: Option<glam::DVec3>,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let task = self.solid_slice_surface(&targets, *cutter, keep_point);
+        let task = self.solid_slice_surface(&targets, cutter, keep_point);
         self.tabs[i].active_cmd = None;
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
@@ -939,3 +950,47 @@ impl OpenCADStudio {
     }
 }
 
+/// The body `profile` sweeps along `path`, its record, and whether it is a
+/// surface. `not_flat` is set when a solid was asked of a closed profile that
+/// has no flat end to close. A refusal carries the modeler's error code or its
+/// reason, where there is one.
+fn swept_body(
+    profile: &document::EntityType,
+    path: &document::EntityType,
+    options: crate::command::SweepOptions,
+    mode: crate::command::ExtrudeMode,
+    picked_base: bool,
+    not_flat: &mut bool,
+) -> Result<
+    (ocs_solid::model::Brep, document::objects::SolidHistorySweep, bool),
+    Option<Result<u32, String>>,
+> {
+    use crate::command::ExtrudeMode;
+    use crate::scene::model::sweep_model;
+    if let Some(spatial) = sweep_model::spatial_profile(profile) {
+        *not_flat |= mode == ExtrudeMode::Solid && spatial.outline().1;
+        let record = sweep_model::spatial_sweep_record(profile, path, options)
+            .map_err(|code| code.map(Ok))?;
+        let body = ocs_solid::rebuild_sweep_with_mode(&record, true)
+            .map_err(|error| Some(Err(error.to_string())))?;
+        return Ok((body, record, true));
+    }
+    let mut record = sweep_model::sweep_record(profile, path, options).ok_or(None)?;
+    record.flags_294_296[0] |= picked_base;
+    let (_, _, closed) = ocs_solid::sweep_profile_geometry(
+        record.sweep_entity.as_ref().ok_or(None)?,
+        record.sweep_entity_transform,
+    )
+    .map_err(|_| None)?;
+    let surface = mode == ExtrudeMode::Surface || !closed;
+    let body =
+        ocs_solid::rebuild_sweep_with_mode(&record, surface).map_err(|error| {
+            match error {
+                ocs_solid::HistoryRebuildError::Refused(why) => {
+                    Some(Ok(sweep_model::sweep_refusal_code(why)))
+                }
+                other => Some(Err(other.to_string())),
+            }
+        })?;
+    Ok((body, record, surface))
+}

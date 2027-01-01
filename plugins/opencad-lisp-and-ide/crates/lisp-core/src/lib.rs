@@ -173,6 +173,24 @@ pub fn eval_str(source: &str, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispE
     eval_all(exprs, env)
 }
 
+/// [`eval_str`] for the text of a loaded file: errors name the file and the line.
+pub fn eval_file(source: &str, file: &str, env: &mut Rc<RefCell<Env>>) -> Result<Value, LispError> {
+    error::clear_unwind_state();
+    let loaded = match ast::with_source_file(file, || parse(source)) {
+        Ok(exprs) => eval_all(exprs, env),
+        Err(e) => {
+            error::record_unreadable_file(file);
+            error::finalize_error_diagnostic(&e);
+            Err(e)
+        }
+    };
+    if matches!(&loaded, Err(e) if !matches!(e, LispError::UserExit)) {
+        // A `load` inside another file: the outer report keeps the inner place.
+        error::resume_unwind();
+    }
+    loaded
+}
+
 /// Parses and evaluates an OpenCAD LISP source string without attaching source spans to top-level expressions.
 /// Useful for synthetic command wrappers like `(c:mycmd)` so they do not trigger `(1, 1)` breakpoints,
 /// while preserving all spans inside the user functions they invoke.
@@ -1189,6 +1207,42 @@ mod tests {
         assert!(full.contains("; in function:   (MY-HELPER \"bad-arg\")"), "Full: {full}");
         assert!(full.contains("; definition:    (DEFUN MY-HELPER (X / Y) (SETQ Y (+ X 10)) (* Y 2))"), "Full: {full}");
         assert!(full.contains("; called from:   (C:MYCMD)"), "Full: {full}");
+    }
+
+    #[test]
+    fn an_error_names_the_file_and_the_line() {
+        let dir = std::env::temp_dir().join(format!("ocs-lisp-place-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_string_lossy().replace('\\', "/");
+        let (inner, outer) = (path("inner.lsp"), path("outer.lsp"));
+        let mut env = create_default_env();
+        let mut report = |code: &str| {
+            assert!(eval_str(code, &mut env).is_err(), "{code}");
+            let diag = get_last_error_diagnostic().unwrap();
+            (diag.format_cmdline(), diag.format_full())
+        };
+        // While the file loads, also from another file.
+        std::fs::write(&inner, "(setq a 1)\n\n(progn\n  (+ a \"x\"))\n").unwrap();
+        std::fs::write(&outer, format!("(setq b 1)\n(load \"{inner}\")\n")).unwrap();
+        for file in [&inner, &outer] {
+            let (line, full) = report(&format!("(load \"{file}\")"));
+            assert!(line.ends_with("[(+ A \"x\")] (inner.lsp, line 4)"), "{line}");
+            assert!(full.contains(&format!("; at:            {inner}, line 4")), "{full}");
+        }
+        // An unknown function, and a parenthesis too few.
+        std::fs::write(&inner, "(setq a 1)\n(no-such-function a)\n").unwrap();
+        let (line, _) = report(&format!("(load \"{inner}\")"));
+        assert!(line.ends_with("(inner.lsp, line 2)"), "{line}");
+        std::fs::write(&inner, "(setq a 1)\n(setq b (+ a 1)\n").unwrap();
+        let (line, _) = report(&format!("(load \"{inner}\")"));
+        assert!(line.ends_with("(inner.lsp)"), "{line}");
+        // Later, when a function of the file is called from a typed line.
+        std::fs::write(&inner, "(defun c:later ()\n  (car 5))\n").unwrap();
+        let (line, _) = report(&format!("(load \"{inner}\") (c:later)"));
+        assert!(line.starts_with("in C:LATER: ") && line.ends_with("(inner.lsp, line 2)"), "{line}");
+        // A typed line has no place to name.
+        assert!(!report("(+ 1 \"x\")").0.contains("line"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

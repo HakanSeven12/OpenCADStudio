@@ -406,7 +406,17 @@ fn a_step_over_a_large_drawing_names_every_object() {
 fn save(app: &mut OpenCADStudio, path: &std::path::Path) -> iced::Task<crate::app::Message> {
     let version = document::DxfVersion::AC1027;
     let (purpose, then) = (crate::app::SavePurpose::Manual, crate::app::SaveContinuation::None);
-    app.queue_native_save(0, path.to_path_buf(), version, purpose, then, true, false)
+    app.queue_native_save(
+        0,
+        crate::app::NativeSave {
+            path: path.to_path_buf(),
+            version,
+            purpose,
+            continuation: then,
+            set_current_path: true,
+            check_external_change: false,
+        },
+    )
 }
 
 fn finish(app: &mut OpenCADStudio, task: iced::Task<crate::app::Message>) {

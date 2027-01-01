@@ -106,8 +106,8 @@ fn a_drawing_opened_over_the_starting_drawing_keeps_its_layout_view() {
     let camera = scene.view_state.camera.borrow();
     let target = camera.target;
     assert!(
-        (f64::from(target.x) - SAVED_CENTER.0).abs() < 1e-3
-            && (f64::from(target.y) - SAVED_CENTER.1).abs() < 1e-3,
+        (target.x - SAVED_CENTER.0).abs() < 1e-3
+            && (target.y - SAVED_CENTER.1).abs() < 1e-3,
         "the view on screen is the saved one, not one centred at {target:?}"
     );
 }

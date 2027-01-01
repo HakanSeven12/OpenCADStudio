@@ -229,7 +229,68 @@ pub fn view<'a>(
     let f = state.aflags;
     let constant = f & AFLAG_CONSTANT != 0;
     let multiline = f & AFLAG_MULTILINE != 0;
-    let modes = card(
+    let modes = mode_card(f);
+    let coords_on = !state.on_screen && !state.align_below;
+    let coord = |i: usize, axis: &'static str| -> Element<'a, Message> {
+        let mut field = text_input("", &state.coords[i])
+            .size(12)
+            .padding([5, 8])
+            .width(Fill)
+            .style(field_style);
+        if coords_on {
+            field = field.on_input(move |v| msg(AttdefDialogMsg::Coord(i, v)));
+        }
+        let label = text(axis).size(12).width(Length::Fixed(14.0));
+        let label = if coords_on {
+            label
+        } else {
+            label.style(muted_style)
+        };
+        row![label, field].spacing(8).align_y(iced::Center).into()
+    };
+    let mut on_screen = checkbox(state.on_screen)
+        .label(t!("Specify on-screen").into_owned())
+        .text_size(12)
+        .size(14);
+    if !state.align_below {
+        on_screen = on_screen.on_toggle(|v| msg(AttdefDialogMsg::OnScreen(v)));
+    }
+    let insertion = card(
+        t!("Insertion Point").into_owned(),
+        column![on_screen, coord(0, "X"), coord(1, "Y"), coord(2, "Z")].spacing(7),
+    );
+    let attribute = attribute_card(state, constant, multiline);
+    let settings = text_settings_card(state, multiline);
+    let mut align = checkbox(state.align_below)
+        .label(t!("Align below previous attribute definition").into_owned())
+        .text_size(12)
+        .size(14);
+    if state.can_align_below {
+        align = align.on_toggle(|v| msg(AttdefDialogMsg::AlignBelow(v)));
+    }
+    let body = row![
+        column![modes, insertion]
+            .spacing(10)
+            .width(Length::Fixed(200.0)),
+        column![attribute, settings].spacing(10).width(Fill),
+    ]
+    .spacing(10);
+    let mut content = column![body, align];
+    if let Some(band) = error_band(&state.error) {
+        content = content.push(band);
+    }
+    content
+        .push(footer(t!("OK"), AttdefDialogMsg::Ok))
+        .spacing(10)
+        .padding([10, 12])
+        .width(sizing.width)
+        .into()
+}
+
+fn mode_card<'a>(f: u8) -> Element<'a, Message> {
+    let constant = f & AFLAG_CONSTANT != 0;
+    let multiline = f & AFLAG_MULTILINE != 0;
+    card(
         t!("Mode").into_owned(),
         column![
             mode(
@@ -260,37 +321,15 @@ pub fn view<'a>(
             ),
         ]
         .spacing(7),
-    );
-    let coords_on = !state.on_screen && !state.align_below;
-    let coord = |i: usize, axis: &'static str| -> Element<'a, Message> {
-        let mut field = text_input("", &state.coords[i])
-            .size(12)
-            .padding([5, 8])
-            .width(Fill)
-            .style(field_style);
-        if coords_on {
-            field = field.on_input(move |v| msg(AttdefDialogMsg::Coord(i, v)));
-        }
-        let label = text(axis).size(12).width(Length::Fixed(14.0));
-        let label = if coords_on {
-            label
-        } else {
-            label.style(muted_style)
-        };
-        row![label, field].spacing(8).align_y(iced::Center).into()
-    };
-    let mut on_screen = checkbox(state.on_screen)
-        .label(t!("Specify on-screen").into_owned())
-        .text_size(12)
-        .size(14);
-    if !state.align_below {
-        on_screen = on_screen.on_toggle(|v| msg(AttdefDialogMsg::OnScreen(v)));
-    }
-    let insertion = card(
-        t!("Insertion Point").into_owned(),
-        column![on_screen, coord(0, "X"), coord(1, "Y"), coord(2, "Z")].spacing(7),
-    );
-    let attribute = card(
+    )
+}
+
+fn attribute_card(
+    state: &AttdefDialogState,
+    constant: bool,
+    multiline: bool,
+) -> Element<'_, Message> {
+    card(
         t!("Attribute").into_owned(),
         column![
             labelled(
@@ -327,7 +366,10 @@ pub fn view<'a>(
             ),
         ]
         .spacing(8),
-    );
+    )
+}
+
+fn text_settings_card<'a>(state: &'a AttdefDialogState, multiline: bool) -> Element<'a, Message> {
     let text_on = !state.align_below;
     let justify: Element<'a, Message> = if text_on && !multiline {
         pick_list(
@@ -376,7 +418,7 @@ pub fn view<'a>(
     }
     let size_on = text_on && state.justify != Justify::Align;
     let rot_on = text_on && !state.justify.two_point();
-    let settings = card(
+    card(
         t!("Text Settings").into_owned(),
         column![
             labelled(
@@ -430,31 +472,7 @@ pub fn view<'a>(
             ),
         ]
         .spacing(8),
-    );
-    let mut align = checkbox(state.align_below)
-        .label(t!("Align below previous attribute definition").into_owned())
-        .text_size(12)
-        .size(14);
-    if state.can_align_below {
-        align = align.on_toggle(|v| msg(AttdefDialogMsg::AlignBelow(v)));
-    }
-    let body = row![
-        column![modes, insertion]
-            .spacing(10)
-            .width(Length::Fixed(200.0)),
-        column![attribute, settings].spacing(10).width(Fill),
-    ]
-    .spacing(10);
-    let mut content = column![body, align];
-    if let Some(band) = error_band(&state.error) {
-        content = content.push(band);
-    }
-    content
-        .push(footer(t!("OK"), AttdefDialogMsg::Ok))
-        .spacing(10)
-        .padding([10, 12])
-        .width(sizing.width)
-        .into()
+    )
 }
 
 pub fn view_edit<'a>(

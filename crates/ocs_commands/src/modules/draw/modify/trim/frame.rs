@@ -13,6 +13,9 @@ use crate::command::result::DocumentEdit;
 use crate::entities::transform::WorkingPlane;
 use crate::entities::ucs_xform::UcsXform;
 
+/// A lasso and the corners of a window, in the plan of a frame.
+type FlatDrag = (Vec<[f64; 2]>, Option<([f64; 2], [f64; 2])>);
+
 /// The UCS-like frame TRIM and EXTEND work in; `None` is world XY.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProjectionFrame(Option<UcsXform>);
@@ -57,7 +60,7 @@ impl ProjectionFrame {
         fence: &[DVec3],
         window: Option<(DVec3, DVec3)>,
         plane: &WorkingPlane,
-    ) -> (Vec<[f64; 2]>, Option<([f64; 2], [f64; 2])>) {
+    ) -> FlatDrag {
         let flat = |point| self.flat(point, plane);
         (
             fence.iter().map(|point| flat(*point)).collect(),

@@ -503,6 +503,39 @@ fn view_height(distance: f64, lens: f64) -> f64 {
     distance * 17.6141 / lens
 }
 
+/// The faces `all` of a mesh as one piece for each of its materials.
+fn split_by_material(
+    mesh: &TdsMesh,
+    materials: &[String],
+    all: Vec<usize>,
+) -> Vec<(Option<String>, Vec<usize>)> {
+    // Index the groups once; the old code scanned the whole list again for
+    // every material.
+    let mut by_material: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (group_name, faces) in &mesh.groups {
+        if !faces.is_empty() {
+            by_material
+                .entry(group_name.as_str())
+                .or_default()
+                .extend_from_slice(faces);
+        }
+    }
+    let mut pieces: Vec<_> = materials
+        .iter()
+        .map(|m| {
+            let faces = by_material.get(m.as_str()).cloned().unwrap_or_default();
+            (Some(m.clone()), faces)
+        })
+        .collect();
+    // The faces no material covers are one more mesh.
+    let covered: HashSet<usize> = by_material.into_values().flatten().collect();
+    let bare: Vec<usize> = all.into_iter().filter(|f| !covered.contains(f)).collect();
+    if !bare.is_empty() {
+        pieces.push((None, bare));
+    }
+    pieces
+}
+
 pub fn convert(scene: &TdsScene, options: &TdsOptions) -> TdsImport {
     let mut out = TdsImport {
         parts: Vec::new(),
@@ -539,36 +572,7 @@ pub fn convert(scene: &TdsScene, options: &TdsOptions) -> TdsImport {
                         .cloned()
                         .unwrap_or(MultiMaterial::Split)
                     {
-                        MultiMaterial::Split => {
-                            // Index the groups once; the old code scanned the
-                            // whole list again for every material.
-                            let mut by_material: HashMap<&str, Vec<usize>> = HashMap::new();
-                            for (group_name, faces) in &mesh.groups {
-                                if !faces.is_empty() {
-                                    by_material
-                                        .entry(group_name.as_str())
-                                        .or_default()
-                                        .extend_from_slice(faces);
-                                }
-                            }
-                            let mut pieces: Vec<_> = materials
-                                .iter()
-                                .map(|m| {
-                                    let faces =
-                                        by_material.get(m.as_str()).cloned().unwrap_or_default();
-                                    (Some(m.clone()), faces)
-                                })
-                                .collect();
-                            // The faces no material covers are one more mesh.
-                            let covered: HashSet<usize> =
-                                by_material.into_values().flatten().collect();
-                            let bare: Vec<usize> =
-                                all.into_iter().filter(|f| !covered.contains(f)).collect();
-                            if !bare.is_empty() {
-                                pieces.push((None, bare));
-                            }
-                            pieces
-                        }
+                        MultiMaterial::Split => split_by_material(mesh, &materials, all),
                         MultiMaterial::First => vec![(materials.first().cloned(), all)],
                         MultiMaterial::Material(m) => vec![(m, all)],
                     }

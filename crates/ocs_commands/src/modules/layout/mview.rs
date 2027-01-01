@@ -864,7 +864,7 @@ impl CadCommand for MviewCommand {
                 .and_then(|first| Self::viewport_from_corners(first, pt))
             {
                 Some(viewport) => CmdResult::Edit(DocumentEdit::MviewCreate {
-                    viewport,
+                    viewport: Box::new(viewport),
                     preserve_view: false,
                 }),
                 None => CmdResult::NeedPoint,
@@ -936,12 +936,12 @@ impl CadCommand for MviewCommand {
             Step::PlaceView => match self.placed_viewport(pt) {
                 Some(viewport) => match &self.scale {
                     Some(scale) => CmdResult::Edit(DocumentEdit::MviewPlace {
-                        viewport,
+                        viewport: Box::new(viewport),
                         scale: scale.listed.then(|| scale.label.clone()),
                         lock: self.from_model.is_some(),
                     }),
                     None => CmdResult::Edit(DocumentEdit::MviewCreate {
-                        viewport,
+                        viewport: Box::new(viewport),
                         preserve_view: true,
                     }),
                 },
@@ -1051,13 +1051,11 @@ impl CadCommand for MviewCommand {
     fn input_kind(&self) -> InputKind {
         if self.step == Step::ClipLength
             || (self.step == Step::Polygon && (self.arc_sub.is_scalar() || self.chord_step()))
+            || matches!(self.step, Step::ChooseView | Step::ChooseLayout)
         {
             InputKind::FreeText
-        } else if matches!(self.step, Step::ChooseView | Step::ChooseLayout) {
-            InputKind::FreeText
-        } else if matches!(self.step, Step::TileArrangement(_)) {
-            InputKind::SingleToken
-        } else if self.step == Step::RectangleFirst
+        } else if matches!(self.step, Step::TileArrangement(_))
+            || self.step == Step::RectangleFirst
             || self.step == Step::TileFirst
             || self.step == Step::ClipChoice
             || self.scale_step()
@@ -1094,7 +1092,7 @@ impl CadCommand for MviewCommand {
                     Some(CmdResult::NeedPoint)
                 }
                 "F" | "FIT" => self.fit_viewport().map(|viewport| CmdResult::Edit(DocumentEdit::MviewCreate {
-                    viewport,
+                    viewport: Box::new(viewport),
                     preserve_view: false,
                 })),
                 "I" | "INSERT" | "INSERTVIEW" | "INSERT VIEW" => {

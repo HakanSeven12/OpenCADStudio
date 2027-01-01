@@ -25,6 +25,12 @@ pub struct DimInspectCommand {
     label: Option<String>,
 }
 
+impl Default for DimInspectCommand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DimInspectCommand {
     /// Starts at "Add inspection data or [Remove]".
     pub fn new() -> Self {

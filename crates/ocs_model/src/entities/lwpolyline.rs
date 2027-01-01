@@ -5,7 +5,7 @@ use crate::t;
 
 use crate::entities::common::{
     edit_prop as edit, format_area, format_length, parse_prop, rectangle_grip, ro_prop as ro,
-    square_grip, stepper_prop as stepper, PropKind, VARIES_LABEL,
+    square_grip, stepper_prop as stepper, BandVertex, PropKind, VARIES_LABEL,
 };
 use crate::entities::traits::RenderConvertible;
 use crate::entities::transform::EntityTransform;
@@ -260,15 +260,9 @@ fn to_render(pline: &LwPolyline, fill_mode: bool) -> RenderEntity {
 
     let elev = pline.elevation;
     let normal = (pline.normal.x, pline.normal.y, pline.normal.z);
-    let count = verts.len();
-    let seg_count = if pline.is_closed { count } else { count - 1 };
     // Convert OCS (x, y, elevation) to a WCS point.
     let to_wcs = |x: f64, y: f64| -> (f64, f64, f64) {
         crate::entities::transform::ocs_point_to_wcs((x, y, elev), normal)
-    };
-    let to_pt = |v: &LwVertex| -> [f64; 3] {
-        let (wx, wy, wz) = to_wcs(v.location.x, v.location.y);
-        [wx, wy, wz]
     };
 
     let band_verts = band_verts(pline);
@@ -312,91 +306,14 @@ fn to_render(pline: &LwPolyline, fill_mode: bool) -> RenderEntity {
     }
 
     if pline.thickness.abs() > 1e-10 {
-        let mut path: Vec<[f64; 3]> = Vec::new();
-        let mut kv: Vec<[f64; 3]> = Vec::new();
-        let mut tgs: Vec<TangentGeom> = Vec::new();
-        let mut seg_data: Vec<(f64, f64, f64, f64)> = Vec::new();
-        // First vertex
-        let (w0x, w0y, w0z) = to_wcs(verts[0].location.x, verts[0].location.y);
-        path.push([w0x, w0y, w0z]);
-        kv.push([w0x, w0y, w0z]);
-        for i in 0..seg_count {
-            let va = &verts[i];
-            let vb = &verts[(i + 1) % count];
-            let (ox0, oy0) = (va.location.x, va.location.y);
-            let (ox1, oy1) = (vb.location.x, vb.location.y);
-            let bulge = va.bulge;
-            if bulge.abs() < 1e-9 {
-                let (wx, wy, wz) = to_wcs(ox1, oy1);
-                path.push([wx, wy, wz]);
-                let p1_pt = path[path.len() - 2];
-                let p2_pt = *path.last().unwrap();
-                tgs.push(TangentGeom::Line {
-                    p1: [p1_pt[0] as f32, p1_pt[1] as f32, p1_pt[2] as f32],
-                    p2: [p2_pt[0] as f32, p2_pt[1] as f32, p2_pt[2] as f32],
-                });
-            } else if let Some(arc) =
-                crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
-            {
-                tgs.push(crate::entities::common::bulge_arc_to_tangent(
-                    &arc, &to_wcs, normal,
-                ));
-                for s in arc
-                    .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
-                    .into_iter()
-                    .skip(1)
-                {
-                    let (wx, wy, wz) = to_wcs(s[0], s[1]);
-                    path.push([wx, wy, wz]);
-                }
-            }
-            let (wbx, wby, wbz) = to_wcs(ox1, oy1);
-            kv.push([wbx, wby, wbz]);
-            seg_data.push((ox0, oy0, ox1, oy1));
-        }
-        // A wide polyline extrudes its whole band into a tube (outer + inner
-        // walls); a zero-width one just extrudes its centreline.
-        let is_wide = pline.constant_width > 1e-9
-            || pline
-                .vertices
-                .iter()
-                .any(|v| v.start_width > 1e-9 || v.end_width > 1e-9);
-        if is_wide {
-            return thick_wide_band(pline, pline.thickness, &to_wcs, normal, kv, tgs);
-        }
-        return thick_segments(&seg_data, &path, pline.thickness, normal, kv, tgs);
+        return thick_render(pline, &to_wcs, normal);
     }
 
     // A wide polyline whose per-vertex widths VARY renders a smooth taper —
     // handled here, before the PLINEGEN split, so both cases get it. A
     // uniform-width polyline falls through to the constant-band paths below.
     if tapered_band_verts(&band_verts).is_some() {
-        let mut kv: Vec<[f64; 3]> = Vec::new();
-        let mut tgs: Vec<TangentGeom> = Vec::new();
-        for i in 0..seg_count {
-            let v0 = &verts[i];
-            let v1 = &verts[(i + 1) % count];
-            let p0 = to_pt(v0);
-            let p1 = to_pt(v1);
-            if i == 0 {
-                kv.push([p0[0], p0[1], p0[2]]);
-            }
-            kv.push([p1[0], p1[1], p1[2]]);
-            if v0.bulge.abs() < 1e-9 {
-                tgs.push(TangentGeom::Line {
-                    p1: [p0[0] as f32, p0[1] as f32, p0[2] as f32],
-                    p2: [p1[0] as f32, p1[1] as f32, p1[2] as f32],
-                });
-            } else if let Some(arc) = crate::entities::common::BulgeArc::from_bulge(
-                [v0.location.x, v0.location.y],
-                [v1.location.x, v1.location.y],
-                v0.bulge,
-            ) {
-                tgs.push(crate::entities::common::bulge_arc_to_tangent(
-                    &arc, &to_wcs, normal,
-                ));
-            }
-        }
+        let (tgs, kv) = centerline_metadata(pline, &to_wcs);
         let (pts, widths) =
             crate::entities::common::tapered_band_points(&band_verts, pline.is_closed, &to_wcs);
         let (fill_origin, fills) = wide_fills(pline);
@@ -412,61 +329,7 @@ fn to_render(pline: &LwPolyline, fill_mode: bool) -> RenderEntity {
 
     // plinegen=false: NaN-separated segments so the linetype pattern restarts per vertex.
     if !pline.plinegen {
-        let mut pts: Vec<[f64; 3]> = Vec::new();
-        let mut tgs: Vec<TangentGeom> = Vec::new();
-        let mut kv: Vec<[f64; 3]> = Vec::new();
-        let to_f32 = |p: [f64; 3]| -> [f32; 3] { [p[0] as f32, p[1] as f32, p[2] as f32] };
-        for i in 0..seg_count {
-            let va = &verts[i];
-            let vb = &verts[(i + 1) % count];
-            let (ox0, oy0) = (va.location.x, va.location.y);
-            let (ox1, oy1) = (vb.location.x, vb.location.y);
-            let bulge = va.bulge;
-            let (wx0, wy0, wz0) = to_wcs(ox0, oy0);
-            let p_start = [wx0, wy0, wz0];
-            pts.push(p_start);
-            if i == 0 {
-                kv.push(p_start);
-            }
-            if bulge.abs() < 1e-9 {
-                let (wx1, wy1, wz1) = to_wcs(ox1, oy1);
-                let p_end = [wx1, wy1, wz1];
-                pts.push(p_end);
-                kv.push(p_end);
-                tgs.push(TangentGeom::Line {
-                    p1: to_f32(p_start),
-                    p2: to_f32(p_end),
-                });
-            } else if let Some(arc) =
-                crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
-            {
-                for s in arc
-                    .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
-                    .into_iter()
-                    .skip(1)
-                {
-                    let (wx, wy, wz) = to_wcs(s[0], s[1]);
-                    pts.push([wx, wy, wz]);
-                }
-                let (wx1, wy1, wz1) = to_wcs(ox1, oy1);
-                kv.push([wx1, wy1, wz1]);
-                tgs.push(crate::entities::common::bulge_arc_to_tangent(
-                    &arc, &to_wcs, normal,
-                ));
-            }
-            if i + 1 < seg_count {
-                pts.push([f64::NAN; 3]);
-            }
-        }
-        let (fill_origin, fills) = wide_fills(pline);
-        return RenderEntity {
-            pick_tris: crate::entities::common::wide_band_tris(fill_origin, &fills),
-            object: RenderObject::SegmentedLines(pts),
-            snap_pts: vec![],
-            tangent_geoms: tgs,
-            key_vertices: kv,
-            fill_tris: vec![],
-        };
+        return segmented_render(pline, &to_wcs, normal);
     }
 
     let (tangents, key_verts) = centerline_metadata(pline, &to_wcs);
@@ -487,8 +350,130 @@ fn to_render(pline: &LwPolyline, fill_mode: bool) -> RenderEntity {
     }
 }
 
+/// A polyline whose linetype pattern starts again at every vertex.
+fn segmented_render(pline: &LwPolyline, to_wcs: &dyn Fn(f64, f64) -> (f64, f64, f64), normal: (f64, f64, f64)) -> RenderEntity {
+    let verts = &pline.vertices;
+    let count = verts.len();
+    let seg_count = if pline.is_closed { count } else { count - 1 };
+    let mut pts: Vec<[f64; 3]> = Vec::new();
+    let mut tgs: Vec<TangentGeom> = Vec::new();
+    let mut kv: Vec<[f64; 3]> = Vec::new();
+    let to_f32 = |p: [f64; 3]| -> [f32; 3] { [p[0] as f32, p[1] as f32, p[2] as f32] };
+    for i in 0..seg_count {
+        let va = &verts[i];
+        let vb = &verts[(i + 1) % count];
+        let (ox0, oy0) = (va.location.x, va.location.y);
+        let (ox1, oy1) = (vb.location.x, vb.location.y);
+        let bulge = va.bulge;
+        let (wx0, wy0, wz0) = to_wcs(ox0, oy0);
+        let p_start = [wx0, wy0, wz0];
+        pts.push(p_start);
+        if i == 0 {
+            kv.push(p_start);
+        }
+        if bulge.abs() < 1e-9 {
+            let (wx1, wy1, wz1) = to_wcs(ox1, oy1);
+            let p_end = [wx1, wy1, wz1];
+            pts.push(p_end);
+            kv.push(p_end);
+            tgs.push(TangentGeom::Line {
+                p1: to_f32(p_start),
+                p2: to_f32(p_end),
+            });
+        } else if let Some(arc) =
+            crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
+        {
+            for s in arc
+                .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+                .into_iter()
+                .skip(1)
+            {
+                let (wx, wy, wz) = to_wcs(s[0], s[1]);
+                pts.push([wx, wy, wz]);
+            }
+            let (wx1, wy1, wz1) = to_wcs(ox1, oy1);
+            kv.push([wx1, wy1, wz1]);
+            tgs.push(crate::entities::common::bulge_arc_to_tangent(
+                &arc, to_wcs, normal,
+            ));
+        }
+        if i + 1 < seg_count {
+            pts.push([f64::NAN; 3]);
+        }
+    }
+    let (fill_origin, fills) = wide_fills(pline);
+    RenderEntity {
+        pick_tris: crate::entities::common::wide_band_tris(fill_origin, &fills),
+        object: RenderObject::SegmentedLines(pts),
+        snap_pts: vec![],
+        tangent_geoms: tgs,
+        key_vertices: kv,
+        fill_tris: vec![],
+    }
+}
+
+/// A polyline with a thickness: its band, or its centre line, drawn as walls.
+fn thick_render(pline: &LwPolyline, to_wcs: &dyn Fn(f64, f64) -> (f64, f64, f64), normal: (f64, f64, f64)) -> RenderEntity {
+    let verts = &pline.vertices;
+    let count = verts.len();
+    let seg_count = if pline.is_closed { count } else { count - 1 };
+    let mut path: Vec<[f64; 3]> = Vec::new();
+    let mut kv: Vec<[f64; 3]> = Vec::new();
+    let mut tgs: Vec<TangentGeom> = Vec::new();
+    let mut seg_data: Vec<(f64, f64, f64, f64)> = Vec::new();
+    // First vertex
+    let (w0x, w0y, w0z) = to_wcs(verts[0].location.x, verts[0].location.y);
+    path.push([w0x, w0y, w0z]);
+    kv.push([w0x, w0y, w0z]);
+    for i in 0..seg_count {
+        let va = &verts[i];
+        let vb = &verts[(i + 1) % count];
+        let (ox0, oy0) = (va.location.x, va.location.y);
+        let (ox1, oy1) = (vb.location.x, vb.location.y);
+        let bulge = va.bulge;
+        if bulge.abs() < 1e-9 {
+            let (wx, wy, wz) = to_wcs(ox1, oy1);
+            let p1_pt = path[path.len() - 1];
+            let p2_pt = [wx, wy, wz];
+            path.push(p2_pt);
+            tgs.push(TangentGeom::Line {
+                p1: [p1_pt[0] as f32, p1_pt[1] as f32, p1_pt[2] as f32],
+                p2: [p2_pt[0] as f32, p2_pt[1] as f32, p2_pt[2] as f32],
+            });
+        } else if let Some(arc) =
+            crate::entities::common::BulgeArc::from_bulge([ox0, oy0], [ox1, oy1], bulge)
+        {
+            tgs.push(crate::entities::common::bulge_arc_to_tangent(
+                &arc, to_wcs, normal,
+            ));
+            for s in arc
+                .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+                .into_iter()
+                .skip(1)
+            {
+                let (wx, wy, wz) = to_wcs(s[0], s[1]);
+                path.push([wx, wy, wz]);
+            }
+        }
+        let (wbx, wby, wbz) = to_wcs(ox1, oy1);
+        kv.push([wbx, wby, wbz]);
+        seg_data.push((ox0, oy0, ox1, oy1));
+    }
+    // A wide polyline extrudes its whole band into a tube (outer + inner
+    // walls); a zero-width one just extrudes its centreline.
+    let is_wide = pline.constant_width > 1e-9
+        || pline
+            .vertices
+            .iter()
+            .any(|v| v.start_width > 1e-9 || v.end_width > 1e-9);
+    if is_wide {
+        return thick_wide_band(pline, pline.thickness, to_wcs, normal, kv, tgs);
+    }
+    thick_segments(&seg_data, &path, pline.thickness, normal, kv, tgs)
+}
+
 /// Effective segment widths for an LwPolyline band.
-fn band_verts(pline: &LwPolyline) -> Vec<([f64; 2], f64, f64, f64)> {
+fn band_verts(pline: &LwPolyline) -> Vec<BandVertex> {
     let c = pline.constant_width;
     pline
         .vertices
@@ -500,7 +485,7 @@ fn band_verts(pline: &LwPolyline) -> Vec<([f64; 2], f64, f64, f64)> {
         .collect()
 }
 
-pub(crate) fn tapered_band_verts(band: &[([f64; 2], f64, f64, f64)]) -> Option<&[([f64; 2], f64, f64, f64)]> {
+pub(crate) fn tapered_band_verts(band: &[BandVertex]) -> Option<&[BandVertex]> {
     let w0 = band.first().map_or(0.0, |v| v.2);
     let varies = band
         .iter()
@@ -725,8 +710,7 @@ fn apply_geom_prop(pline: &mut LwPolyline, field: &str, value: &str) {
             // would stack two control points there (a polyline drawn back to
             // its start point and then closed) — drop the duplicate so the
             // closing segment replaces it (#421).
-            if pline.is_closed && pline.vertices.len() > 2 {
-                let (first, last) = (&pline.vertices[0], pline.vertices.last().unwrap());
+            if let (true, [first, _, .., last]) = (pline.is_closed, pline.vertices.as_slice()) {
                 let d2 = (first.location.x - last.location.x).powi(2)
                     + (first.location.y - last.location.y).powi(2);
                 if d2 < 1e-12 {
@@ -809,11 +793,9 @@ fn apply_geom_prop(pline: &mut LwPolyline, field: &str, value: &str) {
                 vtx.end_width = v;
             }
         }
-        "bulge" => {
-            if v.is_finite() {
-                if let Some(vtx) = pline.vertices.get_mut(vi) {
-                    vtx.bulge = v.clamp(-1.0e6, 1.0e6);
-                }
+        "bulge" if v.is_finite() => {
+            if let Some(vtx) = pline.vertices.get_mut(vi) {
+                vtx.bulge = v.clamp(-1.0e6, 1.0e6);
             }
         }
         _ => {}
@@ -1438,7 +1420,10 @@ impl crate::entities::traits::MassPropsCalc for document::entities::LwPolyline {
     fn mass_props(&self) -> crate::entities::traits::MassProps {
         let p = self;
         let n = p.vertices.len();
-        if n < 2 {
+        // Kernel measurement includes bulges, closes open curves only for
+        // area, and counts a self-crossing outline's loops once each.
+        let curve = (n >= 2).then(|| crate::entities::curve::lwpolyline_curve(p)).flatten();
+        let Some(curve) = curve else {
             return crate::entities::traits::MassProps {
                 area: 0.0,
                 perimeter: 0.0,
@@ -1446,11 +1431,7 @@ impl crate::entities::traits::MassPropsCalc for document::entities::LwPolyline {
                 cy: 0.0,
                 cz: 0.0,
             };
-        }
-        // Kernel measurement includes bulges, closes open curves only for
-        // area, and counts a self-crossing outline's loops once each.
-        let curve = crate::entities::curve::lwpolyline_curve(p)
-            .expect("an LwPolyline with at least two vertices has a planar curve");
+        };
         let area = curve.curve.chord_closed_area().unwrap_or(0.0).abs();
         let perimeter = curve.length();
         let center = curve.curve.enclosed_centroid().unwrap_or_else(|| {
@@ -1481,7 +1462,7 @@ mod tests {
 
     #[test]
     fn arc_mid_grip_fits_the_cursor_at_survey_coordinates() {
-        let start = [6_517_637.5266, 6_568_363.7397];
+        let start = [6_517_637.526_6, 6_568_363.739_7];
         let end = [start[0] + 0.83, start[1] - 0.79];
         let mut segment = [(start, -0.26), (end, 0.)];
         let mut cursor = arc_midpoint(start, end, -0.26);
@@ -1502,7 +1483,7 @@ mod tests {
 
     #[test]
     fn inserted_arc_grip_keeps_both_halves_on_the_same_circle_far_from_origin() {
-        let start = [6_517_637.1566, 6_568_363.3497];
+        let start = [6_517_637.156_6, 6_568_363.349_7];
         let end = [start[0] + 0.8, start[1] + 0.2];
         for bulge in [-2., -0.26, 0.26, 2.] {
             let arc = crate::entities::common::BulgeArc::from_bulge(start, end, bulge).unwrap();
@@ -1519,8 +1500,10 @@ mod tests {
     }
 
     fn make_test_lwpolyline(count: usize, constant_width: f64) -> LwPolyline {
-        let mut pl = LwPolyline::default();
-        pl.constant_width = constant_width;
+        let mut pl = LwPolyline {
+            constant_width,
+            ..Default::default()
+        };
         for i in 0..count {
             pl.vertices
                 .push(LwVertex::new(Vector2::new(i as f64 * 10.0, 0.0)));
@@ -1529,8 +1512,10 @@ mod tests {
     }
 
     fn make_test_rectangle() -> LwPolyline {
-        let mut pl = LwPolyline::default();
-        pl.is_closed = true;
+        let mut pl = LwPolyline {
+            is_closed: true,
+            ..Default::default()
+        };
         pl.vertices = [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)]
             .into_iter()
             .map(|(x, y)| LwVertex::new(Vector2::new(x, y)))
@@ -1608,8 +1593,10 @@ mod tests {
     }
 
     fn polyline(points: &[(f64, f64)], closed: bool) -> LwPolyline {
-        let mut pl = LwPolyline::default();
-        pl.is_closed = closed;
+        let mut pl = LwPolyline {
+            is_closed: closed,
+            ..Default::default()
+        };
         pl.vertices = points
             .iter()
             .map(|&(x, y)| LwVertex::new(Vector2::new(x, y)))

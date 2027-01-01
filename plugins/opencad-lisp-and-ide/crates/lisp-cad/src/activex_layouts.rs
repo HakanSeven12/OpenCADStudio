@@ -96,9 +96,13 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
             actual: extra.len(),
         });
     }
-    let objects = match &extra[0] {
+    let objects_arg = match &extra[0] {
+        Value::Variant(v) => &v.value,
+        other => other,
+    };
+    let objects = match objects_arg {
         Value::SafeArray(a) => a.items.borrow().clone(),
-        Value::VlaObject(_) => vec![extra[0].clone()],
+        Value::VlaObject(_) => vec![objects_arg.clone()],
         other => other.to_vec().ok_or_else(|| LispError::TypeError {
             expected: "array of objects",
             actual: other.to_string(),
@@ -108,6 +112,21 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
         Value::VlaObject(crate::activex::VLA_MODELSPACE) => br
             .layout_block_name("Model")
             .ok_or_else(|| LispError::Cad("model space not found".into()))?,
+        Value::VlaObject(crate::activex::VLA_PAPERSPACE) => {
+            let active_tab = match br.get_var("CTAB") {
+                Ok(DxfValue::Str(s)) if !s.trim().is_empty() && !s.eq_ignore_ascii_case("Model") => Some(s),
+                _ => None,
+            };
+            active_tab
+                .and_then(|tab| br.layout_block_name(&tab))
+                .or_else(|| {
+                    crate::activex::all_layout_names(br)
+                        .into_iter()
+                        .find(|l| !l.eq_ignore_ascii_case("Model"))
+                        .and_then(|l| br.layout_block_name(&l))
+                })
+                .ok_or_else(|| LispError::Cad("paper space not found".into()))?
+        }
         other => item_of(other, TableItemKind::Block, "a block")?,
     };
     let is_layout_block = crate::activex::all_layout_names(br).iter().any(|l| {

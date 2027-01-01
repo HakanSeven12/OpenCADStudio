@@ -1,6 +1,6 @@
 // DIMTEDIT — reposition, justify, home or rotate existing dimension text.
 
-use document::entities::{AttachmentPointType, Dimension};
+use document::entities::AttachmentPointType;
 use document::{EntityType, Handle};
 use glam::DVec3;
 

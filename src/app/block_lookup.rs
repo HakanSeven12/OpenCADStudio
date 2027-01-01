@@ -64,24 +64,32 @@ impl OpenCADStudio {
                 super::tab_document::HistoryLabel::Message(kind.name()),
             ),
         );
-        let parameter = match kind {
+        let created = match kind {
             Kind::Basepoint => {
                 block_basepoint::create(&mut self.tabs[i].scene.session.document, definition, location)
             }
             Kind::Lookup => lookup::create(&mut self.tabs[i].scene.session.document, definition, location),
-        }
-        .expect("validated parameter placement");
+        };
+        let parameter = match created {
+            Ok(parameter) => parameter,
+            Err(error) => {
+                self.finish_pending_history(i);
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return Task::none();
+            }
+        };
         if let Some(count) = grips
             .filter(|_| kind == Kind::Lookup)
             .filter(|count| *count != 1)
         {
-            crate::scene::block_grips::config::set(
+            if let Err(error) = crate::scene::block_grips::config::set(
                 &mut self.tabs[i].scene.session.document,
                 definition,
                 parameter,
                 Some(count),
-            )
-            .expect("validated Lookup grip count");
+            ) {
+                self.command_line.push_error(crate::t!(error).as_ref());
+            }
         }
         let mut option_error = None;
         if kind == Kind::Lookup {
@@ -183,7 +191,10 @@ impl OpenCADStudio {
             return Task::none();
         }
         let tab = &self.tabs[self.active_tab];
-        let definition = tab.active_block_edit_session().unwrap().br_handle;
+        let Some(session) = tab.active_block_edit_session() else {
+            return Task::none();
+        };
+        let definition = session.br_handle;
         let mut drafts = vec![];
         for (handle, parameter) in lookup::parameters(&tab.scene.session.document, definition) {
             let original = match lookup::table(&tab.scene.session.document, definition, handle) {
@@ -283,7 +294,7 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        let Some(state) = self.block_dialogs.block_lookup.as_ref() else {
+        let Some(state) = self.block_dialogs.block_lookup.as_mut() else {
             return Task::none();
         };
         let i = self.active_tab;
@@ -303,7 +314,7 @@ impl OpenCADStudio {
                         != Some(&d.original)
             });
         if stale {
-            self.block_dialogs.block_lookup.as_mut().unwrap().error = Some(
+            state.error = Some(
                 crate::t!("The block changed. Cancel and reopen the Lookup table.").into_owned(),
             );
             return Task::none();
@@ -322,7 +333,7 @@ impl OpenCADStudio {
                     .any(|column| !claimed.insert(column.node_id))
             })
         {
-            self.block_dialogs.block_lookup.as_mut().unwrap().error = Some(
+            state.error = Some(
                 crate::t!("A Lookup output cannot belong to multiple edited tables.").into_owned(),
             );
             return Task::none();
@@ -345,7 +356,6 @@ impl OpenCADStudio {
             }
         }
         if let Some(error) = refusal {
-            let state = self.block_dialogs.block_lookup.as_mut().unwrap();
             state.error = Some(error);
             // Refusing the table is not a reason to hold the operator inside
             // the dialog: offer the way out along with the diagnosis.

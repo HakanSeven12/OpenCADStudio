@@ -284,6 +284,7 @@ mod tests {
         let named = super::report_from("boom", "x.rs:1:1", 0);
         assert_eq!(super::backend_in_report(&named).as_deref(), Some("dx12"));
 
+        // SAFETY: as above.
         unsafe { std::env::remove_var("WGPU_BACKEND") };
         let unnamed = super::report_from("boom", "x.rs:1:1", 0);
         assert_eq!(super::backend_in_report(&unnamed), None);

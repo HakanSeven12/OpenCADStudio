@@ -397,10 +397,10 @@ mod tests {
         let handle = Handle::new(7);
         let mut command = HorizontalConstraintCommand::new();
         command.set_working_plane(WorkingPlane::new(DVec3::ZERO, DVec3::Y, DVec3::NEG_X));
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Line(Line::from_points(
+        if let Some(c) = command.pick_injection_mut() { c.inject_picked_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
             Vector3::new(2.0, 3.0, 0.0),
-        ))));
+        ))); }
 
         let CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             selection: HorizontalConstraintSelection::Reference(reference),

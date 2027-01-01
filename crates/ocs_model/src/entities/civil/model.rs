@@ -202,7 +202,8 @@ fn inches(document: &document::Document) -> f64 {
 /// The walls of a pipe along `path`.
 fn tube(path: &[DVec3], section: &PipeSection) -> Option<Body> {
     let PipeSection { outer, inner, .. } = *section;
-    if !(outer.min_element() > 0.0) || path.len() < 2 {
+    let narrowest = outer.min_element();
+    if narrowest.is_nan() || narrowest <= 0.0 || path.len() < 2 {
         return None;
     }
     let ways: Vec<DVec3> = path.windows(2).map(|w| (w[1] - w[0]).try_normalize()).collect::<Option<_>>()?;

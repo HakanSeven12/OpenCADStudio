@@ -2,7 +2,7 @@
 //! edges only: one that lies clear inside or clear outside the box is told
 //! from a box around its vertices.
 
-use super::Scene;
+use super::{PickView, Scene};
 use crate::scene::pick::hit_test::{EVERY_VERTEX, MESH_VERTS_PROJECTED};
 use crate::scene::view::camera::Projection;
 use document::entities::{AcisData, Insert, Solid3D};
@@ -89,9 +89,7 @@ impl Fixture {
             self.screen(from.0, from.1),
             self.screen(to.0, to.1),
             crossing,
-            view_rot,
-            eye,
-            self.bounds,
+            PickView { view_rot, eye, bounds: self.bounds },
             None,
         );
         picked.sort_unstable_by_key(|handle| handle.value());
@@ -224,9 +222,10 @@ fn boxed(scene: &Scene, a: Point, b: Point, crossing: bool) -> (Vec<u64>, Vec<u6
         values.sort_unstable();
         values
     };
+    let view = PickView { view_rot, eye, bounds };
     (
-        values(scene.mesh_box_hit(a, b, crossing, view_rot, eye, bounds, None)),
-        values(scene.block_mesh_box_hit(a, b, crossing, view_rot, eye, bounds, None)),
+        values(scene.mesh_box_hit(a, b, crossing, view, None)),
+        values(scene.block_mesh_box_hit(a, b, crossing, view, None)),
     )
 }
 

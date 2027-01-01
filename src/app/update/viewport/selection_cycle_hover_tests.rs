@@ -163,6 +163,31 @@ fn tab_steps_through_the_objects_and_shift_tab_steps_back() {
 }
 
 #[test]
+fn the_badge_keeps_to_the_moving_cursor_until_the_next_pick() {
+    let mut app = drawing();
+    three_lines(&mut app);
+    let i = app.active_tab;
+    let at = screen(&app, 5.0, 5.0);
+    assert_eq!(app.selection_cycle_badge(i), None);
+    rest(&mut app, at);
+    assert_eq!(app.selection_cycle_badge(i), Some(at));
+
+    // Along the lines it does not go off between two picks.
+    for step in 1..=30 {
+        let along = moved(at, step as f32 * 2.0);
+        let _ = app.on_viewport_move(along);
+        assert_eq!(app.selection_cycle_badge(i), Some(along), "step {step}");
+    }
+
+    // Off the lines the next pick takes it away, and it stays away.
+    let off = Point::new(at.x, at.y + 100.0);
+    rest(&mut app, off);
+    assert_eq!(app.selection_cycle_badge(i), None);
+    let _ = app.on_viewport_move(moved(off, 2.0));
+    assert_eq!(app.selection_cycle_badge(i), None);
+}
+
+#[test]
 fn shift_tab_first_lights_the_last_object() {
     let mut app = drawing();
     three_lines(&mut app);

@@ -308,35 +308,7 @@ impl<Message> FormulaInput<'_, Message> {
                     }
                 };
                 if command {
-                    match key.to_latin(*physical_key) {
-                        Some('a') => {
-                            state.anchor = 0;
-                            state.caret = self.value.len();
-                        }
-                        Some(c @ ('c' | 'x')) => {
-                            if let Some(range) = state.selection() {
-                                shell.write_clipboard(clipboard::Content::Text(
-                                    self.value[range.clone()].to_string(),
-                                ));
-                                if c == 'x' {
-                                    self.edit(state, range, "", shell);
-                                }
-                            }
-                        }
-                        Some('v') => {
-                            state.pasting = true;
-                            shell.read_clipboard(clipboard::Kind::Text);
-                        }
-                        Some('f') => {
-                            let Some(message) = self.on_insert_field.as_ref() else {
-                                return;
-                            };
-                            shell.publish(message());
-                        }
-                        _ => return,
-                    }
-                    shell.request_redraw();
-                    shell.capture_event();
+                    self.command_key(state, key.to_latin(*physical_key), shell);
                     return;
                 }
                 match key {
@@ -384,6 +356,39 @@ impl<Message> FormulaInput<'_, Message> {
             }
             _ => {}
         }
+    }
+
+    /// Select all, copy, cut, paste, or insert a field.
+    fn command_key(&self, state: &mut State, letter: Option<char>, shell: &mut Shell<'_, Message>) {
+        match letter {
+            Some('a') => {
+                state.anchor = 0;
+                state.caret = self.value.len();
+            }
+            Some(c @ ('c' | 'x')) => {
+                if let Some(range) = state.selection() {
+                    shell.write_clipboard(clipboard::Content::Text(
+                        self.value[range.clone()].to_string(),
+                    ));
+                    if c == 'x' {
+                        self.edit(state, range, "", shell);
+                    }
+                }
+            }
+            Some('v') => {
+                state.pasting = true;
+                shell.read_clipboard(clipboard::Kind::Text);
+            }
+            Some('f') => {
+                let Some(message) = self.on_insert_field.as_ref() else {
+                    return;
+                };
+                shell.publish(message());
+            }
+            _ => return,
+        }
+        shell.request_redraw();
+        shell.capture_event();
     }
 }
 

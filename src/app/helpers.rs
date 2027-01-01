@@ -181,28 +181,14 @@ pub(super) fn polar_guide(
     Some(guide)
 }
 
-/// Return the polar-constrained point while its ray is engaged.
-pub(super) fn polar_constrain_if_near(
-    pt: glam::DVec3,
-    base: glam::DVec3,
-    step_deg: f32,
-    start: f64,
-    view_rot: glam::Mat4,
-    eye: glam::DVec3,
-    bounds: iced::Rectangle,
-    tol_px: f32,
-    xf: &UcsXform,
-) -> Option<glam::DVec3> {
-    let snapped = polar_constrain(pt, base, step_deg, start, xf);
-    let to_screen =
-        |w: glam::DVec3| crate::scene::view::projection::project_screen(view_rot, eye, bounds, w);
-    // Behind the eye, screen distance says nothing about how close the
-    // constrained point is to the cursor: leave the constraint disengaged.
-    let (Some(cursor), Some(candidate)) = (to_screen(pt), to_screen(snapped)) else {
-        return None;
-    };
-    (((cursor.x - candidate.x).powi(2) + (cursor.y - candidate.y).powi(2)).sqrt() <= tol_px)
-        .then_some(snapped)
+/// The drafting settings that say which directions an axis lock can take.
+pub(super) struct LockAxes {
+    /// Polar increments of `step_deg`; otherwise the ortho axes.
+    pub(super) polar: bool,
+    pub(super) step_deg: f32,
+    pub(super) isometric: bool,
+    pub(super) iso_plane: super::settings::IsoPlane,
+    pub(super) snap_angle_deg: f32,
 }
 
 /// Hard axis lock (#312): the locked ray's direction — the nearest polar
@@ -211,14 +197,11 @@ pub(super) fn polar_constrain_if_near(
 pub(super) fn axis_lock_capture(
     cursor: glam::DVec3,
     base: glam::DVec3,
-    polar: bool,
-    step_deg: f32,
     start: Option<f64>,
     xf: &UcsXform,
-    isometric: bool,
-    iso_plane: super::settings::IsoPlane,
-    snap_angle_deg: f32,
+    axes: LockAxes,
 ) -> Option<glam::DVec3> {
+    let LockAxes { polar, step_deg, isometric, iso_plane, snap_angle_deg } = axes;
     let p = xf.to_ucs(cursor);
     let b = xf.to_ucs(base);
     let dx = p.x - b.x;

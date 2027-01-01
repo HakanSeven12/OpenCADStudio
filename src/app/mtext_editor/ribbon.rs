@@ -188,16 +188,17 @@ impl OpenCADStudio {
         }
         let (action, arg) = rest.split_once(' ').unwrap_or((rest.as_str(), ""));
         let arg = arg.trim();
+        if let Some(message) = text_editor_message(action, arg) {
+            return Some(self.update(message));
+        }
+        if self.toggle_text_editor_option(action) {
+            return Some(Task::none());
+        }
         let message = match action {
             "ANNOTATIVE" => {
                 let on = self.mtext_editor.as_ref().is_some_and(|ed| ed.annotative);
                 Message::MText(MTextMsg::Annotative(!on))
             }
-            "BOLD" => Message::MText(MTextMsg::Fmt(MTextFmt::Bold)),
-            "ITALIC" => Message::MText(MTextMsg::Fmt(MTextFmt::Italic)),
-            "UNDERLINE" => Message::MText(MTextMsg::Fmt(MTextFmt::Underline)),
-            "OVERLINE" => Message::MText(MTextMsg::Fmt(MTextFmt::Overline)),
-            "STRIKE" => Message::MText(MTextMsg::Fmt(MTextFmt::Strike)),
             "CLEAR" => {
                 self.mtext_clear(match arg {
                     "PARA" => ClearMode::Paragraph,
@@ -210,39 +211,7 @@ impl OpenCADStudio {
                 self.mtext_match_toggle();
                 return Some(Task::none());
             }
-            "STACK" => Message::MText(MTextMsg::Stack),
-            "SUPERSCRIPT" => Message::MText(MTextMsg::Script(true)),
-            "SUBSCRIPT" => Message::MText(MTextMsg::Script(false)),
-            "CASE" => Message::MText(MTextMsg::Fmt(if arg == "LOWER" {
-                MTextFmt::Lowercase
-            } else {
-                MTextFmt::Uppercase
-            })),
-            "JUSTIFY" => Message::MText(MTextMsg::Justify(match arg {
-                "TC" => AttachmentPoint::TopCenter,
-                "TR" => AttachmentPoint::TopRight,
-                "ML" => AttachmentPoint::MiddleLeft,
-                "MC" => AttachmentPoint::MiddleCenter,
-                "MR" => AttachmentPoint::MiddleRight,
-                "BL" => AttachmentPoint::BottomLeft,
-                "BC" => AttachmentPoint::BottomCenter,
-                "BR" => AttachmentPoint::BottomRight,
-                _ => AttachmentPoint::TopLeft,
-            })),
-            "ALIGN" => Message::MText(MTextMsg::Align(match arg {
-                "LEFT" => ParaAlign::Left,
-                "CENTER" => ParaAlign::Center,
-                "RIGHT" => ParaAlign::Right,
-                "JUSTIFY" => ParaAlign::Justify,
-                "DISTRIBUTE" => ParaAlign::Distribute,
-                _ => ParaAlign::Default,
-            })),
             "LIST" => match arg {
-                "OFF" => Message::MText(MTextMsg::List(None)),
-                "NUMBER" => Message::MText(MTextMsg::List(Some(ListKind::Number))),
-                "BULLET" => Message::MText(MTextMsg::List(Some(ListKind::Bullet))),
-                "LOWER" => Message::MText(MTextMsg::List(Some(ListKind::LowerLetter))),
-                "UPPER" => Message::MText(MTextMsg::List(Some(ListKind::UpperLetter))),
                 "START" | "CONTINUE" => {
                     self.mtext_list_restart(arg == "CONTINUE");
                     return Some(Task::none());
@@ -264,27 +233,8 @@ impl OpenCADStudio {
                 );
                 return Some(Task::none());
             }
-            "SPACING" => match arg.parse::<f64>() {
-                Ok(factor) => Message::MText(MTextMsg::LineSpacing(factor)),
-                Err(_) => Message::MText(MTextMsg::LineSpacing(1.0)),
-            },
             "COLUMNBREAK" => {
                 self.mtext_column_break();
-                return Some(Task::none());
-            }
-            "SPELL" => {
-                super::prefs::update_prefs(|p| p.spell_check = !p.spell_check);
-                self.save_config();
-                return Some(Task::none());
-            }
-            "WYSIWYG" => {
-                super::prefs::update_prefs(|p| p.wysiwyg = !p.wysiwyg);
-                self.save_config();
-                return Some(Task::none());
-            }
-            "BACKGROUND" => {
-                super::prefs::update_prefs(|p| p.show_background = !p.show_background);
-                self.save_config();
                 return Some(Task::none());
             }
             "IMPORT" => return Some(self.mtext_import_pick()),
@@ -294,53 +244,15 @@ impl OpenCADStudio {
                 self.open_mtext_dialog(action);
                 return Some(Task::none());
             }
-            "COLUMNS" => {
-                let mut parts = arg.split_whitespace();
-                let mode = match (parts.next(), parts.next()) {
-                    (Some("DYNAMIC"), Some("MANUAL")) => "Dynamic manual",
-                    (Some("DYNAMIC"), _) => "Dynamic auto",
-                    (Some("STATIC"), count) => {
-                        let _ = self.update(Message::MText(MTextMsg::ColumnMode("Static".to_string())));
-                        return Some(self.update(Message::MText(MTextMsg::ColumnCount(
-                            count.unwrap_or("2").to_string(),
-                        ))));
-                    }
-                    _ => "No columns",
-                };
-                Message::MText(MTextMsg::ColumnMode(mode.to_string()))
-            }
-            "SYMBOL" => Message::MText(MTextMsg::Insert(symbol_text(arg))),
-            "FIELD" => Message::MText(MTextMsg::InsertField),
-            "AUTOCAPS" => {
-                if let Some(ed) = self.mtext_editor.as_mut() {
-                    ed.auto_caps = !ed.auto_caps;
-                }
-                return Some(Task::none());
-            }
-            "RULER" => {
-                if let Some(ed) = self.mtext_editor.as_mut() {
-                    ed.ruler = !ed.ruler;
-                }
-                return Some(Task::none());
-            }
+            "COLUMNS" => return Some(self.mtext_columns_tool(arg)),
             "CHARMAP" => {
                 open_character_map();
-                return Some(Task::none());
-            }
-            "TOOLBAR" => {
-                let on = self.prefs.mtext_toolbar != 1;
-                self.prefs.mtext_toolbar = if on { 1 } else { 2 };
-                self.save_config();
                 return Some(Task::none());
             }
             "COMBINE" => {
                 self.mtext_combine_paragraphs();
                 return Some(Task::none());
             }
-            "UNDO" => Message::MText(MTextMsg::Undo),
-            "REDO" => Message::MText(MTextMsg::Redo),
-            "CLOSE" => Message::MText(MTextMsg::Ok),
-            "CANCEL" => Message::MText(MTextMsg::Cancel),
             "SELECTALL" => {
                 self.mtext_select_all();
                 return Some(Task::none());
@@ -397,6 +309,59 @@ impl OpenCADStudio {
         Some(self.update(message))
     }
 
+    /// The Text Editor tools that turn an option on or off. False for any
+    /// other tool.
+    fn toggle_text_editor_option(&mut self, action: &str) -> bool {
+        match action {
+            "SPELL" => {
+                super::prefs::update_prefs(|p| p.spell_check = !p.spell_check);
+                self.save_config();
+            }
+            "WYSIWYG" => {
+                super::prefs::update_prefs(|p| p.wysiwyg = !p.wysiwyg);
+                self.save_config();
+            }
+            "BACKGROUND" => {
+                super::prefs::update_prefs(|p| p.show_background = !p.show_background);
+                self.save_config();
+            }
+            "AUTOCAPS" => {
+                if let Some(ed) = self.mtext_editor.as_mut() {
+                    ed.auto_caps = !ed.auto_caps;
+                }
+            }
+            "RULER" => {
+                if let Some(ed) = self.mtext_editor.as_mut() {
+                    ed.ruler = !ed.ruler;
+                }
+            }
+            "TOOLBAR" => {
+                let on = self.prefs.mtext_toolbar != 1;
+                self.prefs.mtext_toolbar = if on { 1 } else { 2 };
+                self.save_config();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The Columns tool: `STATIC [count]`, `DYNAMIC [MANUAL]`, or none.
+    fn mtext_columns_tool(&mut self, arg: &str) -> Task<Message> {
+        let mut parts = arg.split_whitespace();
+        let mode = match (parts.next(), parts.next()) {
+            (Some("DYNAMIC"), Some("MANUAL")) => "Dynamic manual",
+            (Some("DYNAMIC"), _) => "Dynamic auto",
+            (Some("STATIC"), count) => {
+                let _ = self.update(Message::MText(MTextMsg::ColumnMode("Static".to_string())));
+                return self.update(Message::MText(MTextMsg::ColumnCount(
+                    count.unwrap_or("2").to_string(),
+                )));
+            }
+            _ => "No columns",
+        };
+        self.update(Message::MText(MTextMsg::ColumnMode(mode.to_string())))
+    }
+
     /// Combine Paragraphs: the paragraph breaks inside the selection become
     /// spaces, as one undo step.
     fn mtext_combine_paragraphs(&mut self) {
@@ -448,4 +413,60 @@ fn open_character_map() {
     {
         let _ = std::process::Command::new("charmap.exe").spawn();
     }
+}
+
+/// The editor message a Text Editor tool stands for, when that is all it does.
+fn text_editor_message(action: &str, arg: &str) -> Option<Message> {
+    Some(match action {
+        "BOLD" => Message::MText(MTextMsg::Fmt(MTextFmt::Bold)),
+        "ITALIC" => Message::MText(MTextMsg::Fmt(MTextFmt::Italic)),
+        "UNDERLINE" => Message::MText(MTextMsg::Fmt(MTextFmt::Underline)),
+        "OVERLINE" => Message::MText(MTextMsg::Fmt(MTextFmt::Overline)),
+        "STRIKE" => Message::MText(MTextMsg::Fmt(MTextFmt::Strike)),
+        "STACK" => Message::MText(MTextMsg::Stack),
+        "SUPERSCRIPT" => Message::MText(MTextMsg::Script(true)),
+        "SUBSCRIPT" => Message::MText(MTextMsg::Script(false)),
+        "CASE" => Message::MText(MTextMsg::Fmt(if arg == "LOWER" {
+            MTextFmt::Lowercase
+        } else {
+            MTextFmt::Uppercase
+        })),
+        "JUSTIFY" => Message::MText(MTextMsg::Justify(match arg {
+            "TC" => AttachmentPoint::TopCenter,
+            "TR" => AttachmentPoint::TopRight,
+            "ML" => AttachmentPoint::MiddleLeft,
+            "MC" => AttachmentPoint::MiddleCenter,
+            "MR" => AttachmentPoint::MiddleRight,
+            "BL" => AttachmentPoint::BottomLeft,
+            "BC" => AttachmentPoint::BottomCenter,
+            "BR" => AttachmentPoint::BottomRight,
+            _ => AttachmentPoint::TopLeft,
+        })),
+        "ALIGN" => Message::MText(MTextMsg::Align(match arg {
+            "LEFT" => ParaAlign::Left,
+            "CENTER" => ParaAlign::Center,
+            "RIGHT" => ParaAlign::Right,
+            "JUSTIFY" => ParaAlign::Justify,
+            "DISTRIBUTE" => ParaAlign::Distribute,
+            _ => ParaAlign::Default,
+        })),
+        "LIST" => match arg {
+            "OFF" => Message::MText(MTextMsg::List(None)),
+            "NUMBER" => Message::MText(MTextMsg::List(Some(ListKind::Number))),
+            "BULLET" => Message::MText(MTextMsg::List(Some(ListKind::Bullet))),
+            "LOWER" => Message::MText(MTextMsg::List(Some(ListKind::LowerLetter))),
+            "UPPER" => Message::MText(MTextMsg::List(Some(ListKind::UpperLetter))),
+            _ => return None,
+        },
+        "SPACING" if arg != "CLEAR" => {
+            Message::MText(MTextMsg::LineSpacing(arg.parse::<f64>().unwrap_or(1.0)))
+        }
+        "SYMBOL" => Message::MText(MTextMsg::Insert(symbol_text(arg))),
+        "FIELD" => Message::MText(MTextMsg::InsertField),
+        "UNDO" => Message::MText(MTextMsg::Undo),
+        "REDO" => Message::MText(MTextMsg::Redo),
+        "CLOSE" => Message::MText(MTextMsg::Ok),
+        "CANCEL" => Message::MText(MTextMsg::Cancel),
+        _ => return None,
+    })
 }

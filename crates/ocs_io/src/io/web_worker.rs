@@ -169,7 +169,7 @@ async fn parse_document_with(
                         Err((message, read_stats)) => Err(super::OpenLoadError {
                             message,
                             source_sha256: payload.2,
-                            read_stats,
+                            read_stats: read_stats.map(Box::new),
                             recovery_available: payload.3,
                         }),
                     }

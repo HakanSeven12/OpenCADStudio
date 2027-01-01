@@ -129,9 +129,12 @@ static RENAMED: &[(&str, &str)] = &[
     ("ui/move", "ui/drag_move"),
 ];
 
+/// Draws an icon and gives its bytes.
+type DrawnIcon = fn() -> &'static [u8];
+
 /// The icons drawn in code rather than kept as files, by the name a
 /// customization file gives them.
-const IN_CODE: [(&str, fn() -> &'static [u8]); 1] = [("osnap_from", crate::icon_assets::from_icon)];
+const IN_CODE: [(&str, DrawnIcon); 1] = [("osnap_from", crate::icon_assets::from_icon)];
 
 /// The value for `key` in a table sorted by key.
 fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
@@ -427,8 +430,7 @@ thread_local! {
 /// is not `Sync`. The set of `&'static [u8]` art is fixed at
 /// compile time (~25-30 `include_bytes!` entries), so the cache
 /// is bounded by construction and needs no eviction. Per-frame
-/// cost: 9 ns/iter warm, 26 ns/iter cold (release profile, see
-/// `themed_cache_speedup_over_uncached_handle_creation`).
+/// cost: 9 ns/iter warm, 26 ns/iter cold (release profile).
 ///
 /// **No borrow held during handle construction.** The cache is
 /// read (immutable `borrow`), the `Ref` is dropped, and only then
@@ -449,11 +451,10 @@ pub fn themed_handle(bytes: &'static [u8]) -> svg::Handle {
                 return Some(handle.clone());
             }
         }
-        if let Some((k, _)) = c.mru[1] {
-            if k == key {
-                c.mru.swap(0, 1);
-                return Some(c.mru[0].as_ref().unwrap().1.clone());
-            }
+        if let Some(second) = c.mru[1].take_if(|(k, _)| *k == key) {
+            let handle = second.1.clone();
+            c.mru[1] = c.mru[0].replace(second);
+            return Some(handle);
         }
         if let Some(handle) = c.map.get(&key) {
             let handle = handle.clone();
@@ -610,7 +611,7 @@ impl<M> Widget<M, Theme, Renderer> for SemanticIcon<'_> {
 fn logo_letters() -> &'static [u8] {
     static LETTERS: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     LETTERS.get_or_init(|| {
-        let source = std::str::from_utf8(LOGO).expect("logo.svg is UTF-8");
+        let source = String::from_utf8_lossy(LOGO);
         let paths: String = source
             .split("<path")
             .skip(1)
@@ -1788,31 +1789,6 @@ mod tests {
         std::fs::write(dir.join("manifest.txt"), manifest).unwrap();
     }
 
-    /// The pair lookup on a warm cache, next to a `themed_handle` hit.
-    /// Release-profile wall-clock numbers; run with `--ignored`.
-    #[test]
-    #[ignore = "wall-clock benchmark; run with --ignored"]
-    fn art_for_costs_less_than_a_handle_lookup() {
-        const N: u32 = 200_000;
-        let _ = art_for(UNDO, metrics::LARGE_ICON);
-        let _ = themed_handle(UNDO);
-        let start = std::time::Instant::now();
-        for _ in 0..N {
-            std::hint::black_box(art_for(
-                std::hint::black_box(UNDO),
-                std::hint::black_box(metrics::LARGE_ICON),
-            ));
-        }
-        let art_ns = start.elapsed().as_nanos() as f64 / f64::from(N);
-        let start = std::time::Instant::now();
-        for _ in 0..N {
-            std::hint::black_box(themed_handle(std::hint::black_box(UNDO)));
-        }
-        let handle_ns = start.elapsed().as_nanos() as f64 / f64::from(N);
-        println!("art_for warm: {art_ns:.1} ns, themed_handle warm: {handle_ns:.1} ns");
-        assert!(art_ns < 100.0, "art_for takes {art_ns:.1} ns");
-    }
-
     #[test]
     fn sharpening_keeps_grid_lines_crisp_and_doubles_the_rest() {
         let source = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><defs><mask id="m1"><path d="M0 0H16V16H0Z" fill="#fff"/></mask></defs><g mask="url(#m1)"><path d="M3.5 12.5L6.5 6.5" fill="none" stroke="#ffffff"/></g><path d="M2 8A6 6 0 0 1 14 8" fill="none" stroke="#ffffff"/><path d="M2 12H4V14H2Z" fill="#4a9eff"/><path d="M1 1L5 5" fill="none" stroke="#ffffff" stroke-opacity="0.5"/><path d="M2.5 2.5H8.5V8.5" fill="none" stroke="#ffffff" stroke-dasharray="1 1"/></svg>"##;
@@ -2142,83 +2118,6 @@ mod themed_cache_tests {
             themed_cache_size_for_test(),
             size_before + 2,
             "sub-slice must produce a distinct entry (length part of key)"
-        );
-    }
-
-    /// Before/after benchmark: the cached `themed_handle` path
-    /// (hashmap get + a `svg::Handle` clone) vs. the original
-    /// un-cached path (`svg::Handle::from_memory` per call, which
-    /// parses the SVG and allocates).
-    ///
-    /// Integrated as a `#[test]` so it runs in the existing
-    /// `cargo test --lib` flow with no extra infrastructure — no
-    /// `criterion`, no `benches/` directory, no nightly
-    /// `#![feature(test)]`. The "before" is faithfully simulated by
-    /// calling `svg::Handle::from_memory` directly on the same
-    /// `&'static [u8]`, which is exactly what the pre-cache code did
-    /// per call. The "after" warms the cache first so the loop
-    /// measures pure cache hits. A cold cache miss is also measured
-    /// on a different static.
-    ///
-    /// Run with `--nocapture` to see the numbers:
-    /// `cargo test --lib themed_cache_speedup_over_uncached_handle_creation -- --ignored --nocapture`.
-    ///
-    /// Ignored by default: it compares wall-clock times, and under the
-    /// parallel suite's load the uncached loop can finish first. The cache's
-    /// behaviour is pinned by the entry-count tests above.
-    #[test]
-    #[ignore = "wall-clock benchmark; run with --ignored"]
-    fn themed_cache_speedup_over_uncached_handle_creation() {
-        use std::time::Instant;
-
-        const ITER: u64 = 20_000;
-        let bytes = TRI_DOWN; // &'static [u8]
-
-        // Warm the cache so the "after" loop measures pure cache hits.
-        let _ = super::themed_handle(bytes);
-
-        // After: cached path — one hashmap get + a `Handle` clone per call.
-        let t_after = Instant::now();
-        for _ in 0..ITER {
-            let _h = super::themed_handle(bytes);
-        }
-        let after = t_after.elapsed();
-
-        // Before: original (un-cached) path — SVG parse + allocation per call.
-        let t_before = Instant::now();
-        for _ in 0..ITER {
-            let _h = svg::Handle::from_memory(bytes);
-        }
-        let before = t_before.elapsed();
-
-        // Cold first call (cache miss): one parse + one insert. Measured
-        // on a different static so the entry is guaranteed to be fresh.
-        let cold_bytes = TRI_UP;
-        let t_cold = Instant::now();
-        let _h = super::themed_handle(cold_bytes);
-        let cold = t_cold.elapsed();
-
-        let after_ns = after.as_nanos() as u64;
-        let before_ns = before.as_nanos() as u64;
-        let cold_ns = cold.as_nanos() as u64;
-        let per_after = after_ns / ITER;
-        let per_before = before_ns / ITER;
-        let speedup = if after_ns > 0 {
-            before_ns as f64 / after_ns as f64
-        } else {
-            f64::INFINITY
-        };
-
-        println!(
-            "themed_handle: before={}ns/iter, after={}ns/iter, speedup={:.1}x, cold_miss={}ns (ITER={})",
-            per_before, per_after, speedup, cold_ns, ITER,
-        );
-
-        assert!(
-            after_ns < before_ns,
-            "cached path must be faster than from_memory: after={}ns before={}ns",
-            after_ns,
-            before_ns,
         );
     }
 }

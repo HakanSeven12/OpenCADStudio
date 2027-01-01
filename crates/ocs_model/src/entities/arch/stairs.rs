@@ -136,7 +136,7 @@ impl Steps {
         let ends_on_tread = body.integer("ends_on_tread")? != 0;
         let count = turns.len().checked_sub(usize::from(!ends_on_tread))?;
         let total: f64 = runs.iter().map(Run::length).sum();
-        if count == 0 || !(tread > 0.0) || (total - tread * count as f64).abs() > 1e-6 * total {
+        if count == 0 || tread.is_nan() || tread <= 0.0 || (total - tread * count as f64).abs() > 1e-6 * total {
             return None;
         }
         let at = |mut s: f64| {
@@ -156,7 +156,10 @@ impl Steps {
             let point = if i == count { point - along * total * 1e-9 } else { point + along * total * 1e-9 };
             lines.push((meet(&left, point, out)?, meet(&right, point, -out)?));
         }
-        let outline = |pair: &[((f64, DVec2), (f64, DVec2))]| {
+        /// Where a line across the steps meets the left and the right side:
+        /// how far along each, and the point.
+        type Across = ((f64, DVec2), (f64, DVec2));
+        let outline = |pair: &[Across]| {
             let (((l0, a), (r0, d)), ((l1, b), (r1, c))) = (pair[0], pair[1]);
             let mut ring = vec![a];
             ring.extend(between(&left, l0, l1));

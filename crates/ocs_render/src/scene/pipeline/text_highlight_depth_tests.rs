@@ -62,7 +62,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     // the depth map when gathered, and the highlight has to as well.
     let handle = document::Handle::new(100);
     let mut text = WireModel::solid(handle.value().to_string(), Vec::new(), [1.0; 4], false);
-    text.text_verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.0).into();
+    text.text_verts = text_quad(-0.6, 0.6, -0.2, 0.2, 0.0);
     let depths = crate::scene::slot_table::DrawDepthMap::from_iter([(handle.value(), [0.05, 0.0])]);
     pipeline.wire_handle_index = std::sync::Arc::new(rustc_hash::FxHashMap::from_iter([(
         handle.value(),
@@ -74,12 +74,15 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     pipeline.upload_text_highlight(
         device,
         queue,
-        &[text],
-        selected,
-        hovered,
-        &[],
-        &depths,
-        Some([1.0, 0.5, 0.0, 1.0]),
+        HighlightSource {
+            wires: &[text],
+            selected,
+            hovered,
+            hover_exclude: selected,
+            annotation_context_wires: &[],
+            depth_map: &depths,
+            selected_tint: Some([1.0, 0.5, 0.0, 1.0]),
+        },
     );
     pipeline.prepare_wire_highlight_overlay(device, true, true);
     pipeline.upload_blit_uv(queue, [0.0, 0.0], [1.0, 1.0]);
@@ -117,13 +120,9 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     pipeline.render(
         &mut encoder,
         &view,
-        bounds,
-        rect,
-        rect,
+        RenderPlace { raster: bounds, surface_dest: rect, surface_clip: rect },
         [0., 0., 0., 1.],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {

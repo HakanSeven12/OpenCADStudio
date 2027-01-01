@@ -88,11 +88,14 @@ fn every_menu_opens_from_its_trigger_without_touching_the_text() {
     }
 }
 
+/// A menu, the label pressed in it, and the check of the message it sends.
+type MenuCase = (EditorMenu, String, fn(&Message) -> bool);
+
 /// Every command of the old third and fourth rows and of the second row's
 /// buttons is still one click away, now in a menu.
 #[test]
 fn every_former_toolbar_command_is_in_a_menu() {
-    let rows: Vec<(EditorMenu, String, fn(&Message) -> bool)> = vec![
+    let rows: Vec<MenuCase> = vec![
         (EditorMenu::More, label!("superscript"), |m| {
             matches!(m, Message::MText(MTextMsg::Script(true)))
         }),
@@ -169,7 +172,7 @@ fn every_former_toolbar_command_is_in_a_menu() {
 /// The fields of the old rows take typing inside their menu.
 #[test]
 fn menu_fields_take_typing_and_keep_the_menu_open() {
-    let cases: Vec<(EditorMenu, String, fn(&Message) -> bool)> = vec![
+    let cases: Vec<MenuCase> = vec![
         (
             EditorMenu::More,
             label!("tracking"),

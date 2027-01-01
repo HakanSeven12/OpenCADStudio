@@ -171,7 +171,9 @@ impl OpenCADStudio {
             );
             return Task::none();
         };
-        let section = self.block_property_section(i).unwrap();
+        let Some(section) = self.block_property_section(i) else {
+            return Task::none();
+        };
         let Some(row) = section.props.iter().find(|row| row.field == field) else {
             return Task::none();
         };
@@ -218,18 +220,26 @@ impl OpenCADStudio {
                 );
             }
             "bedit_scale_uniformly" => {
-                doc.block_records.get_mut(&name).unwrap().scale_uniformly = value == "Yes"
+                if let Some(record) = doc.block_records.get_mut(&name) {
+                    record.scale_uniformly = value == "Yes";
+                }
             }
             "bedit_allow_exploding" => {
-                doc.block_records.get_mut(&name).unwrap().explodable = value == "Yes"
+                if let Some(record) = doc.block_records.get_mut(&name) {
+                    record.explodable = value == "Yes";
+                }
             }
             "bedit_units" => {
-                doc.block_records.get_mut(&name).unwrap().units = (0..=24)
-                    .find(|code| super::properties::insunits_name(*code) == value)
-                    .unwrap()
+                let code =
+                    (0..=24).find(|code| super::properties::insunits_name(*code) == value);
+                if let (Some(record), Some(code)) = (doc.block_records.get_mut(&name), code) {
+                    record.units = code;
+                }
             }
             "bedit_description" => {
-                doc.block_records.get_mut(&name).unwrap().description = value.into();
+                if let Some(record) = doc.block_records.get_mut(&name) {
+                    record.description = value.into();
+                }
                 if let Some(EntityType::Block(block)) = doc.get_entity_mut(marker) {
                     block.description = value.into();
                 }

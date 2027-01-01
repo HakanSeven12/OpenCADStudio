@@ -51,7 +51,7 @@ use crate::ui::ribbon::QatPosition;
 pub enum Msg {
     /// CUILOAD read a partial file: its path, what it held, and the print
     /// of its bytes (see [`merge::print_of`]).
-    Loaded(String, Result<(CuiFile, String), String>),
+    Loaded(String, Box<Result<(CuiFile, String), String>>),
     /// Import… or CUIIMPORT read a file: its path and what it held.
     ImportRead(String, Result<Box<import::Incoming>, String>),
     /// Export… picked where the user's customizations go.
@@ -62,7 +62,7 @@ pub enum Msg {
     /// Load the LISP files that were asked about, or not.
     LispAnswer(bool),
     /// Something in the Customize window.
-    Editor(crate::ui::window::cui_editor::Msg),
+    Editor(Box<crate::ui::window::cui_editor::Msg>),
 }
 
 /// The shipped customization file's text.

@@ -195,6 +195,21 @@ impl OpenCADStudio {
             .chain(Task::done(Message::Script(ScriptMsg::Pump)))
     }
 
+    /// A drawing did not open: the rows that follow were written for it, and
+    /// must not run in the drawing that is open instead (#6452).
+    pub(in crate::app) fn stop_script_after_failed_open(&mut self) {
+        let left = self.scripts.script_queue.len() + self.pending.pending_startup_script_lines.len();
+        if left == 0 {
+            return;
+        }
+        self.scripts.script_queue.clear();
+        self.scripts.user_runs.clear();
+        self.pending.pending_startup_script_lines.clear();
+        self.command_line.push_error(
+            crate::tf!("Script stopped, the drawing was not opened. Rows not run: {left}").as_ref(),
+        );
+    }
+
     /// An open, a save, a plugin command or a typed comparison of a point cloud
     /// running beside the window is not done yet.
     pub(in crate::app) fn script_busy(&self) -> bool {
@@ -274,6 +289,13 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Asks for the drawing to open on the command line.
+    pub(in crate::app) fn ask_drawing_to_open(&mut self) {
+        let c = crate::command::FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
+        self.command_line.push_info(&c.prompt());
+        self.tabs[self.active_tab].active_cmd = Some(Box::new(c));
+    }
+
     /// OPEN with a typed path. Under SDI the current drawing is closed by
     /// the open itself (`OpenPathPicked`).
     fn open_from_command_line(&mut self, path: std::path::PathBuf) -> Task<Message> {
@@ -282,6 +304,7 @@ impl OpenCADStudio {
             if !path.is_file() {
                 self.command_line
                     .push_error(crate::tf!("OPEN: file not found: {}", path.display()).as_ref());
+                self.stop_script_after_failed_open();
                 return Task::none();
             }
             if let Some(idx) = self.tab_showing(&path) {
@@ -373,12 +396,14 @@ impl OpenCADStudio {
             self.prepare_native_save(i);
             self.queue_native_save(
                 i,
-                path,
-                version,
-                crate::app::SavePurpose::SaveAs,
-                crate::app::SaveContinuation::None,
-                true,
-                true,
+                crate::app::NativeSave {
+                    path,
+                    version,
+                    purpose: crate::app::SavePurpose::SaveAs,
+                    continuation: crate::app::SaveContinuation::None,
+                    set_current_path: true,
+                    check_external_change: true,
+                },
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -488,16 +513,18 @@ impl OpenCADStudio {
             self.prepare_native_save(i);
             self.queue_native_save(
                 i,
-                path,
-                version,
-                crate::app::SavePurpose::Manual,
-                if quit {
-                    crate::app::SaveContinuation::Quit
-                } else {
-                    crate::app::SaveContinuation::CloseTab
+                crate::app::NativeSave {
+                    path,
+                    version,
+                    purpose: crate::app::SavePurpose::Manual,
+                    continuation: if quit {
+                        crate::app::SaveContinuation::Quit
+                    } else {
+                        crate::app::SaveContinuation::CloseTab
+                    },
+                    set_current_path: false,
+                    check_external_change: true,
                 },
-                false,
-                true,
             )
         }
         #[cfg(target_arch = "wasm32")]
@@ -690,8 +717,9 @@ mod script_tests {
 
 /// Parse the argument list of the `BACKGROUND` command into an `[r,g,b,a]`
 /// colour (channels 0.0–1.0, `a` always 1.0). Accepts:
-///   * three whitespace-separated 0–255 values: `255 255 255`
-///   * a named preset: WHITE / BLACK / GRAY|GREY / DARKGRAY|DARKGREY / LTGRAY
+/// * three whitespace-separated 0–255 values: `255 255 255`
+/// * a named preset: WHITE / BLACK / GRAY|GREY / DARKGRAY|DARKGREY / LTGRAY
+///
 /// Returns `None` if the arguments don't match either form.
 fn parse_background_color(args: &[&str]) -> Option<[f32; 4]> {
     let to_rgba = |[r, g, b]: [u8; 3]| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
@@ -1546,12 +1574,9 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// With FILEDIA 0, or while a script runs, OPEN and SAVEAS ask on
 /// the command line instead of showing a file dialog.
-fn start_open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_open(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     if app.file_name_on_command_line() {
-        use crate::command::FreeTextValuePromptCommand;
-        let c = FreeTextValuePromptCommand::new("OPEN", "OPEN  Enter name of drawing to open:");
-        app.command_line.push_info(&c.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(c));
+        app.ask_drawing_to_open();
     } else {
         return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile)));
     }
@@ -1920,6 +1945,122 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_qnew
 ));
 
+/// RECOVER opens a drawing in recovery mode at once, also one that would open
+/// normally. Its references are read that way whenever they are damaged, so
+/// RECOVERALL is the same with its own prompt (#6440).
+fn start_recover(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let all = command_text.trim().eq_ignore_ascii_case("RECOVERALL");
+    // The browser's picker hands over the bytes: a damaged file is offered
+    // for recovery there.
+    if cfg!(target_arch = "wasm32") {
+        return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenFile)));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if !app.file_name_on_command_line() {
+        let command = if all { "RECOVERALL" } else { "RECOVER" };
+        return Some(Task::perform(crate::io::pick_open_path(), move |picked| match picked {
+            Some((path, _)) => Message::Command(format!("{command} \"{}\"", path.display())),
+            None => Message::Noop,
+        }));
+    }
+    use crate::command::FreeTextValuePromptCommand;
+    let c = if all {
+        FreeTextValuePromptCommand::new("RECOVERALL", "RECOVERALL  Enter name of drawing to recover with its references:")
+    } else {
+        FreeTextValuePromptCommand::new("RECOVER", "RECOVER  Enter name of drawing to recover:")
+    };
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["RECOVER", "RECOVERALL"],
+    start_recover
+));
+inventory::submit!(crate::command::CommandRegistration { names: &["RECOVER", "RECOVERALL"] });
+
+fn start_recover_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let path = command_text.split_once(' ').map_or("", |(_, path)| path.trim().trim_matches('"'));
+    if path.is_empty() {
+        return Some(Task::none());
+    }
+    let path = std::path::PathBuf::from(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if app.tab_showing(&path).is_some() {
+            app.command_line.push_error(
+                crate::tf!("RECOVER: close the drawing first: {}", path.display()).as_ref(),
+            );
+            app.stop_script_after_failed_open();
+            return Some(Task::none());
+        }
+        app.file_jobs.recover = Some(path.clone());
+    }
+    Some(app.open_from_command_line(path))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "RECOVER ",
+    start: start_recover_args,
+});
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "RECOVERALL ",
+    start: start_recover_args,
+});
+
+/// WHOHAS: who has a drawing open, from the `.dwl` file beside it (#6439).
+fn start_whohas(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if !app.file_name_on_command_line() {
+        return Some(Task::perform(crate::io::pick_open_path(), |picked| match picked {
+            Some((path, _)) => Message::Command(format!("WHOHAS \"{}\"", path.display())),
+            None => Message::Noop,
+        }));
+    }
+    let c = crate::command::FreeTextValuePromptCommand::new("WHOHAS", "WHOHAS  Enter name of drawing to look up:");
+    app.command_line.push_info(&c.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(c));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(&["WHOHAS"], start_whohas));
+inventory::submit!(crate::command::CommandRegistration { names: &["WHOHAS"] });
+
+fn start_whohas_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = std::path::PathBuf::from(command_text["WHOHAS ".len()..].trim().trim_matches('"'));
+        let name = path.display();
+        if path.as_os_str().is_empty() {
+            return Some(Task::none());
+        }
+        if !path.is_file() {
+            app.command_line.push_error(crate::tf!("WHOHAS: file not found: {name}").as_ref());
+        } else if let Some(owner) = crate::io::edit_lock::DrawingOwner::of(&path) {
+            app.command_line.push_output(
+                crate::tf!(
+                    "{name}: user {}, computer {}, opened {}",
+                    owner.user,
+                    owner.machine,
+                    owner.since
+                )
+                .as_ref(),
+            );
+        } else {
+            app.command_line.push_output(crate::tf!("Nobody has {name} open.").as_ref());
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = app;
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WHOHAS ",
+    start: start_whohas_args,
+});
+
 /// DRAWINGRECOVERY: the recovery copies sessions that ended left behind,
 /// to open or delete each (#5064).
 fn start_drawing_recovery(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
@@ -2094,6 +2235,62 @@ mod tests {
             .all(|t| t.current_path.as_deref() != Some(out.as_path())));
         let back = crate::io::load_file(&out).unwrap();
         assert_eq!(back.entities().count(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The rows after an OPEN that failed must not run in the drawing that is
+    /// open instead (#6452): a missing file, and a damaged one.
+    #[test]
+    fn a_script_stops_at_an_open_that_fails() {
+        let dir = std::env::temp_dir().join(format!("ocs-batch-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.dwg");
+        let bad = dir.join("bad.dwg");
+        let mut doc = document::Document::new();
+        for n in 0..20 {
+            let line = document::entities::Line::from_coords(f64::from(n), 0.0, 0.0, 5.0, 9.0, 0.0);
+            doc.add_entity(document::EntityType::Line(line)).unwrap();
+        }
+        let bytes = crate::io::save_to_bytes(&doc, "dwg", doc.version).unwrap();
+        std::fs::write(&good, &bytes).unwrap();
+        // Cut off in the middle.
+        std::fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
+        for failing in [dir.join("missing.dwg"), bad] {
+            let out = dir.join("result.dxf");
+            let script = format!(
+                "OPEN \"{}\"\nOPEN \"{}\"\nERASE ALL\n\nQSAVE\nSAVEAS \"{}\"\n",
+                good.display(),
+                failing.display(),
+                out.display()
+            );
+            let mut app = OpenCADStudio::new_for_test();
+            app.lifecycle.headless = true;
+            assert_eq!(app.run_batch(&script, &[]), 1, "{}", failing.display());
+            assert!(!out.exists(), "{}", failing.display());
+            assert_eq!(std::fs::read(&good).unwrap(), bytes);
+            assert!(app.file_jobs.opening.is_none());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// RECOVER opens a sound drawing too, without calling it repaired.
+    #[test]
+    fn recover_opens_a_sound_drawing_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("ocs-recover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Sound one.dwg");
+        let mut doc = document::Document::new();
+        let line = document::entities::Line::from_coords(0.0, 0.0, 0.0, 5.0, 9.0, 0.0);
+        doc.add_entity(document::EntityType::Line(line)).unwrap();
+        std::fs::write(&path, crate::io::save_to_bytes(&doc, "dwg", doc.version).unwrap()).unwrap();
+        for command in ["RECOVER", "RECOVERALL"] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.lifecycle.headless = true;
+            assert_eq!(app.run_batch(&format!("{command}\n{}\n", path.display()), &[]), 0);
+            assert_eq!(kinds(&app), ["line"], "{command}");
+            assert!(!app.tabs[app.active_tab].recovery_save_as_required);
+            assert!(app.file_jobs.recover.is_none());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

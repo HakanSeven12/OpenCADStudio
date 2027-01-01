@@ -473,6 +473,43 @@ impl KeepaliveThrottle {
     }
 }
 
+/// File dialogs a routine has open. They are the system's own, so the host knows
+/// nothing of them and only waits for the routine.
+static FILE_DIALOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether a routine waits for the user to choose a file.
+pub fn is_choosing_a_file() -> bool {
+    FILE_DIALOGS.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+/// Runs `choose`, which shows a file dialog, and tells the host every `interval`
+/// that the routine is alive: the host ends a plugin that is silent for 30 s,
+/// and the user may look for a file longer than that (#6531).
+fn while_choosing_a_file<T>(
+    interval: Duration,
+    sender: Option<std::sync::Arc<dyn ocs_plugin_api::host::PluginRequestSender>>,
+    choose: impl FnOnce() -> T,
+) -> T {
+    use ocs_plugin_api::ipc::protocol::PluginRequest;
+    use std::sync::atomic::Ordering;
+    FILE_DIALOGS.fetch_add(1, Ordering::SeqCst);
+    let chosen = std::thread::scope(|scope| {
+        let (closed, open) = std::sync::mpsc::channel::<()>();
+        if let Some(sender) = sender {
+            scope.spawn(move || {
+                while open.recv_timeout(interval) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    let _ = sender.request(PluginRequest::GetTabId);
+                }
+            });
+        }
+        let chosen = choose();
+        drop(closed);
+        chosen
+    });
+    FILE_DIALOGS.fetch_sub(1, Ordering::SeqCst);
+    chosen
+}
+
 /// Push non-empty output lines to the active host IPC sender when available.
 fn try_push_interactive_output(msg: &str) -> bool {
     let Some(sender) = crate::context::get_global_sender() else {
@@ -1087,7 +1124,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                 crate::context::set_worker_tx(Some(worker_tx));
                                 begin_command_batch(&tab_bridge);
                                 let eval_res: Result<Value, LispError> = match read_lsp_text(&path) {
-                                    Ok(content) => eval_str(&content, &mut env),
+                                    Ok(content) => lisp_core::eval_file(&content, &path.to_string_lossy(), &mut env),
                                     Err(e) => Err(LispError::Io(e.to_string())),
                                 };
                                 finish_host_dirty_batch(&tab_bridge);
@@ -1348,6 +1385,24 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             .unwrap_or(Value::Nil))
     });
 
+    // `ACAD` lists the support folders, as routines that look for files there expect.
+    env.def_subr("GETENV", |args, _| {
+        let name = match args {
+            [Value::Str(name)] => name,
+            [other] => return Err(LispError::TypeError { expected: "string variable name", actual: other.to_string() }),
+            _ => return Err(LispError::WrongArgCount { expected: "1 (varname)", actual: args.len() }),
+        };
+        if let Some(value) = lisp_core::builtins::io::get_env_var(name) {
+            return Ok(Value::Str(value));
+        }
+        if !name.eq_ignore_ascii_case("ACAD") {
+            return Ok(Value::Nil);
+        }
+        made_records::ensure_linetype_file();
+        let folders = search_folders().map(|dir| dir.to_string_lossy().into_owned());
+        Ok(Value::Str(folders.join(";")))
+    });
+
     // Host-aware FINDFILE: the name as given, then the drawing's folder, the
     // Support folder and the scripts folder.
     env.def_subr("FINDFILE", |args, env| {
@@ -1405,7 +1460,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
                     if let Ok(mut map) = LOADED_LISP_SCRIPTS.lock() {
                         cache_script_keys(&mut map, &resolved.to_string_lossy(), &code);
                     }
-                    return eval_str(&code, env_rc);
+                    return lisp_core::eval_file(&code, &resolved.to_string_lossy(), env_rc);
                 }
                 Err(e) => {
                     if args.len() == 2 {
@@ -1416,7 +1471,7 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             }
         }
         if let Some(in_mem_code) = get_loaded_script(&filename) {
-            return eval_str(&in_mem_code, env_rc);
+            return lisp_core::eval_file(&in_mem_code, &filename, env_rc);
         }
         if args.len() == 2 {
             Ok(args[1].clone())
@@ -2670,6 +2725,9 @@ fn parse_point_token(tok: &str, last_pt: Option<[f64; 3]>) -> Option<[f64; 3]> {
     let t = tok.trim();
     let is_relative = t.starts_with('@');
     let clean = if is_relative { &t[1..] } else { t };
+    if is_relative && clean.is_empty() {
+        return last_pt;
+    }
     if clean.contains('<') {
         let parts: Vec<&str> = clean.split('<').collect();
         if parts.len() == 2 {
@@ -2898,6 +2956,17 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
     )
 }
 
+/// Sets a variable in the program without its command line: a reactor sets
+/// variables while the user's command runs, which must go on (#6470).
+fn set_in_place(host: &mut dyn HostApi, key: &str, value: &DxfValue) {
+    let value = match value {
+        DxfValue::Int(n) => HostSettingValue::Number(*n as f64),
+        DxfValue::Real(n) => HostSettingValue::Number(*n),
+        other => HostSettingValue::Text(dxf_to_str(other)),
+    };
+    let _ = host.set_system_variable(key, value);
+}
+
 /// Apply a system variable change to the live OpenCAD Studio host across IPC.
 pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> Result<DxfValue, String> {
     match key {
@@ -2932,7 +3001,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
                 return Err("ANGBASE requires a numeric angle".to_string());
             };
             let _ = write_header_var(host.document_mut(), key, &DxfValue::Real(rad));
-            let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
+            set_in_place(host, key, &DxfValue::Real(rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "CHAMFERD" | "POLARANG" => {
@@ -2940,7 +3009,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
                 return Err(format!("{key} requires a numeric angle"));
             };
-            let _ = host.execute_command(&format!("SETVAR {key} {}\n", rad.to_degrees()));
+            set_in_place(host, key, &DxfValue::Real(rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "SNAPANG" => {
@@ -2954,7 +3023,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
         "CECOLOR" => {
             let raw_str = dxf_to_str(val);
             if let Some((col_opt, canonical)) = parse_cecolor_str(&raw_str) {
-                let _ = host.execute_command(&format!("COLOR {}\n", canonical));
+                set_in_place(host, key, &DxfValue::Str(canonical.clone()));
                 if let Some(c) = col_opt {
                     host.document_mut().header.current_entity_color = c;
                 }
@@ -2965,7 +3034,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
         }
         "CELTYPE" => {
             let lt_name = dxf_to_str(val).trim().to_string();
-            let _ = host.execute_command(&format!("LINETYPE SET {}\n", lt_name));
+            set_in_place(host, key, &DxfValue::Str(lt_name.clone()));
             host.document_mut().header.current_linetype_name = lt_name.clone();
             Ok(DxfValue::Str(lt_name))
         }
@@ -2992,7 +3061,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             let set = write_header_var(host.document_mut(), key, val)
                 .ok_or_else(|| format!("Table style '{}' not found", dxf_to_str(val)))?;
             // The host also shows the current style in its ribbon.
-            let _ = host.execute_command(&format!("SETVAR CTABLESTYLE {}\n", dxf_to_str(&set)));
+            set_in_place(host, key, &set);
             Ok(set)
         }
         _ => {
@@ -3002,8 +3071,7 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             }
             // Whatever the host answers for is the program's to change.
             if is_host_setvar_supported(key) || host.system_variable(key).is_some() {
-                let token = dxf_to_str(&final_val);
-                let _ = host.execute_command(&format!("SETVAR {} {}\n", key, token));
+                set_in_place(host, key, &final_val);
             }
             Ok(final_val)
         }
@@ -3521,6 +3589,16 @@ impl OpenCadRustBridge {
     pub fn process_stream_tokens(&mut self, tokens: &[&str]) -> bool {
         let mut handled_anything = false;
         let mut idx = 0;
+        // What `@` is measured from, also by the next command.
+        let mut last_point = match self.sysvars.get("LASTPOINT") {
+            Some(DxfValue::Point(point)) => *point,
+            _ => [0.0; 3],
+        };
+        let mut point = |token: &str| {
+            let read = parse_point_token(token, Some(last_point))?;
+            last_point = read;
+            Some(read)
+        };
 
         while idx < tokens.len() {
             let tok = tokens[idx].trim();
@@ -3610,7 +3688,7 @@ impl OpenCadRustBridge {
                     } else if tok.eq_ignore_ascii_case("ENTER") {
                         self.stream_state = None;
                         handled_anything = true;
-                    } else if let Some(pt) = parse_point_token(tok, points.last().copied()) {
+                    } else if let Some(pt) = point(tok) {
                         if let Some(prev) = points.last() {
                             let mut line = Line::from_coords(
                                 prev[0], prev[1], prev[2],
@@ -3631,7 +3709,7 @@ impl OpenCadRustBridge {
                         self.stream_state = None;
                         handled_anything = true;
                     } else if center.is_none() {
-                        if let Some(pt) = parse_point_token(tok, None) {
+                        if let Some(pt) = point(tok) {
                             *center = Some(pt);
                             handled_anything = true;
                         }
@@ -3646,7 +3724,7 @@ impl OpenCadRustBridge {
                             add_stream_entity(EntityType::Circle(circle));
                             self.stream_state = None;
                             handled_anything = true;
-                        } else if let Some(pt2) = parse_point_token(tok, None) {
+                        } else if let Some(pt2) = point(tok) {
                             let dx = pt2[0] - c[0];
                             let dy = pt2[1] - c[1];
                             let dz = pt2[2] - c[2];
@@ -3666,13 +3744,13 @@ impl OpenCadRustBridge {
                     if tok.eq_ignore_ascii_case("ENTER") {
                         self.stream_state = None;
                         handled_anything = true;
-                    } else if let Some(pt) = parse_point_token(tok, None) {
-                        let mut point = Point::from_coords(pt[0], pt[1], pt[2]);
-                        point.common.layer = cur_layer;
+                    } else if let Some(pt) = point(tok) {
+                        let mut drawn = Point::from_coords(pt[0], pt[1], pt[2]);
+                        drawn.common.layer = cur_layer;
                         if let Some(col) = self.current_color {
-                            point.common.color = col;
+                            drawn.common.color = col;
                         }
-                        add_stream_entity(EntityType::Point(point));
+                        add_stream_entity(EntityType::Point(drawn));
                         self.stream_state = None;
                         handled_anything = true;
                     }
@@ -3690,12 +3768,12 @@ impl OpenCadRustBridge {
                         *awaiting_fillet = false;
                         handled_anything = true;
                     } else if first_corner.is_none() {
-                        if let Some(pt) = parse_point_token(tok, None) {
+                        if let Some(pt) = point(tok) {
                             *first_corner = Some(pt);
                             handled_anything = true;
                         }
                     } else {
-                        if let Some(pt2) = parse_point_token(tok, None) {
+                        if let Some(pt2) = point(tok) {
                             let pt1 = first_corner.unwrap();
                             let r = *fillet;
                             let min_x = pt1[0].min(pt2[0]);
@@ -3743,6 +3821,9 @@ impl OpenCadRustBridge {
             idx += 1;
         }
 
+        if handled_anything {
+            self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(last_point));
+        }
         handled_anything
     }
 }
@@ -3799,11 +3880,13 @@ pub fn parse_ssget_mode(mode: &str) -> ParsedSsgetMode {
     }
     remaining = remaining.trim_matches(|c| c == ':' || c == '_' || c == ' ' || c == '+').to_string();
 
-    // Match primary selection method (longest match first: "WP", "CP" before "W", "C", "P")
+    // Match primary selection method (longest match first: "WP", "CP", "BOX" before single letters)
     if remaining == "WP" {
         parsed.primary = "WP".to_string();
     } else if remaining == "CP" {
         parsed.primary = "CP".to_string();
+    } else if remaining == "BOX" || remaining == "B" {
+        parsed.primary = "BOX".to_string();
     } else if remaining == "W" {
         parsed.primary = "W".to_string();
     } else if remaining == "C" {
@@ -6377,9 +6460,106 @@ impl CadBridge for OpenCadRustBridge {
 
     fn entity_extents(&self, handle: u64) -> Option<Result<([f64; 3], [f64; 3]), String>> {
         self.flush_host_writes_now();
-        with_document(|doc| extents::of_handle(doc, handle))
-            .ok()
-            .flatten()
+        if let Some(active) = active_interactive() {
+            if let Ok(guard) = active.doc_snapshot.lock() {
+                if let Some(doc) = guard.as_ref() {
+                    let measure = |ent: &EntityType| {
+                        with_host(|h| h.entity_bounds(ent))
+                            .map_err(|e| e.to_string())?
+                    };
+                    return extents::of_handle_with_measurer(doc, handle, Some(&measure));
+                }
+            }
+        }
+        with_host(|host| {
+            let doc = host.document();
+            let measure = |ent: &EntityType| host.entity_bounds(ent);
+            extents::of_handle_with_measurer(doc, handle, Some(&measure))
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn text_box(&self, records: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+        let value = records
+            .iter()
+            .find(|(c, _)| *c == 1)
+            .and_then(|(_, v)| match v {
+                DxfValue::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        if value.is_empty() {
+            return Some(([0.0; 3], [0.0; 3]));
+        }
+        let dxf_num = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Real(r) => Some(*r),
+                DxfValue::Int(n) => Some(*n as f64),
+                _ => None,
+            })
+        };
+        let dxf_int = |code: i16| {
+            records.iter().find(|(c, _)| *c == code).and_then(|(_, v)| match v {
+                DxfValue::Int(n) => Some(*n),
+                DxfValue::Real(r) => Some(*r as i64),
+                _ => None,
+            })
+        };
+        let explicit_style = records.iter().find(|(c, _)| *c == 7).and_then(|(_, v)| match v {
+            DxfValue::Str(s) if !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        });
+        let explicit_height = dxf_num(40).filter(|h| *h > 0.0);
+        let explicit_width = dxf_num(41).filter(|w| *w > 0.0);
+        let explicit_oblique = dxf_num(51);
+        let generation_flags = dxf_int(71).unwrap_or(0) as i16;
+        let default_style = match self.get_var("TEXTSTYLE") {
+            Ok(DxfValue::Str(s)) if !s.is_empty() => s,
+            _ => "Standard".to_string(),
+        };
+        let default_height = match self.get_var("TEXTSIZE") {
+            Ok(DxfValue::Real(r)) if r > 0.0 => r,
+            Ok(DxfValue::Int(n)) if n > 0 => n as f64,
+            _ => 2.5,
+        };
+        let style_name = explicit_style.unwrap_or(default_style.as_str()).to_string();
+        let (style_height, style_width, style_oblique) = with_document(|doc| {
+            doc.text_styles
+                .get(&style_name)
+                .map(|s| {
+                    (
+                        (s.height > 0.0).then_some(s.height),
+                        (s.width_factor > 0.0).then_some(s.width_factor),
+                        Some(s.oblique_angle),
+                    )
+                })
+                .unwrap_or((None, None, None))
+        })
+        .unwrap_or((None, None, None));
+        let mut text = ocs_plugin_api::host::codec::entities::Text::with_value(
+            value,
+            ocs_plugin_api::host::codec::types::Vector3::ZERO,
+        );
+        text.style = style_name;
+        text.height = explicit_height.or(style_height).unwrap_or(default_height);
+        text.width_factor = explicit_width.or(style_width).unwrap_or(1.0);
+        text.oblique_angle = explicit_oblique.or(style_oblique).unwrap_or(0.0);
+        text.generation_flags = generation_flags;
+        text.rotation = 0.0;
+        text.horizontal_alignment =
+            ocs_plugin_api::host::codec::entities::TextHorizontalAlignment::Left;
+        text.vertical_alignment =
+            ocs_plugin_api::host::codec::entities::TextVerticalAlignment::Baseline;
+        text.alignment_point = None;
+        text.normal = ocs_plugin_api::host::codec::types::Vector3::UNIT_Z;
+        with_host(|host| match host.entity_bounds(&EntityType::Text(Box::new(text))) {
+            Ok(Some((min, max))) => Some(([min[0], min[1], 0.0], [max[0], max[1], 0.0])),
+            Ok(None) => Some(([0.0; 3], [0.0; 3])),
+            Err(_) => None,
+        })
+        .ok()
+        .flatten()
     }
 
     fn block_members(&self, name: &str) -> Option<Vec<u64>> {
@@ -6434,6 +6614,30 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
         Ok(())
+    }
+
+    fn surface(&self, handle: u64) -> Option<lisp_cad::activex_surface::Surface> {
+        use ocs_plugin_api::host::codec::classes::aec::civil::TinOperation;
+        use ocs_plugin_api::host::codec::entities::ExtendedEntityData;
+        self.flush_host_writes_now();
+        with_document(|doc| {
+            let EntityType::Extended(entity) = doc.get_entity(Handle::new(handle))? else { return None };
+            let ExtendedEntityData::Civil(data) = &entity.data else { return None };
+            let tin = data.tin_surface().or_else(|| data.tin_snapshot())?;
+            let volume_factors = data.tin_definitions().and_then(|(list, _)| {
+                list.into_iter().find_map(|d| match d.operation {
+                    TinOperation::TinVolume { cut_factor, fill_factor } => Some((cut_factor, fill_factor)),
+                    _ => None,
+                })
+            });
+            Some(lisp_cad::activex_surface::Surface {
+                name: data.surface_name().unwrap_or_default(),
+                triangles: tin.visible_triangles().map(|t| t.map(|p| [p.x, p.y, p.z])).collect(),
+                volume_factors,
+            })
+        })
+        .ok()
+        .flatten()
     }
 
     fn extension_dictionary(&self, owner: u64) -> Option<u64> {
@@ -7119,15 +7323,19 @@ impl CadBridge for OpenCadRustBridge {
             Err(_) => {
                 // As in the reference, a list that fails inside a BLOCK, INSERT, or POLYLINE
                 // sequence drops that sequence: its ENDBLK / SEQEND then gives nil.
-                self.pending_block = None;
-                self.pending_insert = None;
-                self.pending_insert_xdata = None;
-                self.pending_polyline = None;
-                self.pending_polyline_xdata = None;
-                self.invalidate_ent_next_cache();
+                self.cancel_ent_make();
             }
         }
         made
+    }
+
+    fn cancel_ent_make(&mut self) {
+        self.pending_block = None;
+        self.pending_insert = None;
+        self.pending_insert_xdata = None;
+        self.pending_polyline = None;
+        self.pending_polyline_xdata = None;
+        self.invalidate_ent_next_cache();
     }
 
     fn take_made_block_name(&mut self) -> Option<String> {
@@ -8540,10 +8748,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn alert(&mut self, message: &str) {
-        let msg = message.to_string();
-        let _ = with_host(|h| {
-            h.push_info(&msg);
-        });
+        // A load without a window cancels the box at once: the text goes to the command line.
+        if !matches!(self.msg_box(message, Some("OpenCAD Studio"), 0), Ok(1)) {
+            let msg = message.to_string();
+            let _ = with_host(|h| {
+                h.push_info(&msg);
+            });
+        }
     }
 
     fn msg_box(
@@ -8556,6 +8767,7 @@ impl CadBridge for OpenCadRustBridge {
 
         let title_str = title.unwrap_or("OpenCAD Studio");
         let (submit_lbl, cancel_lbl) = match buttons & 0xF {
+            0 => ("OK", ""),
             1 => ("OK", "Cancel"),
             4 => ("Yes", "No"),
             5 => ("Retry", "Cancel"),
@@ -9030,6 +9242,10 @@ impl CadBridge for OpenCadRustBridge {
             let mut registered = self.registered_apps.iter().filter(|_| table.eq_ignore_ascii_case("APPID"));
             registered.find(|n| n.eq_ignore_ascii_case(symbol)).map(|n| appid_record(n))
         })
+    }
+
+    fn load_linetype(&mut self, name: &str, file: &str) -> Result<(), String> {
+        made_records::load_linetype(name, file)
     }
 
     fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {
@@ -9589,11 +9805,11 @@ impl CadBridge for OpenCadRustBridge {
                         dlg = dlg.add_filter(ext, &exts);
                     }
                 }
-                let picked = if (flags & 1) != 0 {
-                    dlg.save_file()
-                } else {
-                    dlg.pick_file()
-                };
+                self.flush_host_dirty_now();
+                let sender = crate::context::get_global_sender();
+                let picked = while_choosing_a_file(KEEPALIVE_INTERVAL, sender, || {
+                    if (flags & 1) != 0 { dlg.save_file() } else { dlg.pick_file() }
+                });
                 return Ok(picked.map(|p| p.to_string_lossy().into_owned()));
             }
         }
@@ -9647,7 +9863,13 @@ impl CadBridge for OpenCadRustBridge {
     }
 
     fn tbl_obj_name(&mut self, table: &str, symbol: &str) -> Option<u64> {
-        table_record(table, symbol)?;
+        self.flush_host_writes_now();
+        let exists = table_record(table, symbol).is_some()
+            || (table.eq_ignore_ascii_case("APPID")
+                && self.registered_apps.iter().any(|n| n.eq_ignore_ascii_case(symbol)));
+        if !exists {
+            return None;
+        }
         let key = (table.to_ascii_uppercase(), symbol.to_ascii_uppercase());
         if let Some(&h) = self.table_obj_handles.get(&key) {
             return Some(h);
@@ -9781,6 +10003,11 @@ impl CadBridge for OpenCadRustBridge {
             .iter()
             .position(|(k, _)| k.eq_ignore_ascii_case(key))?;
         let (actual_key, removed_h) = self.dictionaries.get_mut(&dict_handle)?.remove(idx);
+        if let Some(cursor) = self.dict_cursors.get_mut(&dict_handle) {
+            if idx < *cursor {
+                *cursor -= 1;
+            }
+        }
         self.dict_parents.remove(&removed_h);
         if let Some(recs) = self.dict_objects.get_mut(&removed_h) {
             recs.retain(|(c, _)| *c != 330);
@@ -9824,7 +10051,9 @@ impl CadBridge for OpenCadRustBridge {
                 let path_refs: Vec<&str> = path.iter().map(|s| s.as_str()).collect();
                 let xr_entries = dxf_to_xrecord_entries(&recs);
                 let _ = with_host(|h| {
-                    if h.create_xrecord(&path_refs, new_key, xr_entries).is_ok() {
+                    if !prev_key.eq_ignore_ascii_case(new_key)
+                        && h.create_xrecord(&path_refs, new_key, xr_entries).is_ok()
+                    {
                         let _ = h.delete_xrecord(&path_refs, &prev_key);
                     }
                 });
@@ -11608,6 +11837,9 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         EntityType::BlockEnd(_) => {
             list.insert(0, (0, DxfValue::Str("ENDBLK".into())));
         }
+        EntityType::Extended(e) => {
+            list.insert(0, (0, DxfValue::Str(e.class_name().into())));
+        }
         _ => {
             list.insert(0, (0, DxfValue::Str("UNKNOWN".into())));
         }
@@ -12547,6 +12779,16 @@ fn prompt_command_line_text(
     Ok(text)
 }
 
+/// Runs `S::STARTUP`, the function a routine defines to run once a drawing and
+/// the files loaded with it are ready.
+const RUN_S_STARTUP: &str = "(progn (if s::startup (s::startup)) (princ))";
+
+fn run_s_startup_headless() {
+    if let Err(e) = eval_lisp_str_unspanned_headless(RUN_S_STARTUP) {
+        emit_interactive_output(&format!("S::STARTUP: {e}"));
+    }
+}
+
 /// Automatically load all `.lsp` / `.lisp` files in `scripts/` and `scripts/autoload/` on startup.
 pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
     let Ok(dir) = ensure_scripts_dir() else {
@@ -12606,6 +12848,7 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
         let _ = load_lisp_file(&path.to_string_lossy(), host);
     }
     let _ = crate::appload::auto_load_startup_scripts(host);
+    let _ = eval_lisp_expr(RUN_S_STARTUP, host);
     crate::customization::forget(tab_id);
     crate::customization::sync(host);
     let after_count = get_registered_commands()
@@ -12623,7 +12866,9 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).insert(tab_id);
     }
     let Ok(dir) = ensure_scripts_dir() else {
-        return crate::appload::auto_load_startup_scripts_headless();
+        let loaded = crate::appload::auto_load_startup_scripts_headless();
+        run_s_startup_headless();
+        return loaded;
     };
     let mut files_to_load = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -12674,6 +12919,7 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         let _ = load_lisp_file_headless(&path);
     }
     let _ = crate::appload::auto_load_startup_scripts_headless();
+    run_s_startup_headless();
     crate::customization::forget(tab_id);
     crate::customization::sync_headless();
     let after_count = get_registered_commands()
@@ -13087,6 +13333,18 @@ mod tests {
             eval_str("(reverse seen)", &mut env).unwrap().to_string(),
             r#"((:VLR-COMMANDENDED "LINE") (:VLR-COMMANDWILLSTART "MOVE") (:VLR-PICKFIRSTMODIFIED))"#
         );
+    }
+    /// Routines hook themselves in with S::STARTUP (#6470).
+    #[test]
+    fn s_startup_runs_after_the_files_of_a_drawing() {
+        run_s_startup_headless();
+        let code = "(progn (setq s_startup_runs 0) (defun-q s::startup nil (setq s_startup_runs (1+ s_startup_runs))) (setq s::startup (append s::startup '((setq s_startup_runs (+ 10 s_startup_runs))))))";
+        eval_lisp_str_headless(code).unwrap();
+        run_s_startup_headless();
+        let runs = eval_lisp_str_headless("s_startup_runs");
+        eval_lisp_str_headless("(setq s::startup nil)").unwrap();
+        assert_eq!(runs, Ok(Some("11".to_string())));
+        run_s_startup_headless();
     }
 
     #[test]
@@ -13667,6 +13925,48 @@ mod tests {
             }
             other => panic!("Expected CommitManyAndEnd(4), got {:?}", other),
         }
+    }
+
+    /// `@` counts from the last point given, as on the command line: within a
+    /// command, and in the next one from where the last one ended (#6528).
+    #[test]
+    fn a_relative_point_counts_from_the_last_point_given() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+            (defun c:testrelative (/ p)
+              (setq p (getpoint "\nCorner of the square: "))
+              (command "_.RECTANG" p "@10,10")
+              (command "_.CIRCLE" "@5,0" "@0,2")
+              (command "_.POINT" "@")
+              (command "_.LINE" "@1<0" "@3,4" "")
+            )
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval { code: code.to_string(), resp: tx, worker_tx });
+        assert!(rx.recv().unwrap().is_ok());
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand { lisp_call: "(c:testrelative)".to_string(), worker_tx, done });
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut host),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
+                WorkerMsg::Finished(res) => panic!("no prompt: {res:?}"),
+            }
+        };
+        let ocs_plugin_api::host::CommandStep::CommitManyAndEnd(drawn) = cmd.on_point([5.0, 5.0, 0.0]) else {
+            panic!("nothing was drawn");
+        };
+        let [EntityType::LwPolyline(square), EntityType::Circle(circle), EntityType::Point(point), EntityType::Line(line)] = &drawn[..] else {
+            panic!("{drawn:?}");
+        };
+        let corners: Vec<_> = square.vertices.iter().map(|v| (v.location.x, v.location.y)).collect();
+        assert_eq!(corners, [(5.0, 5.0), (15.0, 5.0), (15.0, 15.0), (5.0, 15.0)]);
+        assert_eq!((circle.center.x, circle.center.y, circle.radius), (20.0, 15.0, 2.0));
+        assert_eq!((point.location.x, point.location.y), (20.0, 17.0));
+        assert_eq!((line.start.x, line.start.y, line.end.x, line.end.y), (21.0, 17.0, 24.0, 21.0));
     }
 
     #[test]
@@ -15152,6 +15452,13 @@ mod tests {
         // 8. Duplicates flag
         let m = parse_ssget_mode(":D:L");
         assert!(m.allow_duplicates && m.reject_locked);
+
+        // 9. BOX and B shorthand (case-insensitive, with or without underscore/modifiers)
+        let m = parse_ssget_mode("box");
+        assert_eq!(m.primary, "BOX");
+        let m = parse_ssget_mode("_B:L");
+        assert_eq!(m.primary, "BOX");
+        assert!(m.reject_locked);
     }
 
     #[test]
@@ -15271,6 +15578,17 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(KEEPALIVE_INTERVAL, Duration::from_secs(2));
+
+        // A file dialog: requests while it is open, none once it is closed.
+        calls.store(0, Ordering::SeqCst);
+        let held = while_choosing_a_file(Duration::from_millis(20), Some(Arc::new(sender)), || {
+            std::thread::sleep(Duration::from_millis(300));
+            is_choosing_a_file()
+        });
+        let told = calls.load(Ordering::SeqCst);
+        assert!(held && told >= 2, "{told}");
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(calls.load(Ordering::SeqCst), told);
     }
 
     #[test]
@@ -16846,6 +17164,40 @@ NEGF=empty"))
         assert_eq!(lines, 1, "LINE not drawn: {out}");
     }
 
+    /// `(entmake)` drops an open BLOCK: what is made next goes into the drawing.
+    #[test]
+    fn entmake_without_a_list_drops_the_open_block() {
+        let mut host = crate::context::DebugHost::new(None);
+        let code = r#"
+          (entmake '((0 . "BLOCK") (2 . "LEFTBLK") (70 . 0) (10 0.0 0.0 0.0)))
+          (entmake)
+          (princ (strcat "LINE=" (if (entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0))) "made" "nil")))
+          (princ (strcat " END=" (if (entmake '((0 . "ENDBLK"))) "made" "nil"))) (terpri)
+        "#;
+        assert!(eval_lisp_expr(code, &mut host));
+        let out = host.captured_output.lock().unwrap().join("|");
+        assert!(out.contains("LINE=made") && out.contains("END=nil"), "{out}");
+        let lines = host.document().entities().filter(|e| matches!(e, EntityType::Line(_))).count();
+        assert_eq!(lines, 1, "{out}");
+    }
+
+    /// A command of AUTOLOAD can be typed before its file is read. A load without a window goes
+    /// on after an ALERT.
+    #[test]
+    fn autoload_registers_its_commands_and_alert_does_not_end_a_load() {
+        let file = std::env::temp_dir().join(format!("ocs_autoload_alert_{}.lsp", std::process::id()));
+        std::fs::write(
+            &file,
+            "(alert \"Loaded\")\n(autoload \"no_such_file\" '(\"ALOADSTUB\"))\n(defun c:AFTERALERT () 1)\n",
+        )
+        .unwrap();
+        let loaded = load_lisp_file_headless(&file);
+        let _ = std::fs::remove_file(&file);
+        assert!(loaded.is_ok(), "{loaded:?}");
+        assert!(has_lisp_command("ALOADSTUB"));
+        assert!(has_lisp_command("AFTERALERT"));
+    }
+
     #[test]
     fn test_entmake_block_endblk_defines_block() {
         let mut host = crate::context::DebugHost::new(None);
@@ -17646,32 +17998,6 @@ mod ssget_early_filter_tests {
         }
     }
 
-    /// Timing of `ssget "_X"` with the ChainSel filter, early filter on and off:
-    /// `cargo test --release --lib ssget_early_filter_timing -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn ssget_early_filter_timing() {
-        let mut host = crate::context::DebugHost::new(None);
-        synthetic_drawing(&mut host, 10000);
-        let total = canvas_entities(host.document()).len();
-        let time_one = |host: &mut crate::context::DebugHost| {
-            let t = std::time::Instant::now();
-            let (handles, lists) = select(host, CHAIN_FILTER);
-            (t.elapsed(), lists, handles.len())
-        };
-        // The first run pays for one-time costs; time each mode twice.
-        let _ = time_one(&mut host);
-        let (early, lists_a, a) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(true));
-        let (exact, lists_b, b) = time_one(&mut host);
-        let (exact2, _, _) = time_one(&mut host);
-        EARLY_FILTER_OFF.with(|c| c.set(false));
-        let (early2, _, _) = time_one(&mut host);
-        println!("second runs: early={early2:?} exact={exact2:?}");
-        println!("entities={total} selected={a} early={early:?} (lists {lists_a}) exact={exact:?} (lists {lists_b})");
-        assert_eq!(a, b);
-    }
-
     #[test]
     fn test_entnext_cache_coherency_and_1000_entity_walk() {
         let mut host = crate::context::DebugHost::new(None);
@@ -18240,9 +18566,9 @@ mod ssget_early_filter_tests {
         impl PluginRequestSender for RecordingSender {
             fn request(&self, req: PluginRequest) -> Result<PluginResponse, PluginRequestError> {
                 match req {
-                    PluginRequest::ExecuteCommand(cmd) => {
-                        self.0.lock().unwrap().push(cmd);
-                        Ok(PluginResponse::Bool(true))
+                    PluginRequest::SetSystemVariable { name, value } => {
+                        self.0.lock().unwrap().push(format!("{name} {value:?}"));
+                        Ok(PluginResponse::SystemVariableResult(Ok(value)))
                     }
                     _ => Err(PluginRequestError("unused".into())),
                 }
@@ -18272,8 +18598,8 @@ mod ssget_early_filter_tests {
         assert_eq!(
             dimzin_cmds.len(),
             1,
-            "repeated DIMZIN toggles should coalesce to one final SETVAR, got: {dimzin_cmds:?}"
+            "repeated DIMZIN toggles should coalesce to one final write, got: {dimzin_cmds:?}"
         );
-        assert!(dimzin_cmds[0].contains("DIMZIN 8"), "{dimzin_cmds:?}");
+        assert_eq!(dimzin_cmds[0], "DIMZIN Number(8.0)");
     }
 }

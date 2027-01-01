@@ -552,9 +552,9 @@ mod tests {
         let part = decoder
             .decode_region(path, [10, 12, 30, 20], (30, 20))
             .expect("full");
-        for (i, px) in part.chunks_exact(4).enumerate() {
+        for (i, px) in part.as_chunks::<4>().0.iter().enumerate() {
             let (x, y) = (10 + i as u32 % 30, 12 + i as u32 / 30);
-            assert_eq!(px, [x as u8, y as u8, (x ^ y) as u8, 255], "pixel {x},{y}");
+            assert_eq!(*px, [x as u8, y as u8, (x ^ y) as u8, 255], "pixel {x},{y}");
         }
         // Half the pixels: read from the overview.
         let half = decoder
@@ -571,7 +571,7 @@ mod tests {
             .decode_region(path, [0, 0, 100, 60], (25, 15))
             .expect("quarter");
         assert_eq!(quarter.len(), 25 * 15 * 4);
-        assert!(quarter.chunks_exact(4).all(|px| px[0] == 200));
+        assert!(quarter.as_chunks::<4>().0.iter().all(|px| px[0] == 200));
     }
 
     #[test]

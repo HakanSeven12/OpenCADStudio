@@ -1,6 +1,7 @@
 pub mod apollonius;
 pub mod arc;
 pub mod attdef;
+pub mod breakline;
 pub mod centerline;
 pub mod circle;
 pub mod dimcenter;
@@ -28,5 +29,7 @@ pub mod spline;
 pub mod trace;
 pub mod wipeout;
 
+#[cfg(test)]
+mod hatch_command_tests;
 #[cfg(test)]
 pub(crate) mod typed_units_tests;

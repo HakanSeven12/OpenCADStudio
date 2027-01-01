@@ -1,5 +1,5 @@
 //! Reuse the command host's point picking and object-set selection.
-use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, PointPickContext};
+use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, MarkerRegion, PointPickContext};
 use crate::scene::block_actions::{self as actions, Kind, Parameter, XyKeyPoint};
 use document::{Document, Handle};
 use glam::DVec3;
@@ -141,13 +141,13 @@ impl ActionCommand {
             .find(|p| Some(p.handle) == self.parameter)?;
         Some((kind, source.id))
     }
-    fn point_choices(&self) -> Option<(Kind, i32, Vec<(Handle, i32, String)>)> {
+    fn point_choices(&self) -> Option<PointChoices> {
         if !self.selecting || self.choosing_rotation {
             return None;
         }
         self.point_choices_snapshot()
     }
-    fn point_choices_snapshot(&self) -> Option<(Kind, i32, Vec<(Handle, i32, String)>)> {
+    fn point_choices_snapshot(&self) -> Option<PointChoices> {
         let (kind, source) = self.target_source()?;
         Some((
             kind,
@@ -244,6 +244,10 @@ impl ActionCommand {
         self.selecting = false;
         CmdResult::NeedPoint
     }
+    /// The parameter the action is being made for.
+    fn chosen_parameter(&self) -> Option<&Parameter> {
+        self.candidates.iter().find(|p| Some(p.handle) == self.parameter)
+    }
     fn choose(&mut self, p: Parameter) -> CmdResult {
         if self.kind.is_some_and(|kind| !actions::compatible(&p, kind)) {
             return CmdResult::ReportError(
@@ -316,7 +320,78 @@ impl ActionCommand {
         self.selecting = !actions::needs_frame(kind);
         CmdResult::DeselectAndContinue
     }
+    /// The parameter called `name`: any the chosen action type fits, or with no
+    /// type yet any parameter or lookup.
+    fn choose_named(&mut self, name: &str) -> CmdResult {
+        if let Some(kind) = self.kind {
+            let matches = self
+                .candidates
+                .iter()
+                .filter(|p| p.name.eq_ignore_ascii_case(name) && actions::compatible(p, kind))
+                .cloned()
+                .collect::<Vec<_>>();
+            return if matches.len() == 1 {
+                self.choose(matches[0].clone())
+            } else {
+                CmdResult::ReportError(
+                    crate::t!("Enter a unique compatible parameter name or pick its endpoint.")
+                        .into_owned(),
+                )
+            };
+        }
+        let geometry = self
+            .candidates
+            .iter()
+            .filter(|p| p.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .collect::<Vec<_>>();
+        let lookups = self
+            .lookups
+            .iter()
+            .enumerate()
+            .filter(|(_, lookup)| lookup.name.eq_ignore_ascii_case(name))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        match (geometry.as_slice(), lookups.as_slice()) {
+            ([parameter], []) => self.choose(parameter.clone()),
+            ([], [index]) => self.choose_lookup(*index),
+            _ => CmdResult::ReportError(
+                crate::t!("Enter a unique parameter name or pick its endpoint.").into_owned(),
+            ),
+        }
+    }
+    /// A typed spacing of the array: the columns first, then the rows of an XY
+    /// parameter.
+    fn array_spacing(&mut self, s: &str) -> Option<CmdResult> {
+        let (end, xy) = self.chosen_parameter().map(|p| (p.end, p.xy))?;
+        if self.column_offset.is_none() {
+            let dist = match typed_spacing(s) {
+                Ok(dist) => dist,
+                Err(refusal) => return Some(CmdResult::ReportError(refusal)),
+            };
+            self.column_offset = Some(dist);
+            // An array has no location of its own: its last spacing answer
+            // records it at the parameter's end. Only XY asks a second distance.
+            if !xy {
+                return Some(self.finish_action(end));
+            }
+            return Some(CmdResult::NeedPoint);
+        }
+        if xy && self.row_offset.is_none() {
+            let dist = match typed_spacing(s) {
+                Ok(dist) => dist,
+                Err(refusal) => return Some(CmdResult::ReportError(refusal)),
+            };
+            self.row_offset = Some(dist);
+            return Some(self.finish_action(end));
+        }
+        None
+    }
     fn finish_action(&self, point: DVec3) -> CmdResult {
+        // A step still waits for its answer: ask for it.
+        let (Some(kind), Some(parameter)) = (self.kind, self.parameter) else {
+            return CmdResult::NeedPoint;
+        };
         if !point.is_finite() {
             return CmdResult::ReportError(
                 crate::t!("Specify a finite action location.").into_owned(),
@@ -332,8 +407,8 @@ impl ActionCommand {
         CmdResult::Edit(DocumentEdit::PlaceBlockAction {
             document: self.document,
             definition: self.definition,
-            kind: self.kind.unwrap(),
-            parameter: self.parameter.unwrap(),
+            kind,
+            parameter,
             xy_key_point: self.xy_key_point,
             point_choices: self.point_choices_snapshot(),
             targets: {
@@ -356,6 +431,20 @@ impl ActionCommand {
         })
     }
 }
+/// A typed array spacing, or the refusal to show for it.
+fn typed_spacing(s: &str) -> Result<f64, String> {
+    // No decimal comma: `5,5` is a point, refused below.
+    let Some(dist) = crate::entities::common::parse_length(s) else {
+        return Err(crate::t!("Specify a positive distance as a single value, not a point.").into_owned());
+    };
+    if dist <= 1e-6 || !dist.is_finite() {
+        return Err(crate::t!("Specify a positive distance.").into_owned());
+    }
+    Ok(dist)
+}
+/// The kind of an action, the parameter it reads and the points it can use:
+/// each with its handle, its id and its name.
+type PointChoices = (Kind, i32, Vec<(Handle, i32, String)>);
 impl CadCommand for ActionCommand {
     fn name(&self) -> &'static str {
         "BACTION"
@@ -405,12 +494,12 @@ impl CadCommand for ActionCommand {
             };
         }
         if self.parameter.is_none() {
-            if self.kind.is_none() {
+            let Some(kind) = self.kind else {
                 return crate::t!("BACTION  Select parameter:").into_owned();
-            }
+            };
             return crate::tf!(
                 "BACTION {}  Select a parameter endpoint or enter its name:",
-                crate::t!(self.kind.unwrap().name())
+                crate::t!(kind.name())
             )
             .into_owned();
         }
@@ -667,90 +756,13 @@ impl CadCommand for ActionCommand {
             }
         }
         if self.parameter.is_none() {
-            let name = s.trim();
-            if let Some(kind) = self.kind {
-                let matches = self
-                    .candidates
-                    .iter()
-                    .filter(|p| p.name.eq_ignore_ascii_case(name) && actions::compatible(p, kind))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                return Some(if matches.len() == 1 {
-                    self.choose(matches[0].clone())
-                } else {
-                    CmdResult::ReportError(
-                        crate::t!("Enter a unique compatible parameter name or pick its endpoint.")
-                            .into_owned(),
-                    )
-                });
-            }
-            let geometry = self
-                .candidates
-                .iter()
-                .filter(|p| p.name.eq_ignore_ascii_case(name))
-                .cloned()
-                .collect::<Vec<_>>();
-            let lookups = self
-                .lookups
-                .iter()
-                .enumerate()
-                .filter(|(_, lookup)| lookup.name.eq_ignore_ascii_case(name))
-                .map(|(index, _)| index)
-                .collect::<Vec<_>>();
-            return Some(match (geometry.len(), lookups.len()) {
-                (1, 0) => self.choose(geometry.into_iter().next().unwrap()),
-                (0, 1) => self.choose_lookup(lookups[0]),
-                _ => CmdResult::ReportError(
-                    crate::t!("Enter a unique parameter name or pick its endpoint.").into_owned(),
-                ),
-            });
+            return Some(self.choose_named(s.trim()));
         }
         if self.kind.is_none() {
             return Some(self.choose_action_type(s));
         }
         if self.kind == Some(Kind::Array) && !self.selecting {
-            let p = self
-                .candidates
-                .iter()
-                .find(|p| Some(p.handle) == self.parameter)
-                .unwrap();
-            if self.column_offset.is_none() {
-                // No decimal comma: `5,5` is a point, refused below.
-                let Some(dist) = crate::entities::common::parse_length(s) else {
-                    return Some(CmdResult::ReportError(
-                        crate::t!("Specify a positive distance as a single value, not a point.")
-                            .into_owned(),
-                    ));
-                };
-                if dist <= 1e-6 || !dist.is_finite() {
-                    return Some(CmdResult::ReportError(
-                        crate::t!("Specify a positive distance.").into_owned(),
-                    ));
-                }
-                self.column_offset = Some(dist);
-                // An array has no location of its own: its last spacing answer
-                // records it at the parameter's end. Only XY asks a second distance.
-                if !p.xy {
-                    return Some(self.finish_action(p.end));
-                }
-                return Some(CmdResult::NeedPoint);
-            }
-            if p.xy && self.row_offset.is_none() {
-                // No decimal comma: `5,5` is a point, refused below.
-                let Some(dist) = crate::entities::common::parse_length(s) else {
-                    return Some(CmdResult::ReportError(
-                        crate::t!("Specify a positive distance as a single value, not a point.")
-                            .into_owned(),
-                    ));
-                };
-                if dist <= 1e-6 || !dist.is_finite() {
-                    return Some(CmdResult::ReportError(
-                        crate::t!("Specify a positive distance.").into_owned(),
-                    ));
-                }
-                self.row_offset = Some(dist);
-                return Some(self.finish_action(p.end));
-            }
+            return self.array_spacing(s);
         }
         None
     }
@@ -802,13 +814,9 @@ impl CadCommand for ActionCommand {
             );
         }
         if self.kind.is_some_and(actions::needs_frame) && !self.frame_done {
-            let plane = self
-                .candidates
-                .iter()
-                .find(|p| Some(p.handle) == self.parameter)
-                .unwrap()
-                .end
-                .z;
+            let Some(plane) = self.chosen_parameter().map(|p| p.end.z) else {
+                return CmdResult::NeedPoint;
+            };
             if !point.is_finite() || (point.z - plane).abs() > 1e-8 {
                 return CmdResult::ReportError(
                     crate::t!("Specify a finite corner in the parameter's XY plane.").into_owned(),
@@ -846,33 +854,32 @@ impl CadCommand for ActionCommand {
             return CmdResult::NeedPoint;
         }
         if self.kind == Some(Kind::Array) && !self.selecting {
-            let p = self
-                .candidates
-                .iter()
-                .find(|p| Some(p.handle) == self.parameter)
-                .unwrap();
+            let Some((base, end, xy)) = self.chosen_parameter().map(|p| (p.base, p.end, p.xy))
+            else {
+                return CmdResult::NeedPoint;
+            };
             if self.column_offset.is_none() {
-                let dist = point.distance(p.base);
+                let dist = point.distance(base);
                 if dist <= 1e-6 || !dist.is_finite() {
                     return CmdResult::ReportError(
                         crate::t!("Specify a positive distance.").into_owned(),
                     );
                 }
                 self.column_offset = Some(dist);
-                if !p.xy {
-                    return self.finish_action(p.end);
+                if !xy {
+                    return self.finish_action(end);
                 }
                 return CmdResult::NeedPoint;
             }
-            if p.xy && self.row_offset.is_none() {
-                let dist = (point.y - p.base.y).abs().max(point.distance(p.base));
+            if xy && self.row_offset.is_none() {
+                let dist = (point.y - base.y).abs().max(point.distance(base));
                 if dist <= 1e-6 || !dist.is_finite() {
                     return CmdResult::ReportError(
                         crate::t!("Specify a positive distance.").into_owned(),
                     );
                 }
                 self.row_offset = Some(dist);
-                return self.finish_action(p.end);
+                return self.finish_action(end);
             }
         }
         if self.selecting {
@@ -934,6 +941,16 @@ impl CadCommand for ActionCommand {
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ActionCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.kind.is_some_and(actions::needs_frame) && !self.frame_done && !self.polygon_frame && self.frame.len() == 1
     }
 }
 
@@ -1033,13 +1050,11 @@ impl crate::command::SelectionMarkers for ActionCommand {
     fn on_selection_marker_region(
         &mut self,
         scene: &crate::scene::Scene,
-        polygon: &[iced::Point],
+        region: MarkerRegion,
         context: PointPickContext,
-        crossing: bool,
         remove: bool,
-        replace: bool,
-        geometry_hit: bool,
     ) -> Vec<String> {
+        let MarkerRegion { polygon, crossing, replace, geometry_hit } = region;
         if !self.selecting || self.choosing_rotation {
             return Vec::new();
         }

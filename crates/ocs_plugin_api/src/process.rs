@@ -317,6 +317,9 @@ impl HostApi for StepHost<'_> {
     fn entities_batch(&self, handles: &[Handle]) -> Result<Vec<Option<EntityType>>, String> {
         self.host.entities_batch(handles)
     }
+    fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        self.host.entity_bounds(entity)
+    }
     fn read_record(
         &self,
         handle: Handle,
@@ -2585,6 +2588,10 @@ fn sleepy_test_child() -> Child {
     }
 }
 
+#[cfg(all(test, feature = "host"))]
+#[path = "process_tests.rs"]
+mod process_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3166,7 +3173,7 @@ mod timeout_tests {
 
         let (told_tx, told_rx) = mpsc::channel();
         let plugin = thread::spawn(move || {
-            let mut next_request = |peer: &mut Stream| loop {
+            let next_request = |peer: &mut Stream| loop {
                 if let HostToPluginV4::Request { id, payload } = recv(peer).unwrap() {
                     return (id, payload);
                 }
@@ -3267,6 +3274,7 @@ mod timeout_tests {
 
     #[test]
     fn undo_step_asks_a_v24_runner_and_returns_its_step() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (mut process, runner_stream) = fake_process();
         process.manifest.api_version = 24;
         let runner = thread::spawn(move || {
@@ -3294,6 +3302,7 @@ mod timeout_tests {
     /// whose manifest declares v23 is never sent it.
     #[test]
     fn undo_step_never_reaches_a_runner_older_than_v24() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (mut process, runner_stream) = fake_process();
         process.manifest.api_version = 23;
         let runner = thread::spawn(move || {

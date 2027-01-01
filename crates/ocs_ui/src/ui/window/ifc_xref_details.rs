@@ -137,31 +137,7 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
         rows = rows.push(warning(crate::tr!("ifc-xref", "source-warnings")));
     }
     if state.legacy {
-        let row = state.row.clone();
-        rows = rows
-            .push(body(crate::tr!("ifc-xref", "reload-with")))
-            .push(
-                container(
-                    pick_list(
-                        state.selected,
-                        [DrawingMethod::Legacy, DrawingMethod::Current],
-                        ToString::to_string,
-                    )
-                    .on_select(move |method| msg(XrefMsg::IfcMethodChoice(row.clone(), method)))
-                    .placeholder(crate::tr!("ifc-xref", "choose-method"))
-                    .text_size(ui_text::UI)
-                    .padding(kit::BOX_PAD)
-                    .style(kit::pick_list_style)
-                    .menu_style(kit::pick_menu_style)
-                    .width(Length::Fill),
-                )
-                .id("ifc-drawing-method")
-                .width(Length::Fill),
-            )
-            .push(body(crate::tr!("ifc-xref", "remember-choice")));
-        if state.selected == Some(DrawingMethod::Current) {
-            rows = rows.push(body(crate::tr!("ifc-xref", "drawing-can-change")));
-        }
+        rows = legacy_choice(state, rows);
     }
     if state.selected != Some(DrawingMethod::Legacy) && state.expected_dimensions > 0 {
         rows = rows.push(warning(crate::tr!(
@@ -238,6 +214,39 @@ pub fn content(state: &IfcDetailsState) -> Element<'_, Message> {
         }
     }
     rows.into()
+}
+
+/// The choice of drawing method for a reference saved by an older version.
+fn legacy_choice<'a>(
+    state: &'a IfcDetailsState,
+    mut rows: iced::widget::Column<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    let row = state.row.clone();
+    rows = rows
+        .push(body(crate::tr!("ifc-xref", "reload-with")))
+        .push(
+            container(
+                pick_list(
+                    state.selected,
+                    [DrawingMethod::Legacy, DrawingMethod::Current],
+                    ToString::to_string,
+                )
+                .on_select(move |method| msg(XrefMsg::IfcMethodChoice(row.clone(), method)))
+                .placeholder(crate::tr!("ifc-xref", "choose-method"))
+                .text_size(ui_text::UI)
+                .padding(kit::BOX_PAD)
+                .style(kit::pick_list_style)
+                .menu_style(kit::pick_menu_style)
+                .width(Length::Fill),
+            )
+            .id("ifc-drawing-method")
+            .width(Length::Fill),
+        )
+        .push(body(crate::tr!("ifc-xref", "remember-choice")));
+    if state.selected == Some(DrawingMethod::Current) {
+        rows = rows.push(body(crate::tr!("ifc-xref", "drawing-can-change")));
+    }
+    rows
 }
 
 /// Keep the action outside the scrolling detail text, like other OCS palettes.
@@ -355,16 +364,14 @@ mod tests {
                     "clipped method choice"
                 );
             }
-            for label in [method_label] {
-                let target = ui.find(label.as_str()).unwrap();
-                let visible = target
-                    .visible_bounds()
-                    .expect("IFC method fits below ordinary properties in a normal-height palette");
-                assert!(
-                    visible.height + 0.01 >= target.bounds().height,
-                    "clipped IFC method control: {label}"
-                );
-            }
+            let target = ui.find(method_label.as_str()).unwrap();
+            let visible = target
+                .visible_bounds()
+                .expect("IFC method fits below ordinary properties in a normal-height palette");
+            assert!(
+                visible.height + 0.01 >= target.bounds().height,
+                "clipped IFC method control: {method_label}"
+            );
         }
     }
 

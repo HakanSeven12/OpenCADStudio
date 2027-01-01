@@ -206,7 +206,7 @@ pub fn parse(command_text: &str) -> Result<Request, String> {
             }
             "LONGEST" => {
                 let v = number(&key, &value)?;
-                if !(v >= 1.0) {
+                if v < 1.0 || v.is_nan() {
                     return Err(format!("{key} is 1 or more: times the distance out."));
                 }
                 r.longest = Some(v);

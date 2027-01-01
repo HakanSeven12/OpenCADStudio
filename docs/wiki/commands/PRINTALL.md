@@ -6,7 +6,7 @@ web: Print opens a PDF of the chosen layouts in a browser tab, for the browser's
 ---
 
 ## Usage
-1. Run the command. The dialog lists every paper layout of the drawing, each with the sheet it prints on. The layouts that hold something are ticked; an empty one, such as the one a new drawing starts with, is not.
+1. Run the command. The dialog lists every paper layout of the drawing, each with the sheet it prints on. The layouts that hold something are ticked; an empty one, such as the one a new drawing starts with, is not. To open the dialog with only some layouts ticked, [select their tabs](Layouts-and-Viewports#selecting-several-layouts), right-click one and choose **Plot Selected Layouts**.
 2. Untick the layouts you do not want. **Select all**, **Select none** and **Select by paper** help: the last ticks exactly the layouts on one sheet, such as every ISO A1 layout.
 3. To print a layout on another page, pick it in the layout's row: one of the drawing's named page setups, or any paper of the list, and beside it **Portrait** or **Landscape**. **Page setup for the selected layouts** gives one choice to every ticked layout at once. `<Layout's own>` goes back to the layout's own page setup.
 4. Optionally click **Options…** to set plot settings for the whole batch.

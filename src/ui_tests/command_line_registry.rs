@@ -1,5 +1,19 @@
 use crate::ui::CommandLine;
 use rustc_hash::FxHashMap;
+/// A frame that lists the matches and completes inline.
+const SUGGESTING: crate::ui::command_line::CommandLineState =
+    crate::ui::command_line::CommandLineState {
+        max_prompt_lines: None,
+        show_autocomplete: true,
+        show_inline_completion: true,
+        dyn_capturing: false,
+        control_enabled: false,
+        control_busy: false,
+        pick_pending: false,
+        graph_open: false,
+        history_below: false,
+    };
+
 #[test]
 fn preselected_top_suggestion_is_returned_without_navigation() {
     // The popup highlights the first match before any arrow-key navigation
@@ -44,7 +58,7 @@ fn long_suggestion_descriptions_wrap_inside_the_command_bar() {
         line.input = command.into();
         let summary = crate::command::command_summary(command).unwrap();
         let view = container(
-            line.view(None, true, true, false, &history, &[], 600.0, false, false, false, false, false),
+            line.view(&history, &[], 600.0, SUGGESTING),
         )
         .width(width);
         let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
@@ -108,7 +122,7 @@ fn inline_completion_and_collapsible_groups_render_in_command_bar() {
 
     {
         let view = container(
-            line.view(None, true, true, false, &history, &[], 600.0, false, false, false, false, false),
+            line.view(&history, &[], 600.0, SUGGESTING),
         )
         .width(720.0);
         let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);
@@ -122,7 +136,7 @@ fn inline_completion_and_collapsible_groups_render_in_command_bar() {
 
     line.toggle_suggestion_group(crate::ui::command_line::SuggestionGroup::SystemVariable, false);
     let view = container(
-        line.view(None, true, true, false, &history, &[], 600.0, false, false, false, false, false),
+        line.view(&history, &[], 600.0, SUGGESTING),
     )
     .width(720.0);
     let mut ui = Simulator::with_size(iced::Settings::default(), (900.0, 300.0), view);

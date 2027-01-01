@@ -3,6 +3,7 @@
 
 use super::hit_test::{
     box_hit_hatch, box_hit_insert_hatch, click_hit_hatch, click_hit_insert_hatch, poly_hit_hatch,
+    PaneView,
 };
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern, PatFamily};
 use crate::scene::view::camera::Camera;
@@ -117,9 +118,7 @@ impl View {
         click_hit_hatch(
             self.pixel(at),
             &hatches,
-            self.camera.view_proj_rte(self.bounds),
-            self.camera.eye(),
-            self.bounds,
+            PaneView { bounds: self.bounds, view_rot: self.camera.view_proj_rte(self.bounds), eye: self.camera.eye() },
             APERTURE,
             &draw_depth,
             None,
@@ -286,9 +285,7 @@ fn a_block_fill_is_picked_on_its_lines_too() {
         click_hit_insert_hatch(
             view.pixel(at),
             &inserts,
-            view.camera.view_proj_rte(view.bounds),
-            view.camera.eye(),
-            view.bounds,
+            PaneView { bounds: view.bounds, view_rot: view.camera.view_proj_rte(view.bounds), eye: view.camera.eye() },
             APERTURE,
             &crate::scene::slot_table::DrawDepthMap::default(),
             candidates,
@@ -374,9 +371,7 @@ impl View {
             self.pixel(b),
             true,
             &hatches,
-            self.camera.view_proj_rte(self.bounds),
-            self.camera.eye(),
-            self.bounds,
+            PaneView { bounds: self.bounds, view_rot: self.camera.view_proj_rte(self.bounds), eye: self.camera.eye() },
             None,
         )
         .into_iter()
@@ -496,9 +491,7 @@ fn a_crossing_box_between_a_blocks_pattern_lines_leaves_the_block_out() {
             view.pixel(b),
             true,
             &inserts,
-            view.camera.view_proj_rte(view.bounds),
-            view.camera.eye(),
-            view.bounds,
+            PaneView { bounds: view.bounds, view_rot: view.camera.view_proj_rte(view.bounds), eye: view.camera.eye() },
             None,
         )
         .len()

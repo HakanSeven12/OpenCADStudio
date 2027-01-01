@@ -112,6 +112,7 @@ fn a_step_carries_out(payload: &PluginRequest) -> bool {
             | GetSystemVariable { .. }
             | QueryEntities { .. }
             | GetEntitiesBatch { .. }
+            | EntityBounds { .. }
             | ReadRecord { .. }
             | ReadXRecord { .. }
             | ReadXRecords { .. }
@@ -1357,6 +1358,9 @@ impl V4Connection {
         while self.shared.alive.load(Ordering::SeqCst) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+        // A reader thread that is slow to notice must not leave a stopped
+        // plugin listed as running.
+        self.shared.alive.store(false, Ordering::SeqCst);
         let _ = self
             .reader_handle
             .lock()
@@ -1705,9 +1709,9 @@ mod tests {
                     let resp = recv::<HostToPluginV4>(&mut runner_stream).unwrap();
                     match resp {
                         HostToPluginV4::Response {
-                            id: rid,
+                            id: 99,
                             payload: PluginResponse::Ok,
-                        } if rid == 99 => {}
+                        } => {}
                         other => panic!("unexpected nested response: {other:?}"),
                     }
                     // Now respond to the original dispatch.
@@ -2299,6 +2303,15 @@ mod tests {
         restore_test_env();
     }
 
+    /// Waits for what another thread is about to do; a fixed sleep is too
+    /// short on a busy machine. The caller's own check reports a miss.
+    fn wait_until(done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     #[test]
     fn v4_connection_notification_invokes_handler() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2328,8 +2341,7 @@ mod tests {
             .unwrap();
         });
 
-        // Wait a bit for the notification to be delivered.
-        std::thread::sleep(Duration::from_millis(100));
+        wait_until(|| !received.lock().unwrap().is_empty());
         let got = received.lock().unwrap().clone();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, Some(42));
@@ -2373,7 +2385,7 @@ mod tests {
             }
         });
 
-        std::thread::sleep(Duration::from_millis(200));
+        wait_until(|| !received.lock().unwrap().is_empty());
         let got = received.lock().unwrap().clone();
         assert_eq!(
             got.len(),
@@ -3003,5 +3015,16 @@ mod tests {
             served.iter().all(|a| !matches!(a, PluginResponse::Error(_))),
             "{served:?}"
         );
+    }
+
+    #[test]
+    fn entity_bounds_is_served_during_interactive_steps_and_questions() {
+        let req = PluginRequest::EntityBounds {
+            entity: Box::new(document::EntityType::Text(Box::new(
+                document::entities::Text::with_value("HI", document::types::Vector3::ZERO),
+            ))),
+        };
+        assert!(a_step_carries_out(&req));
+        assert!(a_question_reads(&req));
     }
 }

@@ -6,6 +6,8 @@ pub mod crash_log;
 pub mod clipboard_dwg;
 pub mod clipboard_link;
 pub mod clipboard_svg;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dialog_watch;
 pub mod startup_times;
 pub mod ui_font;
 
@@ -152,11 +154,16 @@ fn drawing_hyperlinks_only_open_web_pages() {
     }
 }
 
+/// Whether this build is for tests, the application's too (it sets
+/// `test-isolation` on its dev-dependency): they never touch the user's own
+/// clipboard, settings or browser.
+pub const TEST_ISOLATION: bool = cfg!(any(test, feature = "test-isolation"));
+
 /// Whether links and files are handed to the system. Not in tests (also the
 /// application's, through `test-isolation`): they start every command, and
 /// those that open a web page would open it in the developer's browser.
 #[cfg(not(target_arch = "wasm32"))]
-pub const OPENS_EXTERNALLY: bool = !cfg!(any(test, feature = "test-isolation"));
+pub const OPENS_EXTERNALLY: bool = !TEST_ISOLATION;
 
 /// Hand a URL or a file to the application the system has for it.
 #[cfg(not(target_arch = "wasm32"))]
@@ -228,6 +235,8 @@ fn linux_activation_token(window: &dyn iced::window::Window) -> Option<String> {
     // Keep the iced window borrowed while ashpd uses its raw Wayland surface.
     // The returned token is an owned string and is immediately handed to the
     // child process.
+    // SAFETY: both pointers come from the handles of `window`, whose borrow
+    // keeps its surface and display alive until `block_on` returns.
     unsafe {
         iced::futures::executor::block_on(ashpd::ActivationToken::from_wayland_raw(
             None,
@@ -398,7 +407,7 @@ pub fn reveal_in_file_manager(path: &std::path::Path) -> Result<(), String> {
         let folder = path
             .parent()
             .ok_or_else(|| format!("Path has no parent folder: {}", path.display()))?;
-        return open::that(folder).map_err(|e| e.to_string());
+        open::that(folder).map_err(|e| e.to_string())
     }
 
     #[cfg(target_os = "macos")]
@@ -427,6 +436,10 @@ pub fn restore_window_if_minimized() -> bool {
         restored: bool,
     }
 
+    // SAFETY: EnumWindows calls `enum_wnd` only before it returns, so the
+    // pointer to `ctx` it passes on is valid and used by nobody else; the
+    // class name buffer is as long as the call is told, and the other calls
+    // take the window handle the system gave.
     unsafe {
         let current_pid = GetCurrentProcessId();
         let mut ctx = Context {
@@ -807,6 +820,8 @@ impl FileDialog {
         if !shown {
             FILE_DIALOG_REFUSED.set(true);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        dialog_watch::begin();
         Self(shown.then(rfd::AsyncFileDialog::new))
     }
 
@@ -1143,30 +1158,7 @@ pub fn show_pdf_preview(name: &str, pdf_bytes: &[u8], page_pngs: &[Vec<u8>], tot
         )
         .ok();
 
-    let mut urls = Vec::new();
-    for png in page_pngs {
-        let array = js_sys::Uint8Array::from(png.as_slice());
-        let parts = js_sys::Array::new();
-        parts.push(&array.buffer());
-        let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence(&parts) else {
-            continue;
-        };
-        let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else {
-            continue;
-        };
-        if let Ok(el) = document.create_element("img") {
-            let img: web_sys::HtmlImageElement = el.unchecked_into();
-            img.set_src(&url);
-            img.set_attribute(
-                "style",
-                "max-width:min(92vw,1000px);height:auto;background:#fff;\
-                 box-shadow:0 2px 14px rgba(0,0,0,.6)",
-            )
-            .ok();
-            backdrop.append_child(&img).ok();
-            urls.push(url);
-        }
-    }
+    let urls = append_preview_pages(&document, &backdrop, page_pngs);
     if urls.is_empty() {
         download_bytes(name, pdf_bytes);
         return;
@@ -1259,6 +1251,42 @@ pub fn show_pdf_preview(name: &str, pdf_bytes: &[u8], page_pngs: &[Vec<u8>], tot
     if let Some(body) = document.body() {
         body.append_child(&backdrop).ok();
     }
+}
+
+/// Append each PNG page to the preview overlay as an image. Returns the blob
+/// URLs of the pages that made it, which the caller must revoke.
+#[cfg(target_arch = "wasm32")]
+fn append_preview_pages(
+    document: &web_sys::Document,
+    backdrop: &web_sys::HtmlElement,
+    page_pngs: &[Vec<u8>],
+) -> Vec<String> {
+    use wasm_bindgen::JsCast;
+    let mut urls = Vec::new();
+    for png in page_pngs {
+        let array = js_sys::Uint8Array::from(png.as_slice());
+        let parts = js_sys::Array::new();
+        parts.push(&array.buffer());
+        let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence(&parts) else {
+            continue;
+        };
+        let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else {
+            continue;
+        };
+        if let Ok(el) = document.create_element("img") {
+            let img: web_sys::HtmlImageElement = el.unchecked_into();
+            img.set_src(&url);
+            img.set_attribute(
+                "style",
+                "max-width:min(92vw,1000px);height:auto;background:#fff;\
+                 box-shadow:0 2px 14px rgba(0,0,0,.6)",
+            )
+            .ok();
+            backdrop.append_child(&img).ok();
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 /// Blob URLs owned by the live preview overlay, revoked when it is closed or
@@ -1494,13 +1522,15 @@ pub fn documents_dir() -> Option<std::path::PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
     let mut raw: windows_sys::core::PWSTR = std::ptr::null_mut();
-    // SAFETY: SHGetKnownFolderPath writes a CoTaskMemAlloc'd, NUL-terminated
-    // wide string to `raw`, freed below.
     let hr =
+        // SAFETY: SHGetKnownFolderPath writes a CoTaskMemAlloc'd,
+        // NUL-terminated wide string to `raw`, freed below.
         unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut raw) };
     let path = if hr == 0 && !raw.is_null() {
         // SAFETY: `raw` is a valid NUL-terminated wide string from the call above.
         let len = unsafe { (0..).take_while(|&k| *raw.add(k) != 0).count() };
+        // SAFETY: the loop above read `len` units from `raw`, which stays
+        // allocated until `CoTaskMemFree` below.
         let wide = unsafe { std::slice::from_raw_parts(raw, len) };
         Some(std::path::PathBuf::from(String::from_utf16_lossy(wide)))
     } else {

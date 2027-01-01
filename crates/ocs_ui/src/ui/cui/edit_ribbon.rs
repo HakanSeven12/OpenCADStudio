@@ -1375,10 +1375,10 @@ mod tests {
             panic!("an item");
         };
         let tool = |command: &str| {
-            SplitEntry::Tool(Tool {
+            SplitEntry::Tool(Box::new(Tool {
                 command: command.into(),
                 ..Tool::default()
-            })
+            }))
         };
         for command in ["A", "B"] {
             edit(&mut cui, |user, resolved| {

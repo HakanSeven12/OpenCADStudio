@@ -5,7 +5,7 @@ ribbon: Home tab › Draw panel
 ---
 
 ## Usage
-1. Pick internal point or [Select objects/Draw/Undo/seTtings]: click inside each area you want to fill. The boundary is found from the objects around the point.
+1. Pick internal point or [Properties/Select objects/Draw/Origin/Undo/seTtings]: click inside each area you want to fill. The boundary is found from the objects around the point.
 2. Pick more areas, or type an option.
 3. Press Enter to accept and create the hatch.
 
@@ -18,6 +18,7 @@ The **Hatch** tab of the ribbon shows while the command runs. When the ribbon do
 | **picK internal point** (`K`) | Go back to clicking inside areas. |
 | **Draw** (`D`) | Draw the boundary yourself, point by point (see below). |
 | **remove Boundaries** (`B`) | Once an area is picked: click near a boundary to take it away. An island goes alone, so the area under it is filled; the outer boundary takes its whole area with it. Enter goes back to picking. |
+| **Origin** (`O`) | Click the point where the pattern starts, such as the corner of a floor with tiles. Then go on picking areas. The preview follows. |
 | **Undo** (`U`) | Removes the last area you added. |
 | **seTtings** (`T`) | Shows the Hatch settings panel. |
 | **Zoom to gap** (`Z`) | After a pick that found no closed boundary: zooms to the next marked gap (see below). |
@@ -37,7 +38,7 @@ The Hatch Boundary window opens. When the area around the pick is open only at a
 - When you select objects that close no area, their gaps are marked in the same way.
 
 ### Drawing the boundary
-After **Draw**, the prompt is "Specify start point or [picK internal point/Select objects/Rectangle/Circle/Mode/seTtings]".
+After **Draw**, the prompt is "Specify start point or [picK internal point/Select objects/Rectangle/Circle/Mode/Origin/seTtings]".
 
 | Option | What it does |
 |---|---|
@@ -56,7 +57,7 @@ After **Draw**, the prompt is "Specify start point or [picK internal point/Selec
 - **Type**: pattern, solid, gradient or user defined, with **Pattern**, **Angle**, **Scale**, **Spacing** and **Double** where they apply.
 - **Colors**: **Color** and **Background**, or **Color 1** and **Color 2** for a gradient, each beside a square of the color. Until you choose another, **Color** shows the current color of the drawing, such as ByLayer. **Transparency** is a slider and a number.
 - **Layer**. With **Use current**, the hatch goes on the layer of [`HATCHLAYER`](HATCHLAYER-System-Variable) or [`HPLAYER`](HPLAYER-System-Variable), or on the current layer when neither names one.
-- **Origin X** and **Origin Y** for the pattern origin.
+- **Origin X** and **Origin Y** for the pattern origin. **Pick origin** asks for it in the drawing.
 - **Boundaries**: pick internal points, select objects or draw a boundary; **Remove boundaries** (as the option above); **Keep boundaries**.
 - **Islands**: Normal, Outer or Ignore.
 - **Associative**, **Annotative**, **Create separate hatches**, **Gap tolerance** and **Draw order**.

@@ -28,20 +28,79 @@ use crate::ui::style::anno_object_scale::AnnoObjectMsg;
 // `SETVAR ?` (`modules::registry::VariableNames`).
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["ANNOMONITOR", "CANNOSCALEVALUE", "SELECTIONANNODISPLAY"]));
 
-/// The integer variables of the panel and their ranges.
-const RANGED: &[(&str, i16, i16)] = &[
-    ("ANNOAUTOSCALE", -4, 4),
-    ("ANNOALLVISIBLE", 0, 1),
-    ("SELECTIONANNODISPLAY", 0, 1),
-    ("ANNOMONITOR", -2, 2),
-    ("MSLTSCALE", 0, 1),
+/// An integer variable of the panel: its range, how it is read, and how a
+/// value in range is stored on the tab `i`.
+struct RangedVar {
+    name: &'static str,
+    min: i16,
+    max: i16,
+    read: fn(&OpenCADStudio, usize) -> i16,
+    write: fn(&mut OpenCADStudio, usize, i16),
+}
+
+/// The integer variables of the panel.
+const RANGED: &[RangedVar] = &[
+    RangedVar {
+        name: "ANNOAUTOSCALE",
+        min: -4,
+        max: 4,
+        read: |app, _| app.anno_scale.annotation_auto_scale as i16,
+        write: |app, _, value| {
+            app.anno_scale.annotation_auto_scale = value as i8;
+            app.save_config();
+        },
+    },
+    RangedVar {
+        name: "ANNOALLVISIBLE",
+        min: 0,
+        max: 1,
+        read: |app, i| i16::from(app.tabs[i].scene.annotation_all_visible()),
+        write: |app, i, value| {
+            app.tabs[i].scene.set_annotation_all_visible(value == 1);
+            app.tabs[i].dirty = true;
+        },
+    },
+    RangedVar {
+        name: "SELECTIONANNODISPLAY",
+        min: 0,
+        max: 1,
+        read: |app, _| app.prefs.selection_anno_display,
+        write: |app, _, value| {
+            app.set_selection_anno_display(value);
+            app.save_config();
+        },
+    },
+    RangedVar {
+        name: "ANNOMONITOR",
+        min: -2,
+        max: 2,
+        read: |app, _| app.prefs.anno_monitor,
+        write: |app, _, value| {
+            app.set_anno_monitor(value);
+            app.save_config();
+        },
+    },
+    RangedVar {
+        name: "MSLTSCALE",
+        min: 0,
+        max: 1,
+        read: |app, i| i16::from(app.tabs[i].scene.model_linetype_scaling()),
+        write: |app, i, value| {
+            app.tabs[i].scene.set_model_linetype_scaling(value == 1);
+            app.tabs[i].dirty = true;
+        },
+    },
 ];
+
+fn ranged(name: &str) -> Option<&'static RangedVar> {
+    RANGED.iter().find(|variable| variable.name == name)
+}
 
 /// Every variable this module answers for.
 pub(crate) fn is_anno_variable(name: &str) -> bool {
     name == "CANNOSCALE"
         || name == "CANNOSCALEVALUE"
-        || RANGED.iter().any(|(var, _, _)| *var == name)
+        || ranged(name).is_some()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -999,7 +1058,6 @@ impl OpenCADStudio {
             },
             Step::ObjAdd { first } | Step::ObjDelete { first } => {
                 let adding = matches!(session.step, Step::ObjAdd { .. });
-                let label = "-OBJECTSCALE";
                 let again = if adding {
                     Step::ObjAdd { first: false }
                 } else {
@@ -1016,43 +1074,7 @@ impl OpenCADStudio {
                     self.anno_print_table(&rows);
                     Some(again)
                 } else {
-                    let target = if text.is_empty() {
-                        self.anno_current_scale(i)
-                    } else {
-                        let scene = &mut self.tabs[i].scene;
-                        scene.session.scale_object_handle(text).and_then(|handle| {
-                            match scene.session.document.objects.get(&handle) {
-                                Some(document::objects::ObjectType::Scale(scale)) => {
-                                    Some((scale.name.clone(), handle))
-                                }
-                                _ => None,
-                            }
-                        })
-                    };
-                    match target {
-                        Some((name, scale)) if adding => self.anno_add_scale(
-                            i,
-                            &objects,
-                            &name,
-                            scale,
-                            Some(&mut session),
-                            label,
-                        ),
-                        Some((name, scale)) => self.anno_remove_scale(
-                            i,
-                            &objects,
-                            &name,
-                            scale,
-                            true,
-                            Some(&mut session),
-                            label,
-                        ),
-                        None => self.command_line.push_output(&trs!(
-                            "anno-scale-cmd",
-                            "scale-not-found",
-                            name = text
-                        )),
-                    }
+                    self.anno_change_object_scale(i, &objects, text, adding, &mut session);
                     Some(again)
                 }
             }
@@ -1109,57 +1131,7 @@ impl OpenCADStudio {
                 }
             },
             Step::ListDelete => {
-                if text == "*" {
-                    let unused: Vec<String> = self
-                        .anno_scale_rows(i)
-                        .into_iter()
-                        .map(|(name, _, _)| name)
-                        .filter(|name| !self.anno_scale_referenced(i, name))
-                        .collect();
-                    if !unused.is_empty() {
-                        self.anno_snapshot(i, "-SCALELISTEDIT", Some(&mut session));
-                        for name in unused {
-                            self.tabs[i].scene.remove_scale(&name);
-                        }
-                        self.tabs[i].dirty = true;
-                    }
-                } else if !text.is_empty() {
-                    let found = self.tabs[i]
-                        .scene
-                        .session.scale_object_handle(text)
-                        .and_then(|handle| {
-                            match self.tabs[i].scene.session.document.objects.get(&handle) {
-                                Some(document::objects::ObjectType::Scale(scale)) => {
-                                    Some(scale.name.clone())
-                                }
-                                _ => None,
-                            }
-                        });
-                    match found {
-                        None => self.command_line.push_output(&trs!(
-                            "anno-scale-cmd",
-                            "scale-not-found",
-                            name = text
-                        )),
-                        Some(name) if self.anno_scale_referenced(i, &name) => {
-                            self.command_line.push_output(&trs!(
-                                "anno-scale-cmd",
-                                "list-referenced",
-                                name = name.as_str()
-                            ))
-                        }
-                        Some(name) => {
-                            self.anno_snapshot(i, "-SCALELISTEDIT", Some(&mut session));
-                            self.tabs[i].scene.remove_scale(&name);
-                            self.tabs[i].dirty = true;
-                            self.command_line.push_output(&trs!(
-                                "anno-scale-cmd",
-                                "list-deleted",
-                                name = name.as_str()
-                            ));
-                        }
-                    }
-                }
+                self.anno_delete_listed_scale(i, text, &mut session);
                 Some(Step::ListOption)
             }
             Step::ListReset => match upper.as_str() {
@@ -1196,6 +1168,112 @@ impl OpenCADStudio {
             None => {
                 self.tabs[i].active_cmd = None;
                 Task::none()
+            }
+        }
+    }
+
+    /// Adds the scale `text` names to the objects, or takes it from them; the
+    /// current annotation scale when nothing was typed.
+    fn anno_change_object_scale(
+        &mut self,
+        i: usize,
+        objects: &[Handle],
+        text: &str,
+        adding: bool,
+        session: &mut Session,
+    ) {
+        let label = "-OBJECTSCALE";
+        let target = if text.is_empty() {
+            self.anno_current_scale(i)
+        } else {
+            let scene = &mut self.tabs[i].scene;
+            scene.session.scale_object_handle(text).and_then(|handle| {
+                match scene.session.document.objects.get(&handle) {
+                    Some(document::objects::ObjectType::Scale(scale)) => {
+                        Some((scale.name.clone(), handle))
+                    }
+                    _ => None,
+                }
+            })
+        };
+        match target {
+            Some((name, scale)) if adding => self.anno_add_scale(
+                i,
+                objects,
+                &name,
+                scale,
+                Some(session),
+                label,
+            ),
+            Some((name, scale)) => self.anno_remove_scale(
+                i,
+                objects,
+                &name,
+                scale,
+                true,
+                Some(session),
+                label,
+            ),
+            None => self.command_line.push_output(&trs!(
+                "anno-scale-cmd",
+                "scale-not-found",
+                name = text
+            )),
+        }
+    }
+
+    /// Deletes the scale `text` names from the drawing's list, or with `*`
+    /// every scale nothing uses.
+    fn anno_delete_listed_scale(&mut self, i: usize, text: &str, session: &mut Session) {
+        if text == "*" {
+            let unused: Vec<String> = self
+                .anno_scale_rows(i)
+                .into_iter()
+                .map(|(name, _, _)| name)
+                .filter(|name| !self.anno_scale_referenced(i, name))
+                .collect();
+            if !unused.is_empty() {
+                self.anno_snapshot(i, "-SCALELISTEDIT", Some(session));
+                for name in unused {
+                    self.tabs[i].scene.remove_scale(&name);
+                }
+                self.tabs[i].dirty = true;
+            }
+        } else if !text.is_empty() {
+            let found = self.tabs[i]
+                .scene
+                .session.scale_object_handle(text)
+                .and_then(|handle| {
+                    match self.tabs[i].scene.session.document.objects.get(&handle) {
+                        Some(document::objects::ObjectType::Scale(scale)) => {
+                            Some(scale.name.clone())
+                        }
+                        _ => None,
+                    }
+                });
+            match found {
+                None => self.command_line.push_output(&trs!(
+                    "anno-scale-cmd",
+                    "scale-not-found",
+                    name = text
+                )),
+                Some(name) if self.anno_scale_referenced(i, &name) => {
+                    self.command_line.push_output(&trs!(
+                        "anno-scale-cmd",
+                        "list-referenced",
+                        name = name.as_str()
+                    ))
+                }
+                Some(name) => {
+                    self.anno_snapshot(i, "-SCALELISTEDIT", Some(session));
+                    self.tabs[i].scene.remove_scale(&name);
+                    self.tabs[i].dirty = true;
+                    self.command_line.push_output(&trs!(
+                        "anno-scale-cmd",
+                        "list-deleted",
+                        name = name.as_str()
+                    ));
+                }
             }
         }
     }
@@ -1290,10 +1368,11 @@ impl OpenCADStudio {
                 }
             },
             _ => {
-                let Some(&(_, min, max)) = RANGED.iter().find(|(var, _, _)| *var == name) else {
+                let Some(variable) = ranged(name) else {
                     return Task::none();
                 };
-                let current = self.anno_ranged_value(i, name);
+                let (min, max) = (variable.min, variable.max);
+                let current = (variable.read)(self, i);
                 let ask = |app: &mut Self| {
                     app.command_line
                         .push_output(&crate::ui::command_line::value_prompt(name, &current));
@@ -1305,7 +1384,7 @@ impl OpenCADStudio {
                 };
                 match value.parse::<i16>() {
                     Ok(parsed) if (min..=max).contains(&parsed) => {
-                        self.anno_set_ranged(i, name, parsed);
+                        (variable.write)(self, i, parsed);
                     }
                     _ => {
                         let message = if min == 0 && max == 1 {
@@ -1323,40 +1402,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn anno_ranged_value(&self, i: usize, name: &str) -> i16 {
-        match name {
-            "ANNOAUTOSCALE" => self.anno_scale.annotation_auto_scale as i16,
-            "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),
-            "MSLTSCALE" => i16::from(self.tabs[i].scene.model_linetype_scaling()),
-            "SELECTIONANNODISPLAY" => self.prefs.selection_anno_display,
-            "ANNOMONITOR" => self.prefs.anno_monitor,
-            _ => 0,
-        }
-    }
-
-    fn anno_set_ranged(&mut self, i: usize, name: &str, value: i16) {
-        match name {
-            "ANNOAUTOSCALE" => {
-                self.anno_scale.annotation_auto_scale = value as i8;
-                self.save_config();
-            }
-            "ANNOALLVISIBLE" => {
-                self.tabs[i].scene.set_annotation_all_visible(value == 1);
-                self.tabs[i].dirty = true;
-            }
-            "MSLTSCALE" => {
-                self.tabs[i].scene.set_model_linetype_scaling(value == 1);
-                self.tabs[i].dirty = true;
-            }
-            "SELECTIONANNODISPLAY" => {
-                self.set_selection_anno_display(value);
-                self.save_config();
-            }
-            "ANNOMONITOR" => {
-                self.set_anno_monitor(value);
-                self.save_config();
-            }
-            _ => {}
-        }
+        ranged(name).map_or(0, |variable| (variable.read)(self, i))
     }
 }
 
@@ -1431,3 +1477,7 @@ mod viewport_scale_tests {
         assert!((factor - before).abs() < 1.0e-9, "{factor} {before}");
     }
 }
+
+#[cfg(test)]
+#[path = "annotation_scale_name_tests.rs"]
+mod annotation_scale_name_tests;

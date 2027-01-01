@@ -281,6 +281,10 @@ pub fn hpname_value(typed: &str) -> Option<String> {
     })
 }
 
+mod boundary;
+
+pub use self::boundary::*;
+
 /// HPNAME when it names a pattern, else `fallback`.
 pub fn last_pattern_name(fallback: &str) -> String {
     let name = hpname().trim_start_matches('_').to_string();
@@ -437,6 +441,18 @@ pub fn fill_pattern(
 fn same_point(a: [f64; 2], b: [f64; 2]) -> bool {
     let scale = 1.0 + a[0].abs().max(a[1].abs());
     (a[0] - b[0]).abs() <= 1.0e-9 * scale && (a[1] - b[1]).abs() <= 1.0e-9 * scale
+}
+
+/// The rings as one point list, a NaN point between two of them.
+fn joined_boundary(rings: &[Vec<[f64; 2]>]) -> Vec<[f32; 2]> {
+    let mut local_boundary = Vec::new();
+    for (index, ring) in rings.iter().enumerate() {
+        if index != 0 {
+            local_boundary.push([f32::NAN, f32::NAN]);
+        }
+        local_boundary.extend(ring.iter().map(|&[x, y]| [x as f32, y as f32]));
+    }
+    local_boundary
 }
 
 /// A loop of points and bulges with its arcs tessellated.
@@ -663,6 +679,8 @@ pub struct HatchCommand {
     /// The Hatch panel's Inherit Properties: the next pick is a hatch whose
     /// settings the panel takes (#4982).
     inherit_pick: bool,
+    /// The Origin option: the next point is where the pattern starts.
+    origin_pick: bool,
 }
 
 /// Nearer than this to an object is on it: the ends of a gap are computed.
@@ -744,6 +762,7 @@ impl HatchCommand {
             searched: None,
             repairs: Vec::new(),
             inherit_pick: false,
+            origin_pick: false,
         };
         command.set_object_selection(selected_objects);
         command
@@ -1342,24 +1361,19 @@ impl HatchCommand {
             points.push(right.0[k]);
             out.push(if k == 0 { 0.0 } else { -right.1[k - 1] });
         }
-        let mut ring: (Vec<[f64; 2]>, Vec<f64>) = (Vec::new(), Vec::new());
+        let mut ring: Vec<([f64; 2], f64)> = Vec::new();
         for (point, bulge) in points.into_iter().zip(out) {
-            if ring
-                .0
-                .last()
-                .is_some_and(|last: &[f64; 2]| same_point(*last, point))
-            {
-                *ring.1.last_mut().unwrap() = bulge;
-                continue;
+            match ring.last_mut() {
+                Some(last) if same_point(last.0, point) => last.1 = bulge,
+                _ => ring.push((point, bulge)),
             }
-            ring.0.push(point);
-            ring.1.push(bulge);
         }
-        if ring.0.len() > 1 && same_point(ring.0[0], *ring.0.last().unwrap()) {
-            ring.0.pop();
-            ring.1.pop();
+        if let [first, .., last] = ring.as_slice() {
+            if same_point(first.0, last.0) {
+                ring.pop();
+            }
         }
-        vec![ring]
+        vec![ring.into_iter().unzip()]
     }
 
     /// The kernel's band of the drawn path, its arcs tessellated.
@@ -1601,6 +1615,42 @@ impl HatchCommand {
         rings
     }
 
+    /// The name, pattern, angle and scale taken over from the inherited hatch,
+    /// its pattern lines running on from it into a boundary at `origin`.
+    fn inherited_pattern(
+        &self,
+        source: &HatchModel,
+        chosen_angle: Option<f32>,
+        origin: [f64; 2],
+    ) -> (String, HatchPattern, f32, f32) {
+        let (name, mut pattern) = match &self.fill {
+            Some(fill) => fill_pattern(
+                fill,
+                chosen_angle.unwrap_or(0.0).to_degrees(),
+                &self.gradient_colors,
+            ),
+            None => (source.name.clone(), source.pattern.clone()),
+        };
+        let angle = chosen_angle.unwrap_or(source.angle_offset);
+        let scale = self.scale_override.unwrap_or(source.scale).max(1.0e-6);
+        if let HatchPattern::Pattern(families) = &mut pattern {
+            let (sin, cos) = angle.sin_cos();
+            for family in families {
+                let base_x = source.world_origin[0]
+                    + (family.x0 as f64 * cos as f64 - family.y0 as f64 * sin as f64)
+                        * scale as f64;
+                let base_y = source.world_origin[1]
+                    + (family.x0 as f64 * sin as f64 + family.y0 as f64 * cos as f64)
+                        * scale as f64;
+                let dx = base_x - origin[0];
+                let dy = base_y - origin[1];
+                family.x0 = ((dx * cos as f64 + dy * sin as f64) / scale as f64) as f32;
+                family.y0 = ((-dx * sin as f64 + dy * cos as f64) / scale as f64) as f32;
+            }
+        }
+        (name, pattern, angle, scale)
+    }
+
     fn make_hatch(&self, rings: Vec<Vec<[f64; 2]>>) -> HatchModel {
         let perf_build = crate::perf::enabled();
         let build_started = perf_build.then(iced::time::Instant::now);
@@ -1622,13 +1672,7 @@ impl HatchCommand {
             })
             .collect();
         let (rel, origin, wcs) = pack_rings(&world_rings);
-        let mut local_boundary = Vec::new();
-        for (index, ring) in rings.iter().enumerate() {
-            if index != 0 {
-                local_boundary.push([f32::NAN, f32::NAN]);
-            }
-            local_boundary.extend(ring.iter().map(|&[x, y]| [x as f32, y as f32]));
-        }
+        let local_boundary = joined_boundary(&rings);
         let fill_plane = crate::scene::model::hatch_model::FillPlane {
             origin: self.plane.origin.to_array(),
             x_axis: self.plane.x.to_array(),
@@ -1666,31 +1710,8 @@ impl HatchCommand {
         }
         let chosen_angle = self.angle_override.map(|angle| angle + self.ucs_turn());
         if let Some((source, _, _)) = &self.inherited {
-            let (name, mut pattern) = match &self.fill {
-                Some(fill) => fill_pattern(
-                    fill,
-                    chosen_angle.unwrap_or(0.0).to_degrees(),
-                    &self.gradient_colors,
-                ),
-                None => (source.name.clone(), source.pattern.clone()),
-            };
-            let angle = chosen_angle.unwrap_or(source.angle_offset);
-            let scale = self.scale_override.unwrap_or(source.scale).max(1.0e-6);
-            if let HatchPattern::Pattern(families) = &mut pattern {
-                let (sin, cos) = angle.sin_cos();
-                for family in families {
-                    let base_x = source.world_origin[0]
-                        + (family.x0 as f64 * cos as f64 - family.y0 as f64 * sin as f64)
-                            * scale as f64;
-                    let base_y = source.world_origin[1]
-                        + (family.x0 as f64 * sin as f64 + family.y0 as f64 * cos as f64)
-                            * scale as f64;
-                    let dx = base_x - origin[0];
-                    let dy = base_y - origin[1];
-                    family.x0 = ((dx * cos as f64 + dy * sin as f64) / scale as f64) as f32;
-                    family.y0 = ((-dx * sin as f64 + dy * cos as f64) / scale as f64) as f32;
-                }
-            }
+            let (name, pattern, angle, scale) =
+                self.inherited_pattern(source, chosen_angle, origin);
             let build_ms = crate::perf::elapsed_ms(build_started);
             if perf_build && build_ms >= 1.0 {
                 crate::perf_record!(
@@ -1776,6 +1797,105 @@ impl HatchCommand {
     }
 }
 
+impl HatchCommand {
+    /// Text at the first point of a drawn boundary.
+    fn first_point_text(&mut self, upper: &str, typed_point: bool) -> Option<CmdResult> {
+        if self.prefs.path {
+            if let Some(step) = path_option(upper) {
+                self.step = step;
+                return Some(CmdResult::NeedPoint);
+            }
+        }
+        Some(match upper {
+            "K" | "PICK" => self.choose(HatchMode::PickInside),
+            "S" | "SELECT" => self.choose(HatchMode::SelectObjects),
+            "R" | "RECTANGLE" => {
+                self.start_shape(Shape::Rect(super::shapes::RectCommand::for_hatch()))
+            }
+            "C" | "CIRCLE" => {
+                self.start_shape(Shape::Circle(super::circle::CircleCommand::new()))
+            }
+            "M" | "MODE" => {
+                self.step = HatchStep::DrawMode;
+                CmdResult::NeedPoint
+            }
+            "T" | "SETTINGS" => CmdResult::Request(HostRequest::ShowHatchPanel),
+            _ if typed_point => return None,
+            _ => point_or_keyword(),
+        })
+    }
+
+    /// Text at the next point of a drawn boundary.
+    fn next_point_text(&mut self, upper: &str, typed_point: bool) -> Option<CmdResult> {
+        if self.prefs.path && !self.manual_arc_mode {
+            if let Some(step) = path_option(upper) {
+                self.step = step;
+                return Some(CmdResult::NeedPoint);
+            }
+        }
+        if self.manual_arc_mode && self.arc_sub != Sub::None && upper != "U" {
+            let a = self.last_point2().unwrap_or_default();
+            return match self.arc_sub.arc_text(upper, a, self.end_tangent()) {
+                Some(step) => Some(self.arc_step(step)),
+                None if typed_point => None,
+                None => Some(invalid_keyword()),
+            };
+        }
+        if self.manual_arc_mode && upper != "CL" {
+            if let Some(sub) = Sub::arc_option(upper) {
+                self.arc_sub = sub;
+                return Some(CmdResult::NeedPoint);
+            }
+        }
+        match upper {
+            "A" | "ARC" if !self.manual_arc_mode => {
+                self.manual_arc_mode = true;
+                self.arc_sub = Sub::None;
+                Some(CmdResult::NeedPoint)
+            }
+            "L" | "LINE" if self.manual_arc_mode => {
+                self.manual_arc_mode = false;
+                self.arc_sub = Sub::None;
+                Some(CmdResult::NeedPoint)
+            }
+            "CL" | "CLOSE" if self.manual_arc_mode && self.manual_pts.len() >= 2 => {
+                let first = self.manual_pts[0];
+                self.add_tangent_arc(first);
+                self.manual_pts.pop();
+                Some(self.finish_drawn(true))
+            }
+            "L" | "LENGTH" => {
+                self.step = HatchStep::Length;
+                Some(CmdResult::NeedPoint)
+            }
+            "C" | "CLOSE" if self.manual_pts.len() >= 3 && !self.manual_arc_mode => {
+                Some(self.finish_drawn(true))
+            }
+            "U" | "UNDO" => Some(self.undo_drawn_point()),
+            "E" | "EXIT" if !self.manual_arc_mode => Some(self.on_enter()),
+            _ if self.manual_arc_mode && !typed_point => Some(point_or_keyword()),
+            _ => None,
+        }
+    }
+}
+
+fn point_or_keyword() -> CmdResult {
+    CmdResult::ReportError(t!("Point or option keyword required.").into_owned())
+}
+
+fn invalid_keyword() -> CmdResult {
+    CmdResult::ReportError(t!("Invalid option keyword.").into_owned())
+}
+
+/// The options that a boundary drawn as a path adds to its point prompts.
+fn path_option(keyword: &str) -> Option<HatchStep> {
+    match keyword {
+        "AL" | "ALIGNMENT" => Some(HatchStep::Alignment),
+        "W" | "WIDTH" => Some(HatchStep::Width),
+        _ => None,
+    }
+}
+
 impl CadCommand for HatchCommand {
     fn name(&self) -> &'static str {
         if self.gradient {
@@ -1788,6 +1908,8 @@ impl CadCommand for HatchCommand {
     fn prompt(&self) -> String {
         let text = if self.inherit_pick {
             t!("Select hatch object:").into_owned()
+        } else if self.origin_pick {
+            t!("Specify new hatch origin point:").into_owned()
         } else if let Some(shape) = &self.shape {
             shape.prompt()
         } else {
@@ -1877,7 +1999,7 @@ impl CadCommand for HatchCommand {
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
         use crate::command::CmdOption;
-        if self.inherit_pick {
+        if self.inherit_pick || self.origin_pick {
             return Vec::new();
         }
         if let Some(shape) = &self.shape {
@@ -1927,6 +2049,7 @@ impl CadCommand for HatchCommand {
                     if self.region_count() > 0 {
                         options.push(CmdOption::new("remove Boundaries", "B"));
                     }
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
                     zoom_to_gap(&mut options);
@@ -1941,6 +2064,7 @@ impl CadCommand for HatchCommand {
                     if self.region_count() > 0 {
                         options.push(CmdOption::new("remove Boundaries", "B"));
                     }
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
                     zoom_to_gap(&mut options);
@@ -1959,6 +2083,7 @@ impl CadCommand for HatchCommand {
                         options.push(CmdOption::new("Width", "W"));
                     }
                     options.push(CmdOption::new("Mode", "M"));
+                    options.push(CmdOption::new("Origin", "O"));
                     options.push(CmdOption::new("seTtings", "T"));
                     options
                 }
@@ -2000,6 +2125,12 @@ impl CadCommand for HatchCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if self.inherit_pick {
+            return CmdResult::NeedPoint;
+        }
+        if self.origin_pick {
+            let at = self.plane.to_local(pt);
+            self.default_origin = [at.x, at.y];
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         if let Some(shape) = &mut self.shape {
@@ -2090,6 +2221,10 @@ impl CadCommand for HatchCommand {
         if self.inherit_pick {
             // Enter or Esc leaves the pick and keeps the command.
             self.inherit_pick = false;
+            return CmdResult::NeedPoint;
+        }
+        if self.origin_pick {
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         if let Some(shape) = &mut self.shape {
@@ -2205,7 +2340,7 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_undo_step(&mut self) -> Option<CmdResult> {
-        if self.step != HatchStep::Main || self.shape.is_some() {
+        if self.step != HatchStep::Main || self.shape.is_some() || self.origin_pick {
             return None;
         }
         match self.mode {
@@ -2222,8 +2357,9 @@ impl CadCommand for HatchCommand {
     }
 
     fn on_escape(&mut self) -> CmdResult {
-        if self.inherit_pick {
+        if self.inherit_pick || self.origin_pick {
             self.inherit_pick = false;
+            self.origin_pick = false;
             return CmdResult::NeedPoint;
         }
         CmdResult::Cancel
@@ -2259,11 +2395,23 @@ impl CadCommand for HatchCommand {
         }
         let input = text.trim();
         let upper = input.to_ascii_uppercase();
-        let point_or_keyword =
-            || CmdResult::ReportError(t!("Point or option keyword required.").into_owned());
-        let invalid_keyword = || CmdResult::ReportError(t!("Invalid option keyword.").into_owned());
         // A typed coordinate is a point for whichever step asks for one.
         let typed_point = input.contains(',') || input.starts_with('@') || input.starts_with('<');
+        if self.origin_pick {
+            return if typed_point {
+                None
+            } else {
+                Some(CmdResult::ReportError(t!("Invalid point.").into_owned()))
+            };
+        }
+        if self.shape.is_none()
+            && self.step == HatchStep::Main
+            && (self.mode != HatchMode::Manual || self.manual_pts.is_empty())
+            && matches!(upper.as_str(), "O" | "ORIGIN")
+        {
+            self.origin_pick = true;
+            return Some(CmdResult::NeedPoint);
+        }
         if let Some(shape) = &mut self.shape {
             if shape.wants_tangent() {
                 return Some(CmdResult::ReportMeasurement(crate::tr!(
@@ -2344,90 +2492,11 @@ impl CadCommand for HatchCommand {
             }
             HatchStep::Main => {}
         }
-        let path_option = |keyword: &str| -> Option<HatchStep> {
-            match keyword {
-                "AL" | "ALIGNMENT" => Some(HatchStep::Alignment),
-                "W" | "WIDTH" => Some(HatchStep::Width),
-                _ => None,
-            }
-        };
         match self.mode {
             HatchMode::Manual if self.manual_pts.is_empty() => {
-                if self.prefs.path {
-                    if let Some(step) = path_option(upper.as_str()) {
-                        self.step = step;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                }
-                Some(match upper.as_str() {
-                    "K" | "PICK" => self.choose(HatchMode::PickInside),
-                    "S" | "SELECT" => self.choose(HatchMode::SelectObjects),
-                    "R" | "RECTANGLE" => {
-                        self.start_shape(Shape::Rect(super::shapes::RectCommand::for_hatch()))
-                    }
-                    "C" | "CIRCLE" => {
-                        self.start_shape(Shape::Circle(super::circle::CircleCommand::new()))
-                    }
-                    "M" | "MODE" => {
-                        self.step = HatchStep::DrawMode;
-                        CmdResult::NeedPoint
-                    }
-                    "T" | "SETTINGS" => CmdResult::Request(HostRequest::ShowHatchPanel),
-                    _ if typed_point => return None,
-                    _ => point_or_keyword(),
-                })
+                self.first_point_text(&upper, typed_point)
             }
-            HatchMode::Manual => {
-                if self.prefs.path && !self.manual_arc_mode {
-                    if let Some(step) = path_option(upper.as_str()) {
-                        self.step = step;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                }
-                if self.manual_arc_mode && self.arc_sub != Sub::None && upper != "U" {
-                    let a = self.last_point2().unwrap_or_default();
-                    return match self.arc_sub.arc_text(upper.as_str(), a, self.end_tangent()) {
-                        Some(step) => Some(self.arc_step(step)),
-                        None if typed_point => None,
-                        None => Some(invalid_keyword()),
-                    };
-                }
-                if self.manual_arc_mode && upper != "CL" {
-                    if let Some(sub) = Sub::arc_option(upper.as_str()) {
-                        self.arc_sub = sub;
-                        return Some(CmdResult::NeedPoint);
-                    }
-                }
-                match upper.as_str() {
-                    "A" | "ARC" if !self.manual_arc_mode => {
-                        self.manual_arc_mode = true;
-                        self.arc_sub = Sub::None;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "L" | "LINE" if self.manual_arc_mode => {
-                        self.manual_arc_mode = false;
-                        self.arc_sub = Sub::None;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "CL" | "CLOSE" if self.manual_arc_mode && self.manual_pts.len() >= 2 => {
-                        let first = self.manual_pts[0];
-                        self.add_tangent_arc(first);
-                        self.manual_pts.pop();
-                        Some(self.finish_drawn(true))
-                    }
-                    "L" | "LENGTH" => {
-                        self.step = HatchStep::Length;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "C" | "CLOSE" if self.manual_pts.len() >= 3 && !self.manual_arc_mode => {
-                        Some(self.finish_drawn(true))
-                    }
-                    "U" | "UNDO" => Some(self.undo_drawn_point()),
-                    "E" | "EXIT" if !self.manual_arc_mode => Some(self.on_enter()),
-                    _ if self.manual_arc_mode && !typed_point => Some(point_or_keyword()),
-                    _ => None,
-                }
-            }
+            HatchMode::Manual => self.next_point_text(&upper, typed_point),
             HatchMode::PickInside | HatchMode::SelectObjects => {
                 let picking = self.mode == HatchMode::PickInside;
                 match upper.as_str() {
@@ -2525,6 +2594,7 @@ impl CadCommand for HatchCommand {
 impl crate::command::PointStepDetails for HatchCommand {
     fn wants_raw_point(&self) -> bool {
         !self.inherit_pick
+            && !self.origin_pick
             && self.shape.is_none()
             && (self.step == HatchStep::RemoveBoundary
                 || self.mode == HatchMode::PickInside && self.step == HatchStep::Main)
@@ -2543,6 +2613,7 @@ impl crate::command::EntityPickOptions for HatchCommand {
 impl crate::command::SelectionGathering for HatchCommand {
     fn is_selection_gathering(&self) -> bool {
         !self.inherit_pick
+            && !self.origin_pick
             && self.shape.is_none()
             && self.mode == HatchMode::SelectObjects
             && self.step == HatchStep::Main
@@ -2737,6 +2808,10 @@ impl crate::command::HatchPanel for HatchCommand {
     fn set_hatch_settings(&mut self, settings: HatchSettings) {
         self.apply_settings(settings);
     }
+    fn begin_hatch_origin(&mut self) -> bool {
+        self.origin_pick = true;
+        true
+    }
     fn begin_hatch_inherit(&mut self) -> bool {
         self.inherit_pick = true;
         true
@@ -2793,551 +2868,6 @@ impl crate::command::DynamicInput for HatchCommand {
     }
 }
 
-// ── BOUNDARY command ───────────────────────────────────────────────────────
-
-pub struct BoundaryCommand {
-    sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
-    active_sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
-    restrict_sources: bool,
-    point_regions: Vec<Vec<Vec<[f64; 2]>>>,
-    selected_objects: Vec<Handle>,
-    mode: BoundaryMode,
-    island_style: BoundaryIslandStyle,
-    gap_tolerance: f64,
-    plane: WorkingPlane,
-    missed: bool,
-    output_region: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BoundaryMode {
-    PickInside,
-    Advanced,
-    ObjectType,
-    SelectObjects,
-    GapTolerance { return_to_selection: bool },
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BoundaryIslandStyle {
-    Normal,
-    Outer,
-    Ignore,
-}
-
-impl BoundaryCommand {
-    pub fn new(
-        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
-        selected_objects: Vec<Handle>,
-        plane: WorkingPlane,
-        gap_tolerance: f64,
-    ) -> Self {
-        let mut command = Self {
-            sources,
-            active_sources: rustc_hash::FxHashMap::default(),
-            restrict_sources: false,
-            point_regions: Vec::new(),
-            selected_objects: Vec::new(),
-            mode: BoundaryMode::PickInside,
-            island_style: BoundaryIslandStyle::Normal,
-            gap_tolerance,
-            plane,
-            missed: false,
-            output_region: false,
-        };
-        if !selected_objects.is_empty() {
-            command.set_boundary_set(selected_objects);
-        }
-        command
-    }
-
-    fn set_boundary_set(&mut self, handles: Vec<Handle>) {
-        let restrict_sources = !handles.is_empty();
-        let selected_sources: rustc_hash::FxHashMap<_, _> = handles
-            .iter()
-            .filter_map(|handle| {
-                self.sources
-                    .get(handle)
-                    .cloned()
-                    .map(|source| (*handle, source))
-            })
-            .collect();
-        self.active_sources = selected_sources;
-        self.restrict_sources = restrict_sources;
-        // Only a chosen boundary set is checked up front: it is small, while
-        // the whole drawing is resolved around each pick instead (#1869).
-        self.missed = restrict_sources
-            && crate::scene::boundary_faces(&self.active_sources, self.gap_tolerance).is_empty();
-        self.selected_objects = handles;
-        self.point_regions.clear();
-    }
-
-    fn rebuild_faces(&mut self) {
-        self.set_boundary_set(self.selected_objects.clone());
-    }
-
-    fn region_count(&self) -> usize {
-        self.point_regions.len()
-    }
-
-    fn island_label(&self) -> &'static str {
-        match self.island_style {
-            BoundaryIslandStyle::Normal => "Normal",
-            BoundaryIslandStyle::Outer => "Outer",
-            BoundaryIslandStyle::Ignore => "Ignore",
-        }
-    }
-
-    fn picked_region(&self, point: [f64; 2]) -> Option<Vec<Vec<[f64; 2]>>> {
-        let sources = if self.restrict_sources {
-            &self.active_sources
-        } else {
-            &self.sources
-        };
-        let outlines = crate::scene::boundary_faces_around(sources, point, self.gap_tolerance);
-        let tolerance = Tolerance::new(1.0e-6);
-        let curves = |outline: &Vec<[f64; 2]>| {
-            outline
-                .iter()
-                .copied()
-                .zip(outline.iter().copied().cycle().skip(1))
-                .take(outline.len())
-                .map(|(start, end)| Curve::Line(Line { start, end }))
-                .collect::<Vec<_>>()
-        };
-        let mut containing: Vec<(usize, f64)> = outlines
-            .iter()
-            .enumerate()
-            .filter(|(_, outline)| contains(&curves(outline), point, tolerance))
-            .map(|(index, outline)| (index, signed_area(outline).abs()))
-            .collect();
-        containing.sort_by(|left, right| left.1.total_cmp(&right.1));
-        let outer_index = containing.first()?.0;
-        let outer = &outlines[outer_index];
-        let outer_curves = curves(outer);
-        let depths = ring_nesting_depths(&outlines);
-        let outer_depth = depths.get(outer_index).copied().unwrap_or(0);
-        let mut rings = vec![outer.clone()];
-        if self.island_style == BoundaryIslandStyle::Ignore {
-            return Some(rings);
-        }
-        for (index, candidate) in outlines.iter().enumerate() {
-            let Some(seed) = candidate.first().copied() else {
-                continue;
-            };
-            let candidate_curves = curves(candidate);
-            let candidate_depth = depths.get(index).copied().unwrap_or(0);
-            if index == outer_index
-                || candidate_depth <= outer_depth
-                || !contains(&outer_curves, seed, tolerance)
-                || contains(&candidate_curves, point, tolerance)
-            {
-                continue;
-            }
-            if self.island_style == BoundaryIslandStyle::Outer && candidate_depth != outer_depth + 1
-            {
-                continue;
-            }
-            rings.push(candidate.clone());
-        }
-        Some(rings)
-    }
-
-    fn add_point_region(&mut self, region: Vec<Vec<[f64; 2]>>) {
-        if !self
-            .point_regions
-            .iter()
-            .any(|existing| existing == &region)
-        {
-            self.point_regions.push(region);
-        }
-    }
-
-    fn make_entities(&self) -> Vec<document::EntityType> {
-        let sources = if self.restrict_sources {
-            &self.active_sources
-        } else {
-            &self.sources
-        };
-        if self.output_region {
-            return self
-                .point_regions
-                .iter()
-                .filter_map(|rings| {
-                    crate::scene::model::presspull_model::boundary_region(
-                        sources, rings, self.plane,
-                    )
-                })
-                .collect();
-        }
-        crate::scene::boundary_polyline_entities(&self.point_regions, self.plane, sources, 1.0e-6)
-    }
-}
-
-impl CadCommand for BoundaryCommand {
-    fn name(&self) -> &'static str {
-        "BOUNDARY"
-    }
-
-    fn prompt(&self) -> String {
-        let miss = if self.missed {
-            t!("  ⚠ No closed boundary found.").into_owned()
-        } else {
-            String::new()
-        };
-        match self.mode {
-            BoundaryMode::PickInside => {
-                format!("BOUNDARY  Specify internal point or [Advanced options]:{miss}")
-            }
-            BoundaryMode::Advanced => "BOUNDARY  Enter an option [Object type]:".into(),
-            BoundaryMode::ObjectType => crate::tf!(
-                "BOUNDARY  Enter type of boundary object [Region/Polyline] <{}>:",
-                if self.output_region {
-                    "Region"
-                } else {
-                    "Polyline"
-                }
-            ).into_owned(),
-            BoundaryMode::SelectObjects => {
-                t!("%{cmd}  Select objects:", cmd = self.name()).into_owned()
-            }
-            BoundaryMode::GapTolerance { .. } => {
-                format!(
-                    "BOUNDARY  {} <{}>:",
-                    t!("Gap tolerance"),
-                    self.gap_tolerance
-                )
-            }
-        }
-    }
-
-    fn options(&self) -> Vec<crate::command::CmdOption> {
-        use crate::command::CmdOption;
-        if self.mode == BoundaryMode::Advanced {
-            return vec![CmdOption::new("Object type", "O")];
-        }
-        if self.mode == BoundaryMode::ObjectType {
-            return vec![
-                CmdOption::new("Region", "R"),
-                CmdOption::new("Polyline", "P"),
-            ];
-        }
-        if matches!(self.mode, BoundaryMode::GapTolerance { .. }) {
-            return Vec::new();
-        }
-        if matches!(self.mode, BoundaryMode::SelectObjects) {
-            return vec![CmdOption::enter(t!("Accept").as_ref())];
-        }
-        let island = format!(
-            "{}: {}",
-            t!("Island detection style"),
-            t!(self.island_label())
-        );
-        let mut options = vec![
-            CmdOption::new("Advanced options", "A"),
-            CmdOption::new(t!("Boundary").as_ref(), "O"),
-            CmdOption::new(&island, "S"),
-            CmdOption::new(
-                &format!("{}: {}", t!("Gap tolerance"), self.gap_tolerance),
-                "G",
-            ),
-        ];
-        if self.region_count() > 0 {
-            options.push(CmdOption::enter("Accept"));
-        }
-        options
-    }
-
-    fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        if matches!(self.mode, BoundaryMode::PickInside) {
-            let local = self.plane.to_local(pt);
-            match self.picked_region([local.x, local.y]) {
-                Some(region) => {
-                    self.missed = false;
-                    self.add_point_region(region);
-                }
-                None => self.missed = true,
-            }
-        }
-        CmdResult::NeedPoint
-    }
-
-    fn on_enter(&mut self) -> CmdResult {
-        if self.mode == BoundaryMode::ObjectType {
-            self.mode = BoundaryMode::Advanced;
-            return CmdResult::NeedPoint;
-        }
-        if self.mode == BoundaryMode::Advanced {
-            self.mode = BoundaryMode::PickInside;
-            return CmdResult::NeedPoint;
-        }
-        if let BoundaryMode::GapTolerance {
-            return_to_selection,
-        } = self.mode
-        {
-            self.mode = if return_to_selection {
-                BoundaryMode::SelectObjects
-            } else {
-                BoundaryMode::PickInside
-            };
-            return CmdResult::NeedPoint;
-        }
-        if matches!(self.mode, BoundaryMode::SelectObjects) {
-            self.mode = BoundaryMode::PickInside;
-            return CmdResult::NeedPoint;
-        }
-        let entities = self.make_entities();
-        if entities.is_empty() {
-            CmdResult::Cancel
-        } else {
-            CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(entities))
-        }
-    }
-
-    fn on_escape(&mut self) -> CmdResult {
-        CmdResult::Cancel
-    }
-
-    fn wants_text_input(&self) -> bool {
-        true
-    }
-
-    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.mode == BoundaryMode::Advanced {
-            if matches!(
-                text.trim().to_ascii_uppercase().as_str(),
-                "O" | "OBJECT" | "OBJECT TYPE"
-            ) {
-                self.mode = BoundaryMode::ObjectType;
-            }
-            return Some(CmdResult::NeedPoint);
-        }
-        if self.mode == BoundaryMode::ObjectType {
-            match text.trim().to_ascii_uppercase().as_str() {
-                "R" | "REGION" => self.output_region = true,
-                "P" | "POLYLINE" => self.output_region = false,
-                _ => return Some(CmdResult::NeedPoint),
-            }
-            self.mode = BoundaryMode::Advanced;
-            return Some(CmdResult::NeedPoint);
-        }
-        if let BoundaryMode::GapTolerance {
-            return_to_selection,
-        } = self.mode
-        {
-            if let Some(value) = parse_gap_tolerance(text) {
-                self.gap_tolerance = value;
-                self.rebuild_faces();
-            }
-            self.mode = if return_to_selection {
-                BoundaryMode::SelectObjects
-            } else {
-                BoundaryMode::PickInside
-            };
-            return Some(CmdResult::NeedPoint);
-        }
-        match text.trim().to_ascii_uppercase().as_str() {
-            "A" | "ADVANCED" => self.mode = BoundaryMode::Advanced,
-            "O" | "OBJECT" | "OBJECTS" => {
-                self.mode = BoundaryMode::SelectObjects;
-                self.missed = false;
-            }
-            "I" | "INTERNAL" | "POINTS" => {
-                self.mode = BoundaryMode::PickInside;
-                self.missed = false;
-            }
-            "S" | "ISLAND" | "ISLANDS" => {
-                let style = match self.island_style {
-                    BoundaryIslandStyle::Normal => BoundaryIslandStyle::Outer,
-                    BoundaryIslandStyle::Outer => BoundaryIslandStyle::Ignore,
-                    BoundaryIslandStyle::Ignore => BoundaryIslandStyle::Normal,
-                };
-                self.island_style = style;
-                self.point_regions.clear();
-            }
-            "NORMAL" => {
-                self.island_style = BoundaryIslandStyle::Normal;
-                self.point_regions.clear();
-            }
-            "OUTER" => {
-                self.island_style = BoundaryIslandStyle::Outer;
-                self.point_regions.clear();
-            }
-            "IGNORE" => {
-                self.island_style = BoundaryIslandStyle::Ignore;
-                self.point_regions.clear();
-            }
-            "G" | "GAP" | "TOLERANCE" => {
-                self.mode = BoundaryMode::GapTolerance {
-                    return_to_selection: matches!(self.mode, BoundaryMode::SelectObjects),
-                };
-            }
-            _ => return None,
-        }
-        Some(CmdResult::NeedPoint)
-    }
-
-    fn on_undo_step(&mut self) -> Option<CmdResult> {
-        if matches!(self.mode, BoundaryMode::PickInside) {
-            self.point_regions.pop().map(|_| CmdResult::NeedPoint)
-        } else {
-            None
-        }
-    }
-
-    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        if !matches!(self.mode, BoundaryMode::PickInside) {
-            return None;
-        }
-        let local = self.plane.to_local(pt);
-        let hovered = self.picked_region([local.x, local.y]);
-        let mut rings: Vec<&Vec<[f64; 2]>> = Vec::new();
-        for ring in self.point_regions.iter().flat_map(|region| region.iter()) {
-            if !rings.contains(&ring) {
-                rings.push(ring);
-            }
-        }
-        if let Some(region) = &hovered {
-            for ring in region {
-                if !rings.contains(&ring) {
-                    rings.push(ring);
-                }
-            }
-        }
-        if rings.is_empty() {
-            return None;
-        }
-        let mut points = Vec::new();
-        for ring in rings {
-            if !points.is_empty() {
-                points.push([f64::NAN; 3]);
-            }
-            for [x, y] in ring {
-                points.push(self.plane.to_world(DVec3::new(*x, *y, 0.0)).to_array());
-            }
-            if let Some([x, y]) = ring.first() {
-                points.push(self.plane.to_world(DVec3::new(*x, *y, 0.0)).to_array());
-            }
-        }
-        Some(WireModel::solid_f64(
-            "boundary_preview".into(),
-            points,
-            WireModel::CYAN,
-            false,
-        ))
-    }
-
-    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
-        Some(self)
-    }
-
-    fn hatch_panel(&self) -> Option<&dyn crate::command::HatchPanel> {
-        Some(self)
-    }
-
-    fn hatch_panel_mut(&mut self) -> Option<&mut dyn crate::command::HatchPanel> {
-        Some(self)
-    }
-
-    fn selection_options(&self) -> Option<&dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn selection_options_mut(&mut self) -> Option<&mut dyn crate::command::SelectionOptions> {
-        Some(self)
-    }
-
-    fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
-        Some(self)
-    }
-
-    fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
-        Some(self)
-    }
-
-    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
-        Some(self)
-    }
-}
-
-impl crate::command::PointStepDetails for BoundaryCommand {
-    fn wants_raw_point(&self) -> bool {
-        self.mode == BoundaryMode::PickInside
-    }
-}
-
-impl crate::command::SelectionGathering for BoundaryCommand {
-    fn is_selection_gathering(&self) -> bool {
-        matches!(self.mode, BoundaryMode::SelectObjects)
-    }
-    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
-        if matches!(self.mode, BoundaryMode::SelectObjects) {
-            self.set_boundary_set(handles);
-            CmdResult::NeedPoint
-        } else {
-            CmdResult::Cancel
-        }
-    }
-}
-
-impl crate::command::SelectionOptions for BoundaryCommand {
-    fn selection_forces_add(&self) -> bool {
-        matches!(self.mode, BoundaryMode::SelectObjects)
-    }
-}
-
-impl crate::command::HatchPanel for BoundaryCommand {
-    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
-        (self.missed && self.point_regions.is_empty()).then_some(self.plane)
-    }
-
-    fn move_hatch_plane(
-        &mut self,
-        plane: WorkingPlane,
-        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
-        input: &crate::command::StepInput,
-    ) -> bool {
-        use crate::command::StepInput;
-        // A chosen boundary set stays in its own plane.
-        if matches!(input, StepInput::Point(_)) && self.restrict_sources {
-            return false;
-        }
-        let before = (self.plane, std::mem::replace(&mut self.sources, sources));
-        self.plane = plane;
-        let found = match input {
-            StepInput::Point(point) => {
-                let local = plane.to_local(*point);
-                self.picked_region([local.x, local.y]).is_some()
-            }
-            StepInput::SelectionComplete(_) => {
-                !crate::scene::boundary_faces(&self.sources, self.gap_tolerance).is_empty()
-            }
-            _ => false,
-        };
-        if !found {
-            (self.plane, self.sources) = before;
-        }
-        found
-    }
-
-    fn hatch_gap_tolerance(&self) -> Option<f64> {
-        Some(self.gap_tolerance)
-    }
-}
-
-impl crate::command::DynamicInput for BoundaryCommand {
-    fn dyn_field(&self) -> crate::command::DynField {
-        if matches!(self.mode, BoundaryMode::GapTolerance { .. }) {
-            crate::command::DynField::Scalar
-        } else {
-            crate::command::DynField::Point
-        }
-    }
-    fn dyn_commit_as_text(&self) -> bool {
-        matches!(self.mode, BoundaryMode::GapTolerance { .. })
-    }
-}
-
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration {
     names: &["BOUNDARY"]
@@ -3348,318 +2878,7 @@ inventory::submit!(crate::command::CommandRegistration {
 inventory::submit!(crate::command::CommandRegistration { names: &["HATCH"] }); // HatchCommand
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use document::EntityType;
-
-    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<[f64; 2]> {
-        vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-    }
-
-    // Two nested rectangles, regardless of draw order, the resolution must be
-    // deterministic and independent of which was drawn first.
-    fn nested(draw_order: bool) -> Vec<Vec<[f64; 2]>> {
-        let big = rect(-10.0, -10.0, 10.0, 10.0);
-        let small = rect(-5.0, -5.0, 5.0, 5.0);
-        if draw_order {
-            vec![big, small]
-        } else {
-            vec![small, big]
-        }
-    }
-
-    #[test]
-    fn click_inside_small_hatches_only_small() {
-        for order in [true, false] {
-            let rings = resolve_hatch_rings(&nested(order), [0.0, 0.0]).unwrap();
-            // Exactly one ring (no hole) and it is the small rectangle.
-            assert_eq!(rings.len(), 1, "order {order}");
-            assert_eq!(rings[0].len(), 4);
-            assert!((rings[0][0][0] - (-5.0)).abs() < 1e-9, "order {order}");
-        }
-    }
-
-    #[test]
-    fn click_between_hatches_ring_with_hole() {
-        for order in [true, false] {
-            let rings = resolve_hatch_rings(&nested(order), [8.0, 0.0]).unwrap();
-            // Outer ring + the small rectangle as a hole.
-            assert_eq!(rings.len(), 2, "order {order}");
-            // Outer is the big rectangle.
-            assert!((rings[0][0][0] - (-10.0)).abs() < 1e-9, "order {order}");
-            // Hole is the small rectangle.
-            assert!((rings[1][0][0] - (-5.0)).abs() < 1e-9, "order {order}");
-        }
-    }
-
-    /// The boundary sources of closed rings and loose lines, one per outline.
-    fn sources_of(
-        outlines: &[Vec<[f64; 2]>],
-    ) -> rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource> {
-        outlines
-            .iter()
-            .enumerate()
-            .map(|(index, outline)| {
-                let closing = usize::from(outline.len() > 2);
-                let segments: Vec<Line> = outline
-                    .iter()
-                    .copied()
-                    .zip(outline.iter().copied().cycle().skip(1))
-                    .take(outline.len() - 1 + closing)
-                    .map(|(start, end)| Line { start, end })
-                    .collect();
-                let source = crate::scene::BoundarySource {
-                    curves: segments.iter().copied().map(Curve::Line).collect(),
-                    segments,
-                };
-                (Handle::new(1 + index as u64), source)
-            })
-            .collect()
-    }
-
-    fn circle(radius: f64) -> Vec<[f64; 2]> {
-        (0..64)
-            .map(|step| {
-                let (sin, cos) = (step as f64 / 64.0 * std::f64::consts::TAU).sin_cos();
-                [1000.0 + radius * cos, 2000.0 + radius * sin]
-            })
-            .collect()
-    }
-
-    /// Half a ring lies round the half disc that was cut off with it. Both
-    /// meet the cut and share the inner arc, so the half disc is a neighbour.
-    #[test]
-    fn half_a_ring_leaves_out_the_half_disc_beside_it() {
-        let upright = vec![[1000.0, 1994.0], [1000.0, 2006.0]];
-        let flat = vec![[994.0, 2000.0], [1006.0, 2000.0]];
-        for (cut, picks) in [
-            (upright, [[1004.0, 2000.5], [996.0, 2000.5]]),
-            (flat, [[1000.5, 2004.0], [1000.5, 1996.0]]),
-        ] {
-            let sources = sources_of(&[circle(5.0), circle(3.0), cut]);
-            for pick in picks {
-                let faces = crate::scene::boundary_faces_around(&sources, pick, 0.0);
-                for rings in [picked_hatch_rings(&faces, pick), resolve_hatch_rings(&faces, pick)] {
-                    let rings = rings.expect("the pick is inside half the ring");
-                    assert_eq!(rings.len(), 1, "a loop too many for the pick at {pick:?}");
-                    let half_ring = (polygon_area(&circle(5.0)) - polygon_area(&circle(3.0))) / 2.0;
-                    assert!((polygon_area(&rings[0]) - half_ring).abs() < 1e-6);
-                }
-            }
-        }
-    }
-
-    /// An island in two halves is two islands: they touch each other, not the
-    /// outline round them.
-    #[test]
-    fn an_island_cut_in_two_stays_out_of_the_fill() {
-        let around = rect(-10.0, -10.0, 10.0, 10.0);
-        let sources = sources_of(&[around, rect(-4.0, -4.0, 0.0, 4.0), rect(0.0, -4.0, 4.0, 4.0)]);
-        let faces = crate::scene::boundary_faces_around(&sources, [8.0, 0.0], 0.0);
-        let rings = picked_hatch_rings(&faces, [8.0, 0.0]).expect("the pick is inside the outline");
-        assert_eq!(rings.len(), 3);
-    }
-
-    #[test]
-    fn click_outside_returns_none() {
-        assert!(resolve_hatch_rings(&nested(true), [50.0, 50.0]).is_none());
-    }
-
-    #[test]
-    fn hatch_pick_finds_region_and_island_among_far_clutter() {
-        let mut sources = rustc_hash::FxHashMap::default();
-        let mut add_ring = |base: u64, ring: &[[f64; 2]]| {
-            for (index, (start, end)) in ring
-                .iter()
-                .copied()
-                .zip(ring.iter().copied().cycle().skip(1))
-                .take(ring.len())
-                .enumerate()
-            {
-                let segment = Line { start, end };
-                sources.insert(
-                    Handle::new(base + index as u64),
-                    crate::scene::BoundarySource {
-                        segments: vec![segment],
-                        curves: vec![Curve::Line(segment)],
-                    },
-                );
-            }
-        };
-        add_ring(1, &rect(-10.0, -10.0, 10.0, 10.0));
-        add_ring(10, &rect(-2.0, -2.0, 2.0, 2.0));
-        for index in 0..64 {
-            let x = 100.0 + index as f64 * 4.0;
-            let segment = Line {
-                start: [x, 100.0],
-                end: [x + 1.0, 100.0],
-            };
-            sources.insert(
-                Handle::new(100 + index),
-                crate::scene::BoundarySource {
-                    segments: vec![segment],
-                    curves: Vec::new(),
-                },
-            );
-        }
-
-        let mut command = HatchCommand::new(sources, Vec::new(), None, WorkingPlane::default());
-        command.on_point(DVec3::new(5.0, 5.0, 0.0));
-        assert_eq!(command.point_regions.len(), 1);
-        assert_eq!(command.point_regions[0].len(), 2, "outer ring plus island");
-    }
-
-    /// A hatch over many selected outlines reads each boundary source a few
-    /// times. Reading every source again for each outline made HATCH take
-    /// seconds to start on a few thousand selected objects, and four times
-    /// as long for twice as many.
-    #[test]
-    fn hatch_over_many_selected_outlines_reads_each_source_a_few_times() {
-        use document::entities::{LwPolyline, LwVertex};
-        use document::types::Vector2;
-
-        const OUTLINES: usize = 400;
-        let mut scene = crate::scene::Scene::new();
-        let handles: Vec<Handle> = (0..OUTLINES)
-            .map(|index| {
-                let x = (index % 20) as f64 * 10.0;
-                let y = (index / 20) as f64 * 10.0;
-                let mut outline = LwPolyline::new();
-                outline.vertices = [(0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (0.0, 6.0)]
-                    .into_iter()
-                    .map(|(dx, dy)| LwVertex::new(Vector2::new(x + dx, y + dy)))
-                    .collect();
-                outline.is_closed = true;
-                scene.add_entity(EntityType::LwPolyline(outline))
-            })
-            .collect();
-        let plane = WorkingPlane::default();
-        let sources = scene.boundary_sources_on_plane(plane, 1.0e-6);
-        assert_eq!(sources.len(), OUTLINES);
-        let command = HatchCommand::new(sources, handles.clone(), None, plane);
-        assert_eq!(command.object_regions.len(), OUTLINES);
-
-        let examined = || crate::scene::SOURCES_EXAMINED.with(std::cell::Cell::get);
-        let before = examined();
-        let preview = command.hatch_panel().and_then(|c| c.hatch_preview_models()).expect("a hatch preview");
-        let examined = examined() - before;
-
-        // The hatch is the same whatever the search costs: one loop for each
-        // outline, bounded by that outline alone.
-        assert_eq!(preview.len(), 1);
-        let paths = preview[0].boundary_paths.as_ref().expect("boundary paths");
-        assert_eq!(paths.len(), OUTLINES);
-        let mut bounded_by: Vec<Handle> = paths
-            .iter()
-            .map(|path| match path.boundary_handles.as_slice() {
-                [handle] => *handle,
-                other => panic!("a loop bounded by {other:?}"),
-            })
-            .collect();
-        bounded_by.sort_by_key(|handle| handle.value());
-        let mut expected = handles;
-        expected.sort_by_key(|handle| handle.value());
-        assert_eq!(bounded_by, expected);
-
-        assert!(
-            examined <= 40 * OUTLINES,
-            "the hatch read {examined} boundary sources for {OUTLINES} outlines"
-        );
-    }
-
-    #[test]
-    fn three_nested_levels() {
-        let a = rect(-30.0, -30.0, 30.0, 30.0);
-        let b = rect(-15.0, -15.0, 15.0, 15.0);
-        let c = rect(-5.0, -5.0, 5.0, 5.0);
-        // Click in the middle ring (between b and c).
-        let rings = resolve_hatch_rings(&[a.clone(), b.clone(), c.clone()], [10.0, 0.0]).unwrap();
-        assert_eq!(rings.len(), 2, "middle ring fill with inner hole");
-        // Click inside the innermost.
-        let rings = resolve_hatch_rings(&[a, b, c], [0.0, 0.0]).unwrap();
-        assert_eq!(rings.len(), 1, "innermost fill has no hole");
-    }
-
-    #[test]
-    fn click_outer_band_only_direct_child_is_hole() {
-        let a = rect(-30.0, -30.0, 30.0, 30.0);
-        let b = rect(-15.0, -15.0, 15.0, 15.0);
-        let c = rect(-5.0, -5.0, 5.0, 5.0);
-        // Click in the outermost band (between a and b): fill = a with only its
-        // direct child b as a hole. The grandchild c must be excluded — adding
-        // it would flip the innermost square back on under even-odd fill.
-        let rings = resolve_hatch_rings(&[a, b, c], [20.0, 0.0]).unwrap();
-        assert_eq!(rings.len(), 2, "outer band = a with b as its only hole");
-        assert!((rings[0][0][0] - (-30.0)).abs() < 1e-9, "outer ring is a");
-        assert!(
-            (rings[1][0][0] - (-15.0)).abs() < 1e-9,
-            "hole is direct child b"
-        );
-    }
-
-    #[test]
-    fn boundary_region_keeps_a_selected_hole_in_one_entity() {
-        let rings = vec![rect(-10.0, -10.0, 10.0, 10.0), rect(-2.0, -2.0, 2.0, 2.0)];
-        let segments: Vec<Line> = rings
-            .iter()
-            .flat_map(|ring| {
-                ring.iter()
-                    .copied()
-                    .zip(ring.iter().copied().cycle().skip(1))
-                    .take(ring.len())
-                    .map(|(start, end)| Line { start, end })
-            })
-            .collect();
-        let mut sources = rustc_hash::FxHashMap::default();
-        sources.insert(
-            Handle::new(1),
-            crate::scene::BoundarySource {
-                curves: segments.iter().cloned().map(Curve::Line).collect(),
-                segments,
-            },
-        );
-        let mut command = BoundaryCommand::new(sources, Vec::new(), WorkingPlane::default(), 0.0);
-        command.point_regions = vec![rings];
-        command.output_region = true;
-
-        let entities = command.make_entities();
-        let [EntityType::Region(region)] = entities.as_slice() else {
-            panic!("expected one region");
-        };
-        assert_eq!(region.wires.len(), 2);
-    }
-
-    #[test]
-    fn hatch_panel_settings_reach_the_hatch() {
-        let mut command = HatchCommand::new(
-            Default::default(),
-            Vec::new(),
-            None,
-            WorkingPlane::default(),
-        );
-        let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
-        assert_eq!(
-            (settings.fill.clone(), settings.scale),
-            (HatchFill::Solid, 1.0)
-        );
-        settings.fill = HatchFill::Pattern("ANSI37".into());
-        settings.scale = 2.5;
-        settings.angle_deg = 30.0;
-        settings.method = 2;
-        settings.keep_boundaries = true;
-        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
-        // Separate hatches turned on drops keeping boundaries, as at the prompt.
-        let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
-        settings.separate = true;
-        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
-        let settings = command.hatch_panel().and_then(|c| c.hatch_settings()).unwrap();
-        assert_eq!(settings.method, 2);
-        assert!(settings.separate && !settings.keep_boundaries);
-        assert!((settings.angle_deg - 30.0).abs() < 1e-4);
-        let hatch = command.make_hatch(vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]]]);
-        assert_eq!((hatch.name.as_str(), hatch.scale), ("ANSI37", 2.5));
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod typed_unit_tests {

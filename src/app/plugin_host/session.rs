@@ -378,8 +378,54 @@ impl<'a> HostSession<'a> {
             ("CLAYER" | "SNAPANG" | "OSMODE" | "OSNAPZ" | "HPNAME" | "HPSCALE" | "HPANG", _) => {
                 Err(format!("{}: wrong value type", name.to_ascii_uppercase()))
             }
-            _ => Err(format!("unsupported system variable {name:?}")),
+            (_, value) => self.set_variable_in_place(name, value),
         }
+    }
+
+    /// Every other variable SETVAR, COLOR (`CECOLOR`) and LINETYPE (`CELTYPE`)
+    /// set, without the command line: the command that runs, its prompt and
+    /// the text typed so far stay (#6470). No undo step of its own, as for
+    /// `CLAYER`; a plugin's open step holds it.
+    fn set_variable_in_place(
+        &mut self,
+        name: &str,
+        value: HostSettingValue,
+    ) -> Result<HostSettingValue, String> {
+        let name = name.trim().to_ascii_uppercase();
+        let text = match &value {
+            HostSettingValue::Number(number) => number.to_string(),
+            HostSettingValue::Text(text) => text.trim().to_owned(),
+        };
+        if name.is_empty() || name.contains(char::is_whitespace) || text.contains(['\n', '\r']) {
+            return Err(format!("unsupported system variable {name:?}"));
+        }
+        let line = match name.as_str() {
+            "CECOLOR" => format!("COLOR {text}"),
+            "CELTYPE" => format!("LINETYPE SET \"{text}\""),
+            _ => format!("SETVAR {name} {text}"),
+        };
+        self.script_commands_allowed()?;
+        self.script_command_allowed(&line)?;
+        let (app, tab) = (&mut *self.app, self.tab);
+        let command = app.tabs[tab].active_cmd.take();
+        let asked = app.pending.pending_setvar.take();
+        let joined = std::mem::replace(&mut app.graph_undo_open, true);
+        let errors = app.command_line.error_revision;
+        app.command_line.begin_quiet_replay();
+        let task = app.dispatch_families(&line, tab);
+        let known = task.is_some();
+        let _ = app.drive_headless_task(task.unwrap_or_else(iced::Task::none));
+        app.command_line.end_quiet_replay();
+        app.graph_undo_open = joined;
+        app.pending.pending_setvar = asked;
+        app.tabs[tab].active_cmd = command;
+        if !known {
+            return Err(format!("unsupported system variable {name:?}"));
+        }
+        if app.command_line.error_revision != errors {
+            return Err(app.command_line.last_error.clone().unwrap_or_default());
+        }
+        Ok(self.system_variable(&name).unwrap_or(value))
     }
 
     pub fn push_info(&mut self, msg: &str) {

@@ -209,15 +209,21 @@ pub fn printer_report() -> Vec<String> {
     vec![crate::t!("Printing is not available in the web version.").into_owned()]
 }
 
+/// The error code of the Windows call that just failed on this thread.
+#[cfg(target_os = "windows")]
+fn last_error_code() -> u32 {
+    // SAFETY: the call takes nothing and only reads this thread's error code.
+    unsafe { windows_sys::Win32::Foundation::GetLastError() }
+}
+
 /// The Windows default printer, as the spooler names it.
 #[cfg(target_os = "windows")]
 pub fn windows_default_printer() -> std::io::Result<String> {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_FILE_NOT_FOUND};
+    use windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND;
     use windows_sys::Win32::Graphics::Printing::GetDefaultPrinterW;
 
     let mut needed = 0u32;
-    // SAFETY: the first call only asks for the size; the second writes into
-    // a buffer of exactly that size.
+    // SAFETY: a null buffer only asks for the size.
     unsafe { GetDefaultPrinterW(std::ptr::null_mut(), &mut needed) };
     if needed == 0 {
         // Windows answers ERROR_FILE_NOT_FOUND when no printer is the default.
@@ -227,8 +233,9 @@ pub fn windows_default_printer() -> std::io::Result<String> {
         ));
     }
     let mut buf = vec![0u16; needed as usize];
+    // SAFETY: buf holds the `needed` characters the call is told it may write.
     if unsafe { GetDefaultPrinterW(buf.as_mut_ptr(), &mut needed) } == 0 {
-        let code = unsafe { GetLastError() };
+        let code = last_error_code();
         if code == ERROR_FILE_NOT_FOUND {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -275,6 +282,8 @@ pub fn pdf_printto_command() -> Option<String> {
         return None;
     }
     let mut buf = vec![0u16; len as usize];
+    // SAFETY: strings are NUL-terminated and buf holds the `len` characters the
+    // call is told it may write.
     let filled = unsafe {
         AssocQueryStringW(
             ASSOCF_NOTRUNCATE,
@@ -401,7 +410,7 @@ fn windows_printers() -> std::io::Result<Vec<String>> {
 
 #[cfg(target_os = "windows")]
 fn enumerate_printers(flags: u32) -> std::io::Result<Vec<String>> {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER};
+    use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
     use windows_sys::Win32::Graphics::Printing::EnumPrintersW;
 
     let mut bytes_needed = 0;
@@ -432,7 +441,7 @@ fn enumerate_printers(flags: u32) -> std::io::Result<Vec<String>> {
         if success != 0 {
             return windows_printer_names(&buffer, printer_count as usize);
         }
-        let error = unsafe { GetLastError() };
+        let error = last_error_code();
         if error != ERROR_INSUFFICIENT_BUFFER || bytes_needed <= buffer_bytes {
             return Err(std::io::Error::from_raw_os_error(error as i32));
         }
@@ -940,9 +949,9 @@ pub fn windows_printer_media(
             .collect()
     };
     let device_wide = wide(printer.trim());
-    // SAFETY: the device name is NUL-terminated; a null output buffer asks
-    // for the count only.
     let count = |capability: u16| -> Option<usize> {
+        // SAFETY: the device name is NUL-terminated; a null output buffer asks
+        // for the count only.
         let n = unsafe {
             DeviceCapabilitiesW(
                 device_wide.as_ptr(),
@@ -1010,6 +1019,7 @@ pub fn windows_printer_media(
             // SAFETY: the buffer holds at least a public DEVMODEW.
             let dm = unsafe { &*(buf.as_ptr() as *const DEVMODEW) };
             let fields = dm.dmFields;
+            // SAFETY: every member of the union is plain integers, valid for any bits.
             let paper = unsafe { dm.Anonymous1.Anonymous1 };
             let id = (fields & DM_PAPERSIZE != 0).then_some(paper.dmPaperSize as u16);
             let size = (fields & DM_PAPERWIDTH != 0 && fields & DM_PAPERLENGTH != 0).then_some((
@@ -1049,6 +1059,7 @@ pub fn windows_printer_media(
             dpi_x: caps(LOGPIXELSX),
             dpi_y: caps(LOGPIXELSY),
         };
+        // SAFETY: hdc was created above and is not used after this.
         unsafe { DeleteDC(hdc) };
         crate::output::windows_media::device_margins_mm(&sample)
     };
@@ -1082,6 +1093,7 @@ fn default_sheet_fits(printer: &str, w_mm: f64, h_mm: f64) -> bool {
     let landscape = with_printer_devmode(&device_wide, |_, _| true).is_some_and(|buf| {
         // SAFETY: the buffer holds at least a public DEVMODEW.
         let dm = unsafe { &*(buf.as_ptr() as *const DEVMODEW) };
+        // SAFETY: every member of the union is plain integers, valid for any bits.
         let orientation = unsafe { dm.Anonymous1.Anonymous1.dmOrientation };
         dm.dmFields & DM_ORIENTATION != 0 && orientation == DMORIENT_LANDSCAPE as i16
     });
@@ -1102,15 +1114,10 @@ fn gdi_raster_print(
     job_name: &str,
 ) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Graphics::Gdi::{
-        CreateDCW, DeleteDC, GetDeviceCaps, ResetDCW, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DEVMODEW, DIB_RGB_COLORS, HORZRES, LOGPIXELSX,
-        LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY,
-        VERTRES,
-    };
-    // windows-sys 0.61 groups the spooler-document calls (StartDoc/StartPage/
-    // EndPage/EndDoc/DOCINFOW) under Storage::Xps, not Graphics::Gdi.
-    use windows_sys::Win32::Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW};
+    use windows_sys::Win32::Graphics::Gdi::{CreateDCW, DeleteDC, ResetDCW, DEVMODEW};
+    // windows-sys 0.61 groups the spooler-document calls (StartDoc/EndDoc/
+    // DOCINFOW) under Storage::Xps, not Graphics::Gdi.
+    use windows_sys::Win32::Storage::Xps::{EndDoc, StartDocW, DOCINFOW};
 
     let wide = |s: &str| -> Vec<u16> {
         std::ffi::OsStr::new(s)
@@ -1193,9 +1200,7 @@ fn gdi_raster_print(
         };
         // SAFETY: info and its strings outlive every StartDoc/EndDoc call here.
         if unsafe { StartDocW(hdc, &info) } <= 0 {
-            return Err(format!("Print job could not start (code {}).", unsafe {
-                windows_sys::Win32::Foundation::GetLastError()
-            }));
+            return Err(format!("Print job could not start (code {}).", last_error_code()));
         }
         // The whole set once per copy, each page on a sheet of its own size.
         let mut first = Some(first);
@@ -1212,116 +1217,16 @@ fn gdi_raster_print(
                 }
                 dc_sheet = (page.width, page.height);
             }
-            // SAFETY: hdc is a valid printer DC; each capability is a documented index.
-            let caps = |index: u32| unsafe { GetDeviceCaps(hdc, index as i32) };
-            let (page_w, page_h) = (caps(HORZRES), caps(VERTRES));
-            let (dpi_x, dpi_y) = (caps(LOGPIXELSX), caps(LOGPIXELSY));
-            let (offset_x, offset_y) = (caps(PHYSICALOFFSETX), caps(PHYSICALOFFSETY));
-            let (physical_w, physical_h) = (caps(PHYSICALWIDTH), caps(PHYSICALHEIGHT));
-            if page_w <= 0 || page_h <= 0 {
-                return Err("Printer reported no printable area.".into());
-            }
-
-            // BGRA, top-down — what StretchDIBits expects for BI_RGB 32bpp.
-            let mut bgra = page.pixels.as_ref().clone();
-            for px in bgra.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-
-            let mut src_w = page.width;
-            let mut src_h = page.height;
-            // Drivers whose DEVMODE could not be set (v4 class drivers may fail
-            // the DocumentProperties query) keep their default orientation. When
-            // that mismatches the plot sheet, rotating the raster 90° keeps the
-            // plot at full size on the page instead of shrinking it to fit.
-            if (page_w > page_h) != (src_w > src_h) {
-                bgra = rotate_rgba90(&bgra, src_w, src_h);
-                std::mem::swap(&mut src_w, &mut src_h);
-            }
-
-            // The raster is the whole sheet, and the plot already sits inside
-            // the printer's margins on it: print it at true size, its corner on
-            // the paper's corner, so 1:1 measures 1:1 on paper (#1651). The DC's
-            // origin is the printable area's corner. A sheet larger than the
-            // paper the driver took is fitted inside the printable area instead.
-            let true_w = (f64::from(src_w) * f64::from(dpi_x) / f64::from(GDI_PRINT_DPI)) as i32;
-            let true_h = (f64::from(src_h) * f64::from(dpi_y) / f64::from(GDI_PRINT_DPI)) as i32;
-            let fits_paper = dpi_x > 0
-                && dpi_y > 0
-                && f64::from(true_w) <= f64::from(physical_w) * 1.01
-                && f64::from(true_h) <= f64::from(physical_h) * 1.01;
-            let (draw_w, draw_h, x, y) = if fits_paper {
-                (true_w.max(1), true_h.max(1), -offset_x, -offset_y)
-            } else {
-                let fit_w = f64::from(page_w) / f64::from(src_w);
-                let fit_h = f64::from(page_h) / f64::from(src_h);
-                let scale = fit_w.min(fit_h);
-                let draw_w = (f64::from(src_w) * scale).max(1.0) as i32;
-                let draw_h = (f64::from(src_h) * scale).max(1.0) as i32;
-                (draw_w, draw_h, (page_w - draw_w) / 2, (page_h - draw_h) / 2)
-            };
-
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: src_w as i32,
-                    // Negative height: top-down rows, no vertical flip needed.
-                    biHeight: -(src_h as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    biSizeImage: bgra.len() as u32,
-                    ..Default::default()
-                },
-                bmiColors: [Default::default()],
-            };
-            if unsafe { StartPage(hdc) } <= 0 {
-                return Err(format!("Could not start a print page (code {}).", unsafe {
-                    windows_sys::Win32::Foundation::GetLastError()
-                }));
-            }
-            // StartPage resets DC attributes, so the stretch mode is set per page.
-            unsafe { SetStretchBltMode(hdc, COLORONCOLOR) };
-            let drawn = unsafe {
-                StretchDIBits(
-                    hdc,
-                    x,
-                    y,
-                    draw_w,
-                    draw_h,
-                    0,
-                    0,
-                    src_w as i32,
-                    src_h as i32,
-                    bgra.as_ptr().cast(),
-                    &bmi,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                )
-            };
-            // Failure returns GDI_ERROR (-1); a successful draw returns the
-            // source height it copied (>= 0, 0 only for zero-height pages).
-            if drawn < 0 {
-                return Err(format!(
-                    "Drawing to the printer failed (code {}).",
-                    unsafe { windows_sys::Win32::Foundation::GetLastError() }
-                ));
-            }
-            if unsafe { EndPage(hdc) } <= 0 {
-                return Err(format!(
-                    "Could not finish a print page (code {}).",
-                    unsafe { windows_sys::Win32::Foundation::GetLastError() }
-                ));
-            }
+            // SAFETY: hdc is a valid printer DC whose document was started above.
+            unsafe { gdi_print_page(hdc, &page) }?;
             // The only page of a job with copies is not rasterised again.
             if count == 1 {
                 first = Some(page);
             }
         }
+        // SAFETY: hdc is a valid printer DC with the document started above.
         if unsafe { EndDoc(hdc) } <= 0 {
-            return Err(format!("Print job could not complete (code {}).", unsafe {
-                windows_sys::Win32::Foundation::GetLastError()
-            }));
+            return Err(format!("Print job could not complete (code {}).", last_error_code()));
         }
         Ok(())
     })();
@@ -1329,6 +1234,124 @@ fn gdi_raster_print(
     // SAFETY: the DC was created above and used only on this thread.
     unsafe { DeleteDC(hdc) };
     result
+}
+
+/// Print one rasterised sheet of a direct print as a page of its document.
+///
+/// # Safety
+///
+/// `hdc` must be a valid printer DC with a document started and no page open.
+#[cfg(target_os = "windows")]
+unsafe fn gdi_print_page(
+    hdc: windows_sys::Win32::Graphics::Gdi::HDC,
+    page: &crate::scene::model::pdf_raster::PdfPage,
+) -> Result<(), String> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        COLORONCOLOR, DIB_RGB_COLORS, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT,
+        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, VERTRES,
+    };
+    use windows_sys::Win32::Storage::Xps::{EndPage, StartPage};
+
+    // SAFETY: the caller's DC is valid; each capability is a documented index.
+    let caps = |index: u32| unsafe { GetDeviceCaps(hdc, index as i32) };
+    let (page_w, page_h) = (caps(HORZRES), caps(VERTRES));
+    let (dpi_x, dpi_y) = (caps(LOGPIXELSX), caps(LOGPIXELSY));
+    let (offset_x, offset_y) = (caps(PHYSICALOFFSETX), caps(PHYSICALOFFSETY));
+    let (physical_w, physical_h) = (caps(PHYSICALWIDTH), caps(PHYSICALHEIGHT));
+    if page_w <= 0 || page_h <= 0 {
+        return Err("Printer reported no printable area.".into());
+    }
+
+    // BGRA, top-down — what StretchDIBits expects for BI_RGB 32bpp.
+    let mut bgra = page.pixels.as_ref().clone();
+    for px in bgra.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+
+    let mut src_w = page.width;
+    let mut src_h = page.height;
+    // Drivers whose DEVMODE could not be set (v4 class drivers may fail
+    // the DocumentProperties query) keep their default orientation. When
+    // that mismatches the plot sheet, rotating the raster 90° keeps the
+    // plot at full size on the page instead of shrinking it to fit.
+    if (page_w > page_h) != (src_w > src_h) {
+        bgra = rotate_rgba90(&bgra, src_w, src_h);
+        std::mem::swap(&mut src_w, &mut src_h);
+    }
+
+    // The raster is the whole sheet, and the plot already sits inside
+    // the printer's margins on it: print it at true size, its corner on
+    // the paper's corner, so 1:1 measures 1:1 on paper (#1651). The DC's
+    // origin is the printable area's corner. A sheet larger than the
+    // paper the driver took is fitted inside the printable area instead.
+    let true_w = (f64::from(src_w) * f64::from(dpi_x) / f64::from(GDI_PRINT_DPI)) as i32;
+    let true_h = (f64::from(src_h) * f64::from(dpi_y) / f64::from(GDI_PRINT_DPI)) as i32;
+    let fits_paper = dpi_x > 0
+        && dpi_y > 0
+        && f64::from(true_w) <= f64::from(physical_w) * 1.01
+        && f64::from(true_h) <= f64::from(physical_h) * 1.01;
+    let (draw_w, draw_h, x, y) = if fits_paper {
+        (true_w.max(1), true_h.max(1), -offset_x, -offset_y)
+    } else {
+        let fit_w = f64::from(page_w) / f64::from(src_w);
+        let fit_h = f64::from(page_h) / f64::from(src_h);
+        let scale = fit_w.min(fit_h);
+        let draw_w = (f64::from(src_w) * scale).max(1.0) as i32;
+        let draw_h = (f64::from(src_h) * scale).max(1.0) as i32;
+        (draw_w, draw_h, (page_w - draw_w) / 2, (page_h - draw_h) / 2)
+    };
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: src_w as i32,
+            // Negative height: top-down rows, no vertical flip needed.
+            biHeight: -(src_h as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            biSizeImage: bgra.len() as u32,
+            ..Default::default()
+        },
+        bmiColors: [Default::default()],
+    };
+    // SAFETY: the caller's DC has a document started and no page open.
+    if unsafe { StartPage(hdc) } <= 0 {
+        return Err(format!("Could not start a print page (code {}).", last_error_code()));
+    }
+    // StartPage resets DC attributes, so the stretch mode is set per page.
+    // SAFETY: hdc is a valid DC and the mode a documented one.
+    unsafe { SetStretchBltMode(hdc, COLORONCOLOR) };
+    // SAFETY: bgra holds the src_w x src_h rows of 32-bit pixels that bmi
+    // describes, and both outlive the call.
+    let drawn = unsafe {
+        StretchDIBits(
+            hdc,
+            x,
+            y,
+            draw_w,
+            draw_h,
+            0,
+            0,
+            src_w as i32,
+            src_h as i32,
+            bgra.as_ptr().cast(),
+            &bmi,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        )
+    };
+    // Failure returns GDI_ERROR (-1); a successful draw returns the
+    // source height it copied (>= 0, 0 only for zero-height pages).
+    if drawn < 0 {
+        return Err(format!("Drawing to the printer failed (code {}).", last_error_code()));
+    }
+    // SAFETY: the page was started above on the same DC.
+    if unsafe { EndPage(hdc) } <= 0 {
+        return Err(format!("Could not finish a print page (code {}).", last_error_code()));
+    }
+    Ok(())
 }
 
 /// Open a file with the OS default application (used for print preview).
@@ -1393,7 +1416,7 @@ mod preview_isolation_tests {
 fn shell_print_to(path: &std::path::Path, printer: &str, copies: u32) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_ASSOCIATION};
+    use windows_sys::Win32::Foundation::ERROR_NO_ASSOCIATION;
     use windows_sys::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SE_ERR_NOASSOC, SHELLEXECUTEINFOW,
     };
@@ -1420,7 +1443,7 @@ fn shell_print_to(path: &std::path::Path, printer: &str, copies: u32) -> Result<
             let code = if (1..=32).contains(&shell_code) {
                 shell_code as u32
             } else {
-                unsafe { GetLastError() }
+                last_error_code()
             };
             if code == SE_ERR_NOASSOC || code == ERROR_NO_ASSOCIATION {
                 return Err("Windows has no PDF application registered with Print support.".into());
@@ -1582,99 +1605,105 @@ fn dispatch_to_printer_opts(path: &std::path::Path, opts: &PrintOptions) -> Resu
 
     #[cfg(not(target_os = "windows"))]
     {
-        let validated_printer = opts
-            .printer
-            .as_deref()
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(validate_unix_printer_name)
-            .transpose()?;
-        let path_str = path.to_string_lossy();
-        let mut cmd = std::process::Command::new("lp");
-        if let Some(p) = validated_printer {
-            cmd.arg("-d").arg(p);
-        }
-        let copies = opts.copies.max(1);
-        if copies > 1 {
-            cmd.arg("-n").arg(copies.to_string());
-        }
-        if let Some(q) = opts.quality.as_deref() {
-            // CUPS print-quality: 3 = draft, 4 = normal, 5 = high / best.
-            let pq = match q {
-                "Low" => "3",
-                "High" => "5",
-                _ => "4",
-            };
-            cmd.arg("-o").arg(format!("print-quality={pq}"));
-        }
-        // The driver's own options, exactly as the PPD names them.
-        for (key, value) in &opts.driver_options {
-            validate_cups_driver_option(key, value)?;
-            cmd.arg("-o").arg(format!("{key}={value}"));
-        }
-        // A job without a media keeps the queue's default sheet and shrinks
-        // an A3 plot onto A4 (#4765); a sheet picked in the driver options wins.
-        if let Some((w, h)) = opts.sheet_mm {
-            if !opts
-                .driver_options
-                .iter()
-                .any(|(key, _)| matches!(key.as_str(), "media" | "PageSize" | "PageRegion"))
-            {
-                cmd.arg("-o").arg(format!("media={}", cups_media_keyword(w, h)));
-            }
-        }
-        // The plot PDF is already the sheet at size; a driver default of
-        // fitting it into the printable area shrinks a 1:1 plot (#1651).
+        dispatch_to_cups(path, opts)
+    }
+}
+
+/// Queue a PDF with `lp`, or with `lpr` where `lp` does not take it.
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+fn dispatch_to_cups(path: &std::path::Path, opts: &PrintOptions) -> Result<String, String> {
+    let validated_printer = opts
+        .printer
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(validate_unix_printer_name)
+        .transpose()?;
+    let path_str = path.to_string_lossy();
+    let mut cmd = std::process::Command::new("lp");
+    if let Some(p) = validated_printer {
+        cmd.arg("-d").arg(p);
+    }
+    let copies = opts.copies.max(1);
+    if copies > 1 {
+        cmd.arg("-n").arg(copies.to_string());
+    }
+    if let Some(q) = opts.quality.as_deref() {
+        // CUPS print-quality: 3 = draft, 4 = normal, 5 = high / best.
+        let pq = match q {
+            "Low" => "3",
+            "High" => "5",
+            _ => "4",
+        };
+        cmd.arg("-o").arg(format!("print-quality={pq}"));
+    }
+    // The driver's own options, exactly as the PPD names them.
+    for (key, value) in &opts.driver_options {
+        validate_cups_driver_option(key, value)?;
+        cmd.arg("-o").arg(format!("{key}={value}"));
+    }
+    // A job without a media keeps the queue's default sheet and shrinks
+    // an A3 plot onto A4 (#4765); a sheet picked in the driver options wins.
+    if let Some((w, h)) = opts.sheet_mm {
         if !opts
             .driver_options
             .iter()
-            .any(|(key, _)| key == "print-scaling")
+            .any(|(key, _)| matches!(key.as_str(), "media" | "PageSize" | "PageRegion"))
         {
-            cmd.arg("-o").arg("print-scaling=none");
+            cmd.arg("-o").arg(format!("media={}", cups_media_keyword(w, h)));
         }
-        let lp_result = cmd.arg("--").arg(path_str.as_ref()).output();
-        if let Ok(out) = &lp_result {
-            if !out.status.success() {
-                // Continue to the lpr fallback below.
-            } else {
-                let msg = String::from_utf8_lossy(&out.stdout);
-                let printer = msg
-                    .split_whitespace()
-                    .find(|w| w.contains('-'))
-                    .unwrap_or("printer")
-                    .to_string();
-                return Ok(printer);
-            }
-        }
-
-        let mut fallback = std::process::Command::new("lpr");
-        if let Some(printer) = validated_printer {
-            fallback.arg("-P").arg(printer);
-        }
-        if copies > 1 {
-            fallback.arg(format!("-#{copies}"));
-        }
-        let out = fallback
-            .arg("--")
-            .arg(path_str.as_ref())
-            .output()
-            .map_err(|error| match lp_result {
-                Ok(ref lp) => format!(
-                    "lp failed: {}; lpr could not launch: {error}",
-                    String::from_utf8_lossy(&lp.stderr)
-                ),
-                Err(ref lp) => format!("lp could not launch: {lp}; lpr could not launch: {error}"),
-            })?;
-        if out.status.success() {
-            Ok(validated_printer
-                .map(str::to_string)
-                .unwrap_or_else(|| "default printer".into()))
+    }
+    // The plot PDF is already the sheet at size; a driver default of
+    // fitting it into the printable area shrinks a 1:1 plot (#1651).
+    if !opts
+        .driver_options
+        .iter()
+        .any(|(key, _)| key == "print-scaling")
+    {
+        cmd.arg("-o").arg("print-scaling=none");
+    }
+    let lp_result = cmd.arg("--").arg(path_str.as_ref()).output();
+    if let Ok(out) = &lp_result {
+        if !out.status.success() {
+            // Continue to the lpr fallback below.
         } else {
-            Err(format!(
-                "lpr failed: {}",
-                String::from_utf8_lossy(&out.stderr)
-            ))
+            let msg = String::from_utf8_lossy(&out.stdout);
+            let printer = msg
+                .split_whitespace()
+                .find(|w| w.contains('-'))
+                .unwrap_or("printer")
+                .to_string();
+            return Ok(printer);
         }
+    }
+
+    let mut fallback = std::process::Command::new("lpr");
+    if let Some(printer) = validated_printer {
+        fallback.arg("-P").arg(printer);
+    }
+    if copies > 1 {
+        fallback.arg(format!("-#{copies}"));
+    }
+    let out = fallback
+        .arg("--")
+        .arg(path_str.as_ref())
+        .output()
+        .map_err(|error| match lp_result {
+            Ok(ref lp) => format!(
+                "lp failed: {}; lpr could not launch: {error}",
+                String::from_utf8_lossy(&lp.stderr)
+            ),
+            Err(ref lp) => format!("lp could not launch: {lp}; lpr could not launch: {error}"),
+        })?;
+    if out.status.success() {
+        Ok(validated_printer
+            .map(str::to_string)
+            .unwrap_or_else(|| "default printer".into()))
+    } else {
+        Err(format!(
+            "lpr failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ))
     }
 }
 

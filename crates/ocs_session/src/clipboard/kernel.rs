@@ -596,9 +596,56 @@ pub fn merge_block_defs(
         }
         import_block_def_graph(doc, def, &records);
     }
-    let pairs: Vec<Copy> = created.iter().flat_map(|def| def_copies(doc, def)).collect();
-    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
+    settle_block_defs(doc, &created, toolset);
     created.len()
+}
+
+/// Settle the architectural objects (walls, their openings and tags) among the
+/// members of `defs`, the definitions just brought in here.
+pub fn settle_block_defs(
+    doc: &mut document::Document,
+    defs: &[&super::BlockDef],
+    toolset: &ocs_model::entities::arch::Carried,
+) {
+    let pairs: Vec<Copy> = defs.iter().flat_map(|def| def_copies(doc, def)).collect();
+    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
+}
+
+/// Finish the definitions just brought in here, once every record exists: their
+/// members take this drawing's blocks and styles, and they carry their fields,
+/// parameters and states. What `redefined` had of those goes. `added_dim_styles`
+/// is what [`merge_table_records`] returned.
+pub fn finish_block_defs(
+    doc: &mut document::Document,
+    deps: &super::ClipboardDeps,
+    created: &[&super::BlockDef],
+    redefined: Option<&super::BlockDef>,
+    added_dim_styles: &[String],
+) {
+    let records = block_record_map(doc, &deps.blocks);
+    if let Some(&record) = redefined.and_then(|def| records.get(&def.source)) {
+        crate::block_authoring::detach_graph(doc, record);
+    }
+    let named_here = merge_mleader_styles(doc, deps);
+    let brought: Vec<_> = created.iter().copied().chain(redefined).collect();
+    for def in &brought {
+        let Some(&record) = records.get(&def.source) else {
+            continue;
+        };
+        for member in crate::block_authoring::members(doc, record) {
+            let Some(entity) = doc.get_entity_mut(member) else {
+                continue;
+            };
+            remap_mleader(entity, &named_here);
+            remap_insert_attributes(entity, &named_here);
+            if let document::EntityType::Table(table) = entity {
+                remap_table_cell_blocks(table, &records);
+            }
+        }
+        import_block_def_graph(doc, def, &records);
+    }
+    settle_block_defs(doc, &brought, &deps.toolset);
+    repoint_added_dim_style_blocks(doc, deps, added_dim_styles);
 }
 
 /// The members of `def` with the ones made from them here.
@@ -791,35 +838,7 @@ pub fn paste_entities_kernel(
                 crate::entities::dispatch::apply_transform(&mut entity, t);
             }
             crate::entities::dimension::clear_dim_picture_placement(&mut entity);
-            // Same `*D`-block re-point as `finalize_paste` (#290, #161): the
-            // baked dimension geometry lives in WCS, so the paste gets its own
-            // transformed copy of the snapshotted block.
-            if let document::EntityType::Dimension(d) = &entity {
-                let bn = d.base().block_name.clone();
-                if !bn.trim().is_empty() {
-                    if let Some(subs) = deps
-                        .dim_blocks
-                        .iter()
-                        .find(|b| b.name.eq_ignore_ascii_case(&bn))
-                        .map(|def| def.entities.clone())
-                    {
-                        let mut subs = subs;
-                        if let Some(placement) = &picture_placement {
-                            for sub in &mut subs {
-                                crate::entities::dispatch::apply_transform(sub, placement);
-                            }
-                        }
-                        let bt = translate.cloned().unwrap_or(
-                            crate::entities::transform::EntityTransform::Translate(glam::DVec3::ZERO),
-                        );
-                        if let Some(new_bn) = define_transformed_block_doc(doc, &subs, &bt) {
-                            if let document::EntityType::Dimension(d) = &mut entity {
-                                d.base_mut().block_name = new_bn;
-                            }
-                        }
-                    }
-                }
-            }
+            paste_dimension_block(doc, &mut entity, deps, picture_placement.as_ref(), translate);
             let source = entity.common().handle;
             let is_table = matches!(entity, document::EntityType::Table(_));
             let pasted = add_entity_clone_doc(doc, entity, space);
@@ -852,59 +871,7 @@ pub fn paste_entities_kernel(
         .map(|(entity, new)| Copy::Entity(entity, *new))
         .collect();
     let fields_before: rustc_hash::FxHashSet<Handle> = doc.fields.keys().copied().collect();
-    for cap in &deps.ext_objects {
-        let Some(&new_entity) = by_index.get(cap.entity_index) else {
-            continue;
-        };
-        if new_entity.is_null() {
-            continue;
-        }
-        if let Some(attr_index) = cap.attribute_index {
-            let Some(new_attr_handle) = (match doc.get_entity(new_entity) {
-                Some(document::EntityType::Insert(ins)) => {
-                    ins.attributes.get(attr_index).map(|a| a.common.handle)
-                }
-                _ => None,
-            }) else {
-                continue;
-            };
-            if let Some(new_root) =
-                recreate_ext_subtree(doc, cap, Some(new_attr_handle), &records)
-            {
-                let copied_attr = match doc.get_entity_mut(new_entity) {
-                    Some(document::EntityType::Insert(ins)) => {
-                        if let Some(att) = ins.attributes.get_mut(attr_index) {
-                            att.common.xdictionary_handle = Some(new_root);
-                            Some(att.clone())
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
-                };
-                if let Some(attribute) = copied_attr {
-                    crate::annotative::translate_insert_attribute_contexts(
-                        doc,
-                        &attribute,
-                        annotation_delta,
-                    );
-                }
-            }
-            continue;
-        }
-        if let Some((new_root, copies)) = recreate_ext_objects(doc, cap, Some(new_entity), &records) {
-            toolset_copies.extend(copies);
-            if let Some(e) = doc.get_entity_mut(new_entity) {
-                e.common_mut().xdictionary_handle = Some(new_root);
-            }
-            crate::annotative::translate_annotation_contexts(
-                doc,
-                new_entity,
-                annotation_delta,
-            );
-            crate::entities::property_sets::paste(doc, new_entity, &cap.property_sets);
-        }
-    }
+    toolset_copies.extend(paste_ext_objects(doc, deps, &by_index, &records, annotation_delta));
 
     // Source handles map one-to-one to the freshly pasted handles; reconnect
     // LEADER -> copied annotation through the map (the
@@ -936,6 +903,121 @@ pub fn paste_entities_kernel(
         .copied()
         .collect();
     crate::copy_entities::remap_copied_xdict_cross_refs(doc, &handle_map, &pasted_fields);
+    relink_pasted_leaders(doc, entities, &handle_map);
+    (by_index, handle_map)
+}
+
+/// Same `*D`-block re-point as `finalize_paste` (#290, #161): the baked
+/// dimension geometry lives in WCS, so a pasted dimension gets its own
+/// transformed copy of the snapshotted block.
+fn paste_dimension_block(
+    doc: &mut document::Document,
+    entity: &mut document::EntityType,
+    deps: &super::ClipboardDeps,
+    picture_placement: Option<&crate::entities::transform::EntityTransform>,
+    translate: Option<&crate::entities::transform::EntityTransform>,
+) {
+    if let document::EntityType::Dimension(d) = &*entity {
+        let bn = d.base().block_name.clone();
+        if !bn.trim().is_empty() {
+            if let Some(subs) = deps
+                .dim_blocks
+                .iter()
+                .find(|b| b.name.eq_ignore_ascii_case(&bn))
+                .map(|def| def.entities.clone())
+            {
+                let mut subs = subs;
+                if let Some(placement) = picture_placement {
+                    for sub in &mut subs {
+                        crate::entities::dispatch::apply_transform(sub, placement);
+                    }
+                }
+                let bt = translate.cloned().unwrap_or(
+                    crate::entities::transform::EntityTransform::Translate(glam::DVec3::ZERO),
+                );
+                if let Some(new_bn) = define_transformed_block_doc(doc, &subs, &bt) {
+                    if let document::EntityType::Dimension(d) = entity {
+                        d.base_mut().block_name = new_bn;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Recreate each captured extension dictionary under its pasted entity or
+/// attribute. Returns the copies whose toolset records are still to settle.
+fn paste_ext_objects<'a>(
+    doc: &mut document::Document,
+    deps: &'a super::ClipboardDeps,
+    by_index: &[Handle],
+    records: &std::collections::HashMap<Handle, Handle>,
+    annotation_delta: glam::DVec3,
+) -> Vec<Copy<'a>> {
+    let mut toolset_copies = Vec::new();
+    for cap in &deps.ext_objects {
+        let Some(&new_entity) = by_index.get(cap.entity_index) else {
+            continue;
+        };
+        if new_entity.is_null() {
+            continue;
+        }
+        if let Some(attr_index) = cap.attribute_index {
+            let Some(new_attr_handle) = (match doc.get_entity(new_entity) {
+                Some(document::EntityType::Insert(ins)) => {
+                    ins.attributes.get(attr_index).map(|a| a.common.handle)
+                }
+                _ => None,
+            }) else {
+                continue;
+            };
+            if let Some(new_root) =
+                recreate_ext_subtree(doc, cap, Some(new_attr_handle), records)
+            {
+                let copied_attr = match doc.get_entity_mut(new_entity) {
+                    Some(document::EntityType::Insert(ins)) => {
+                        if let Some(att) = ins.attributes.get_mut(attr_index) {
+                            att.common.xdictionary_handle = Some(new_root);
+                            Some(att.clone())
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(attribute) = copied_attr {
+                    crate::annotative::translate_insert_attribute_contexts(
+                        doc,
+                        &attribute,
+                        annotation_delta,
+                    );
+                }
+            }
+            continue;
+        }
+        if let Some((new_root, copies)) = recreate_ext_objects(doc, cap, Some(new_entity), records) {
+            toolset_copies.extend(copies);
+            if let Some(e) = doc.get_entity_mut(new_entity) {
+                e.common_mut().xdictionary_handle = Some(new_root);
+            }
+            crate::annotative::translate_annotation_contexts(
+                doc,
+                new_entity,
+                annotation_delta,
+            );
+            crate::entities::property_sets::paste(doc, new_entity, &cap.property_sets);
+        }
+    }
+    toolset_copies
+}
+
+/// Reconnect each pasted LEADER to its pasted annotation, or to none when the
+/// annotation was not pasted with it.
+fn relink_pasted_leaders(
+    doc: &mut document::Document,
+    entities: &[document::EntityType],
+    handle_map: &rustc_hash::FxHashMap<Handle, Handle>,
+) {
     let leader_links: Vec<(Handle, Handle)> = entities
         .iter()
         .filter_map(|source| {
@@ -955,7 +1037,6 @@ pub fn paste_entities_kernel(
             leader.annotation_handle = annotation_handle;
         }
     }
-    (by_index, handle_map)
 }
 
 /// Document-level clone-add: the `&mut Document` half of
@@ -1237,57 +1318,7 @@ pub fn remap_object(
             }
         }
         ObjectType::ObjectContextData(context) => {
-            context.handle = new_handle;
-            context.owner_handle = map(context.owner_handle);
-            for reactor in &mut context.reactors {
-                *reactor = map(*reactor);
-            }
-            if let Some(dictionary) = &mut context.xdictionary_handle {
-                *dictionary = map(*dictionary);
-            }
-            context.scale = map(context.scale);
-            match &mut context.kind {
-                document::objects::ObjectContextKind::Dim(dimension) => {
-                    dimension.block = map(dimension.block);
-                }
-                document::objects::ObjectContextKind::HatchView(hatch) => {
-                    hatch.view = map(hatch.view);
-                }
-                document::objects::ObjectContextKind::MTextAttribute(attribute) => {
-                    if let Some(embedded) = &mut attribute.context {
-                        embedded.owner_handle = map(embedded.owner_handle);
-                        for reactor in &mut embedded.reactors {
-                            *reactor = map(*reactor);
-                        }
-                        if let Some(dictionary) = &mut embedded.xdictionary_handle {
-                            *dictionary = map(*dictionary);
-                        }
-                        embedded.scale = map(embedded.scale);
-                    }
-                }
-                document::objects::ObjectContextKind::MLeader(mleader) => {
-                    if let Some(handle) = &mut mleader.text_style_handle {
-                        *handle = map(*handle);
-                    }
-                    if let Some(handle) = &mut mleader.block_content_handle {
-                        *handle = map(*handle);
-                    }
-                    if let Some(handle) = &mut mleader.scale_handle {
-                        *handle = map(*handle);
-                    }
-                    for root in &mut mleader.leader_roots {
-                        for line in &mut root.lines {
-                            if let Some(handle) = &mut line.line_type_handle {
-                                *handle = map(*handle);
-                            }
-                            if let Some(handle) = &mut line.arrowhead_handle {
-                                *handle = map(*handle);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
+            remap_context_data(context, new_handle, remap);
         }
         ObjectType::DynamicBlock(object) => {
             object.handle = new_handle;
@@ -1317,6 +1348,66 @@ pub fn remap_object(
         // Other leaf object kinds don't appear in an entity xdictionary; if one
         // does, it's inserted with the fresh handle below via the caller's key,
         // but its internal owner is left as-is (best effort).
+        _ => {}
+    }
+}
+
+/// [`remap_object`] for one annotation scale's own representation of an entity.
+fn remap_context_data(
+    context: &mut document::objects::ObjectContextData,
+    new_handle: Handle,
+    remap: &std::collections::HashMap<Handle, Handle>,
+) {
+    let map = |h: Handle| remap.get(&h).copied().unwrap_or(h);
+    context.handle = new_handle;
+    context.owner_handle = map(context.owner_handle);
+    for reactor in &mut context.reactors {
+        *reactor = map(*reactor);
+    }
+    if let Some(dictionary) = &mut context.xdictionary_handle {
+        *dictionary = map(*dictionary);
+    }
+    context.scale = map(context.scale);
+    match &mut context.kind {
+        document::objects::ObjectContextKind::Dim(dimension) => {
+            dimension.block = map(dimension.block);
+        }
+        document::objects::ObjectContextKind::HatchView(hatch) => {
+            hatch.view = map(hatch.view);
+        }
+        document::objects::ObjectContextKind::MTextAttribute(attribute) => {
+            if let Some(embedded) = &mut attribute.context {
+                embedded.owner_handle = map(embedded.owner_handle);
+                for reactor in &mut embedded.reactors {
+                    *reactor = map(*reactor);
+                }
+                if let Some(dictionary) = &mut embedded.xdictionary_handle {
+                    *dictionary = map(*dictionary);
+                }
+                embedded.scale = map(embedded.scale);
+            }
+        }
+        document::objects::ObjectContextKind::MLeader(mleader) => {
+            if let Some(handle) = &mut mleader.text_style_handle {
+                *handle = map(*handle);
+            }
+            if let Some(handle) = &mut mleader.block_content_handle {
+                *handle = map(*handle);
+            }
+            if let Some(handle) = &mut mleader.scale_handle {
+                *handle = map(*handle);
+            }
+            for root in &mut mleader.leader_roots {
+                for line in &mut root.lines {
+                    if let Some(handle) = &mut line.line_type_handle {
+                        *handle = map(*handle);
+                    }
+                    if let Some(handle) = &mut line.arrowhead_handle {
+                        *handle = map(*handle);
+                    }
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -1372,7 +1463,7 @@ pub fn sync_mleaderstyle_dictionary(doc: &mut document::Document) {
         })
         .collect();
 
-    entries.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    entries.sort_by_key(|entry| entry.0.to_lowercase());
 
     for (_, handle) in &entries {
         if let Some(ObjectType::MultiLeaderStyle(style)) = doc.objects.get_mut(handle) {

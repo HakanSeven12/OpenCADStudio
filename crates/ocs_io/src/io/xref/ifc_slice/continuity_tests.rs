@@ -1041,7 +1041,7 @@ fn warning_model_keeps_current_generation_and_roundtrips_with_its_actual_quality
             bim_drawing::compare::PreparationQualification::Qualified
         }
     );
-    let quality = pending.packet.view.preparation.clone();
+    let quality = pending.packet.view.preparation;
     let (mut original, block, _) = attached_read(&local, &ready.view, ready.read, 0);
     host::strip_resolved_xref_content(&mut original);
     for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {

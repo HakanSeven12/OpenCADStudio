@@ -570,3 +570,73 @@ fn a_typed_box_width_runs_square_to_its_length() {
     let point = app.dyn_resolve_point().expect("a point");
     assert!(close(point, DVec3::new(0.0, -30.0, 0.0)), "{point}");
 }
+
+/// The angle boxes of an elliptical arc on a tilted axis count from that axis:
+/// what is previewed and what is drawn is the ray typed, whichever side the
+/// cursor is on (#6527).
+#[test]
+fn the_angle_boxes_of_an_elliptical_arc_count_from_its_axis() {
+    let mut app = millimetre_drawing();
+    let i = app.active_tab;
+    app.prefs.dyn_input = true;
+    for text in ["ELLIPSE_ARC", "180,160", "#100,100", "20"] {
+        type_line(&mut app, text);
+    }
+    let center = DVec3::new(140.0, 130.0, 0.0);
+    let axis = DVec3::new(0.8, 0.6, 0.0);
+    app.tabs[i].last_cursor_world = center - DVec3::Y * 30.0;
+    for (typed, ray) in [("0", axis), ("90", DVec3::Z.cross(axis))] {
+        app.sync_dyn_fields();
+        assert_eq!(app.tabs[i].dyn_ref.map(|to| (to - center).normalize()), Some(axis));
+        app.tabs[i].dyn_fields[0].buffer = Some(typed.into());
+        let shown = app.dyn_resolve_point().expect("a point") - center;
+        assert!(close(shown.normalize(), ray), "{typed}: {shown}");
+        assert!(app.try_dyn_commit().is_some());
+    }
+    let arc = app.tabs[i].scene.session.document.entities().find_map(|entity| match entity {
+        EntityType::Ellipse(arc) => Some(arc.clone()),
+        _ => None,
+    });
+    let arc = arc.expect("an arc");
+    let sweep = (arc.end_parameter - arc.start_parameter).rem_euclid(std::f64::consts::TAU);
+    assert!((sweep - std::f64::consts::FRAC_PI_2).abs() < 1e-9 && arc.start_parameter.abs() < 1e-9, "{arc:?}");
+    assert!((arc.major_axis.x - 40.0).abs() < 1e-9 && (arc.center.x - 140.0).abs() < 1e-9, "{arc:?}");
+}
+
+#[test]
+fn snap_words_prefer_the_option_of_the_current_point_prompt() {
+    for (before, token, keyword) in [
+        (&["ELLIPSE_ARC"][..], "_Center", "C"),
+        (&["ARC", "0,0"][..], "END", "E"),
+        (&["PLINE", "0,0", "A"][..], "CEN", "CE"),
+        (&["BREAKLINE"][..], "EXTENSION", "E"),
+        (&["NCOPY", "S"][..], "INSERT", "I"),
+    ] {
+        let mut app = millimetre_drawing();
+        for word in before {
+            type_line(&mut app, word);
+        }
+        let i = app.active_tab;
+        let old = app.tabs[i].active_cmd.as_ref().unwrap().prompt();
+        assert_eq!(app.resolve_snap_word(i, token).unwrap().as_deref(), Some(keyword));
+        type_line(&mut app, token);
+        assert!(app.snapper.pending_override().is_none(), "{before:?} {token}");
+        assert_ne!(app.tabs[i].active_cmd.as_ref().unwrap().prompt(), old, "{before:?} {token}");
+    }
+}
+
+#[test]
+fn snap_words_still_override_the_next_pick_without_a_matching_option() {
+    use crate::snap::SnapType;
+    for (start, token, kind) in [
+        ("LINE", "_CENTER", SnapType::Center),
+        ("ARC", "END", SnapType::Endpoint),
+        ("LINE", "EXTENSION", SnapType::Extension),
+        ("LINE", "INSERT", SnapType::Insertion),
+    ] {
+        let mut app = millimetre_drawing();
+        type_line(&mut app, start);
+        type_line(&mut app, token);
+        assert_eq!(app.snapper.pending_override(), Some(Some(kind)), "{start} {token}");
+    }
+}

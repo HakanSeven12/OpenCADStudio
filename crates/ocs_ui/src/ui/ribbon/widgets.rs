@@ -136,6 +136,25 @@ const LARGE_LABEL_SIZE: f32 = 12.0;
 const LARGE_LABEL_LINE: f32 = 14.0;
 /// Padding around a small button's icon.
 const SMALL_PAD: f32 = metrics::SMALL_PAD;
+/// The sizes a one-row and a medium button differ in.
+#[derive(Clone, Copy)]
+struct ButtonSize {
+    height: f32,
+    icon: f32,
+    /// Around an icon alone, and left of an icon with a name.
+    pad: f32,
+}
+const SMALL: ButtonSize = ButtonSize {
+    height: ROW_H,
+    icon: SMALL_ICON,
+    pad: SMALL_PAD,
+};
+/// Two medium buttons and their gap are as high as a large button.
+const MEDIUM: ButtonSize = ButtonSize {
+    height: metrics::MEDIUM_H,
+    icon: metrics::MEDIUM_ICON,
+    pad: (metrics::MEDIUM_H - metrics::MEDIUM_ICON) / 2.0,
+};
 /// Width of an icon-only small button.
 pub(super) const SMALL_W: f32 = metrics::SMALL_W;
 /// Width of the arrow part of a split button.
@@ -200,8 +219,7 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
 
 /// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
-    !super::hatch_tab::unavailable(id)
-        && !super::text_editor::unavailable(id)
+    !super::text_editor::unavailable(id)
         && DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
         && (!WATCHED_TOOLS.with_borrow(|tools| tools.contains(id)) || crate::ui::runnable::runs(id))
 }
@@ -1010,8 +1028,10 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
             // Broken at word ends so a long summary stays a narrow tip.
             let mut wrapped = String::new();
             let mut line = 0;
+            let guide = super::preview::illustrated(&id);
             for word in description.split(' ') {
-                if line > 0 && line + word.len() > 56 {
+                let width = word.chars().count();
+                if line > 0 && line + width > (if guide { 43 } else { 56 }) {
                     wrapped.push('\n');
                     line = 0;
                 } else if line > 0 {
@@ -1019,7 +1039,7 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
                     line += 1;
                 }
                 wrapped.push_str(word);
-                line += word.len();
+                line += width;
             }
             format!("{label}\n{wrapped}\n{} {id}", t!("Command:"))
         }
@@ -1071,6 +1091,7 @@ fn labeled_tool<'a>(
     active_tool: &Option<String>,
     state: ToggleState<'_>,
     width: Length,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = is_active_tool(t.id, active_tool, &state);
     let event = t.event.clone();
@@ -1080,7 +1101,7 @@ fn labeled_tool<'a>(
     // One row: a label's line break becomes a space.
     let label = label.replace('\n', " ");
     let content = row![
-        make_icon(t.icon, SMALL_ICON),
+        make_icon(t.icon, size.icon),
         super::keytips::label_anchor(
             || super::keytips::label_id(t.id),
             text(label)
@@ -1097,12 +1118,12 @@ fn labeled_tool<'a>(
         )
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(width)
-        .height(ROW_H)
+        .height(size.height)
         .padding(Padding {
             top: 0.0,
             right: metrics::LABEL_PAD_RIGHT,
             bottom: 0.0,
-            left: SMALL_PAD,
+            left: size.pad,
         });
     super::keytips::anchor(
         t.id,
@@ -1128,7 +1149,7 @@ pub(super) fn render_row_item<'a>(
     match item {
         RibbonItem::LabeledTool(t) => super::ribbon_menu::tool_target(
             super::ribbon_menu::tool_qat(t),
-            labeled_tool(t, active_tool, state, Length::Shrink),
+            labeled_tool(t, active_tool, state, Length::Shrink, SMALL),
         ),
         _ => render_small(item, active_tool, open_dd, last_cmd, state),
     }
@@ -1147,6 +1168,62 @@ pub(super) fn render_small<'a>(
         super::ribbon_menu::item_qat(item),
         small_button(item, active_tool, open_dd, last_cmd, state),
     )
+}
+
+/// Render a medium button: its icon, with `show_label` its name beside it.
+/// Anything but a medium item is drawn small.
+pub(super) fn render_medium<'a>(
+    item: &RibbonItem,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+    state: ToggleState<'_>,
+) -> Element<'a, Message> {
+    let button = match item {
+        RibbonItem::MediumTool { tool, show_label } => {
+            if *show_label {
+                labeled_tool(tool, active_tool, state, Fill, MEDIUM)
+            } else {
+                small_tool(tool, active_tool, state, MEDIUM)
+            }
+        }
+        RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            show_label,
+        } => {
+            if *show_label {
+                small_labeled_dropdown(
+                    id,
+                    label,
+                    icon,
+                    items,
+                    default,
+                    active_tool,
+                    open_dd,
+                    last_cmd,
+                    Fill,
+                    MEDIUM,
+                )
+            } else {
+                small_dropdown(
+                    id,
+                    icon,
+                    items,
+                    default,
+                    active_tool,
+                    open_dd,
+                    last_cmd,
+                    MEDIUM,
+                )
+            }
+        }
+        _ => return render_small(item, active_tool, open_dd, last_cmd, state),
+    };
+    super::ribbon_menu::tool_target(super::ribbon_menu::item_qat(item), button)
 }
 
 /// `item` as a narrow panel draws it: a small button with a name as its icon
@@ -1185,10 +1262,12 @@ pub(super) fn render_natural_item<'a>(
         small_button_sized(item, active_tool, open_dd, last_cmd, state, Length::Shrink),
     );
     match item {
-        RibbonItem::Tool(_) | RibbonItem::LargeTool(_) => {
+        RibbonItem::Tool(_) | RibbonItem::LargeTool(_) | RibbonItem::MediumTool { .. } => {
             container(element).width(Length::Fixed(SMALL_W)).into()
         }
-        RibbonItem::Dropdown { .. } | RibbonItem::LargeDropdown { .. } => container(element)
+        RibbonItem::Dropdown { .. }
+        | RibbonItem::LargeDropdown { .. }
+        | RibbonItem::MediumDropdown { .. } => container(element)
             .width(Length::Fixed(SMALL_W + ARROW_W))
             .into(),
         _ => element,
@@ -1217,9 +1296,11 @@ fn small_button_sized<'a>(
     match item {
         // Large variants render small too, so the ribbon can shrink a panel of
         // large buttons to icon-only columns when the width is tight.
-        RibbonItem::Tool(t) | RibbonItem::LargeTool(t) => small_tool(t, active_tool, state),
+        RibbonItem::Tool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => small_tool(t, active_tool, state, SMALL),
 
-        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, labeled),
+        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, labeled, SMALL),
 
         RibbonItem::Dropdown {
             id,
@@ -1234,7 +1315,23 @@ fn small_button_sized<'a>(
             items,
             default,
             ..
-        } => small_dropdown(id, icon, items, default, active_tool, open_dd, last_cmd),
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            icon,
+            items,
+            default,
+            ..
+        } => small_dropdown(
+            id,
+            icon,
+            items,
+            default,
+            active_tool,
+            open_dd,
+            last_cmd,
+            SMALL,
+        ),
 
         RibbonItem::LabeledDropdown {
             id,
@@ -1252,6 +1349,7 @@ fn small_button_sized<'a>(
             open_dd,
             last_cmd,
             labeled,
+            SMALL,
         ),
 
         _ => text("").into(),
@@ -1263,18 +1361,19 @@ fn small_tool<'a>(
     t: &ToolDef,
     active_tool: &Option<String>,
     state: ToggleState<'_>,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = is_active_tool(t.id, active_tool, &state);
     let event = t.event.clone();
     let tool_id = t.id.to_string();
     let tip_text = tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(t.id, t.label), tip_command(t));
     let enabled = tool_enabled(&tool_id);
-    let btn = button(make_icon(t.icon, SMALL_ICON))
+    let btn = button(make_icon(t.icon, size.icon))
         .on_press_maybe(enabled.then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })))
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(Fill)
-        .height(ROW_H)
-        .padding(SMALL_PAD);
+        .height(size.height)
+        .padding(size.pad);
     super::keytips::anchor(
         t.id,
         super::preview::tooltip(
@@ -1291,6 +1390,7 @@ type ListItems = Vec<(&'static str, &'static str, IconKind)>;
 
 /// A small split button: the last tool picked from its list (else the
 /// first), and the arrow that opens the list.
+#[allow(clippy::too_many_arguments)]
 fn small_dropdown<'a>(
     id: &&'static str,
     icon: &IconKind,
@@ -1299,6 +1399,7 @@ fn small_dropdown<'a>(
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = active_tool.as_deref() == Some(*id)
         || items
@@ -1328,7 +1429,7 @@ fn small_dropdown<'a>(
         .unwrap_or(*id);
     let tip_text = tool_tip_text(&t!(cur_label), last);
 
-    let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
+    let icon_btn = button(make_icon(cur_icon, size.icon))
         .on_press(if follows {
             Message::Ribbon(RibbonMsg::ToolClick {
                 tool_id: last.to_string(),
@@ -1339,8 +1440,8 @@ fn small_dropdown<'a>(
         })
         .style(move |theme: &Theme, status| split_part_style(theme, active, status))
         .width(Fill)
-        .height(ROW_H)
-        .padding(SMALL_PAD);
+        .height(size.height)
+        .padding(size.pad);
 
     let arr_tip = format!("{} {}", t!(cur_label), t!("options"));
     let arr_btn = button(
@@ -1355,7 +1456,7 @@ fn small_dropdown<'a>(
     )))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Length::Fixed(ARROW_W))
-    .height(ROW_H)
+    .height(size.height)
     .padding(0);
 
     let icon_with_tip = super::preview::tooltip(
@@ -1378,7 +1479,7 @@ fn small_dropdown<'a>(
             row![icon_with_tip, arr_with_tip]
                 .spacing(0)
                 .width(Fill)
-                .height(ROW_H)
+                .height(size.height)
                 .into(),
         ),
     )
@@ -1397,6 +1498,7 @@ fn small_labeled_dropdown<'a>(
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
     labeled: Length,
+    size: ButtonSize,
 ) -> Element<'a, Message> {
     let active = active_tool.as_deref() == Some(*id)
         || items
@@ -1427,7 +1529,7 @@ fn small_labeled_dropdown<'a>(
         t!(*label).into_owned()
     };
     let face = row![
-        make_icon(cur_icon, SMALL_ICON),
+        make_icon(cur_icon, size.icon),
         super::keytips::label_anchor(
             || super::keytips::label_id(id),
             text(localized_label.replace('\n', " "))
@@ -1449,7 +1551,7 @@ fn small_labeled_dropdown<'a>(
         })
         .style(move |theme: &Theme, status| split_part_style(theme, active, status))
         .width(labeled)
-        .height(ROW_H)
+        .height(size.height)
         .padding(Padding {
             top: 0.0,
             right: if labeled == Fill {
@@ -1458,7 +1560,7 @@ fn small_labeled_dropdown<'a>(
                 metrics::LABEL_PAD_RIGHT
             },
             bottom: 0.0,
-            left: SMALL_PAD,
+            left: size.pad,
         });
     let arrow = button(
         container(icons::dropdown_arrow())
@@ -1472,7 +1574,7 @@ fn small_labeled_dropdown<'a>(
     )))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Length::Fixed(ARROW_W))
-    .height(ROW_H)
+    .height(size.height)
     .padding(0);
     let face_tip = if follows {
         tool_tip_text(&localized_label, last)
@@ -1497,7 +1599,7 @@ fn small_labeled_dropdown<'a>(
     ]
     .spacing(0)
     .width(labeled)
-    .height(ROW_H);
+    .height(size.height);
     PosReport::new(id, split_outline(parts.into())).into()
 }
 
@@ -1861,65 +1963,13 @@ fn large_item<'a>(
     ctx: &RenderCtx<'_>,
     below: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let active_tool = ctx.active_tool;
-    let open_dd = ctx.open_dd;
-    let last_cmd = ctx.last_cmd;
-    let state = ctx.state;
-    let layer_infos = ctx.layer_infos;
-    let active_layer = ctx.active_layer;
-    let active_color = ctx.active_color;
-    let active_linetype = ctx.active_linetype;
-    let active_lineweight = ctx.active_lineweight;
-    let style_ctx = ctx.style_ctx;
-    let compact = ctx.compact;
     match item {
         // A plain Tool renders large too, so a collapsed panel can show its
         // representative tool as a big icon.
-        RibbonItem::LargeTool(t) | RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) => {
-            let active = is_active_tool(t.id, active_tool, &state);
-            let event = t.event.clone();
-            let tool_id = t.id.to_string();
-            let label = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label).into_owned();
-            let tip_text = tool_tip_text(&label, tip_command(t));
-            let btn = button(
-                column![
-                    container(make_icon(t.icon, LARGE_ICON))
-                        .width(Fill)
-                        .height(LARGE_ICON)
-                        .align_x(iced::Center),
-                    super::keytips::label_anchor(
-                        || super::keytips::label_id(t.id),
-                        large_label(label.clone()).wrapping(advanced_text::Wrapping::Word),
-                    ),
-                ]
-                .align_x(iced::Center)
-                .spacing(2)
-                .width(Fill),
-            )
-            .on_press_maybe(
-                tool_enabled(&tool_id)
-                    .then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
-            )
-            .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
-            .width(Fill)
-            .height(Length::Fixed(LARGE_H))
-            .padding(Padding {
-                top: metrics::LARGE_PAD_TOP,
-                right: 4.0,
-                bottom: 0.0,
-                left: 4.0,
-            });
-            super::keytips::anchor(
-                t.id,
-                super::preview::tooltip(
-                    automatic_large_button(label, btn.into()),
-                    tip_text,
-                    tip_command(t),
-                    TipPos::Right,
-                    crate::ui::style::ribbon_metrics::TIP_GAP,
-                ),
-            )
-        }
+        RibbonItem::LargeTool(t)
+        | RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => large_tool(t, ctx),
 
         RibbonItem::LargeDropdown {
             id,
@@ -1935,29 +1985,17 @@ fn large_item<'a>(
             icon,
             items,
             default,
+        }
+        | RibbonItem::MediumDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+            ..
         } => render_large_dropdown(id, *icon, Some(*label), items, default, ctx),
 
-        RibbonItem::ToolGrid { columns } => columns
-            .iter()
-            .fold(
-                row![].spacing(2).height(Fill).align_y(iced::Top),
-                |row, tools| {
-                    let column = tools.iter().fold(
-                        column![].spacing(ROW_GAP).width(Length::Fixed(SMALL_W)),
-                        |column, tool| {
-                            column.push(render_small(
-                                &RibbonItem::Tool(tool.clone()),
-                                active_tool,
-                                open_dd,
-                                last_cmd,
-                                state,
-                            ))
-                        },
-                    );
-                    row.push(column)
-                },
-            )
-            .into(),
+        RibbonItem::ToolGrid { columns } => tool_grid(columns, ctx),
 
         // A plain Dropdown renders large too (used by a collapsed panel whose
         // representative tool is a dropdown).
@@ -1968,331 +2006,420 @@ fn large_item<'a>(
             default,
         } => render_large_dropdown(id, *icon, None, items, default, ctx),
 
-        RibbonItem::LayerComboGroup { row2, row3 } => {
-            const TOOL_BUTTON_W: f32 = 26.0;
-            const TOOL_SPACING: f32 = 2.0;
-            const GROUP_PADDING: f32 = 8.0;
-            let tool_count = row2.len().max(row3.len()) as f32;
-            let tools_w = tool_count * TOOL_BUTTON_W
-                + (tool_count - 1.0).max(0.0) * TOOL_SPACING
-                + GROUP_PADDING;
-            // Wide enough to read a typical layer name (about 25 characters)
-            // in the closed combo.
-            let combo_w = (LARGE_W * 2.5).max(tools_w).max(metrics::LAYER_LIST_W);
+        RibbonItem::LayerComboGroup { row2, row3 } => layer_group(row2, row3, ctx),
 
-            let is_open = open_dd.as_deref() == Some(LAYER_COMBO_ID);
-            let combo_btn = layer_combo_face(
-                LAYER_COMBO_ID,
-                layer_infos,
-                active_layer,
-                is_open,
-                combo_w,
-                true,
-            );
-            // Right-clicked, it offers to go on the Quick Access Toolbar.
-            let combo_btn = super::qat::list_target(LAYER_COMBO_ID, combo_btn);
-
-            // The tool columns in groups with a line between them:
-            // visibility, isolate, current, and the rest.
-            let mut groups: Vec<Element<'a, Message>> = Vec::new();
-            let mut start = 0;
-            for end in super::user_panel::LAYER_GROUP_ENDS {
-                let cut = |tools: &[ToolDef]| {
-                    tools[start.min(tools.len())..end.min(tools.len())].to_vec()
-                };
-                let (top, bottom) = (cut(row2), cut(row3));
-                if top.is_empty() && bottom.is_empty() {
-                    break;
-                }
-                if !groups.is_empty() {
-                    groups.push(group_line());
-                }
-                groups.push(
-                    column![tool_row(&top, active_tool), tool_row(&bottom, active_tool)]
-                        .spacing(ROW_GAP)
-                        .into(),
-                );
-                start = end;
-            }
-
-            combo_panel_col(
-                combo_w,
-                vec![
-                    container(combo_btn).width(Fill).into(),
-                    row(groups).spacing(2).into(),
-                ],
-            )
-        }
-
-        RibbonItem::PropertiesGroup { match_prop } => {
-            // The Match Properties button is a large icon normally, but shrinks
-            // to a small icon when the panel is compacted.
-            let mp_el: Element<'a, Message> = if compact {
-                render_small(
-                    &RibbonItem::Tool(match_prop.clone()),
-                    active_tool,
-                    open_dd,
-                    last_cmd,
-                    state,
-                )
-            } else {
-                render_large(
-                    &RibbonItem::LargeTool(match_prop.clone()),
-                    &RenderCtx {
-                        compact: false,
-                        ..*ctx
-                    },
-                )
-            };
-
-            const PROP_W: f32 = 130.0;
-            /// Characters of a name that fit it.
-            const PROP_CHARS: usize = 14;
-
-            let prop_row = |label: String,
-                            dd_id: &'static str,
-                            swatch: Option<Color>|
-             -> Element<'a, Message> {
-                let is_open = open_dd.as_deref() == Some(dd_id);
-                let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
-                    container(text(""))
-                        .style(move |theme: &Theme| container::Style {
-                            background: Some(Background::Color(c)),
-                            border: Border {
-                                color: chrome::border(theme),
-                                width: crate::ui::icons::hairline(),
-                                radius: 1.0.into(),
-                            },
-                            ..Default::default()
-                        })
-                        .width(12)
-                        .height(12)
-                        .into()
-                } else {
-                    iced::widget::Space::new().width(0).into()
-                };
-                // A name too long for the list is cut in the middle, and its
-                // tooltip has all of it.
-                let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
-                let combo = list_box(
-                    vec![swatch_el],
-                    super::keytips::label_anchor(
-                        || super::keytips::label_id(dd_id),
-                        list_label(label, false),
-                    ),
-                    is_open,
-                    PROP_W,
-                )
-                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
-                    dd_id.to_string(),
-                )));
-                match tip {
-                    Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
-                    None => combo.into(),
-                }
-            };
-
-            // ByLayer shows the current layer's colour.
-            let (color_name, color_swatch) =
-                super::Ribbon::color_label(active_color, layer_infos, active_layer);
-            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch);
-            let lt_row = prop_row(
-                linetype_display_name(active_linetype),
-                PROP_LINETYPE_ID,
-                None,
-            );
-            let lw_row = prop_row(
-                super::Ribbon::lineweight_label(active_lineweight),
-                PROP_LW_ID,
-                None,
-            );
-
-            // Each combo is led by a button with the icon of the property it
-            // sets, which opens that property's command (COLOR, LINETYPE,
-            // LWEIGHT): a small button and its list on one row.
-            let labelled = |icon: &'static [u8],
-                            command: &'static str,
-                            dd_id: &'static str,
-                            combo|
-             -> Element<'a, Message> {
-                let lead = button(icons::tool(icon, SMALL_ICON))
-                    .on_press(Message::Ribbon(RibbonMsg::ToolClick {
-                        tool_id: command.to_string(),
-                        event: ModuleEvent::Command(command.to_string()),
-                    }))
-                    .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
-                    .padding(SMALL_PAD);
-                row![
-                    crate::ui::kit::tooltip_gap(
-                        lead,
-                        tool_tip_text(&t!(command_title(command)), command),
-                        TipPos::Right,
-                        crate::ui::style::ribbon_metrics::TIP_GAP,
-                    ),
-                    super::qat::list_target(dd_id, PosReport::new(dd_id, combo)),
-                ]
-                .spacing(2)
-                .align_y(iced::Center)
-                .into()
-            };
-
-            // Top-pinned like every combo panel, so the Color dropdown shares
-            // the same baseline as the Layers / style selectors.
-            let combos = container(
-                column![
-                    labelled(PROP_COLOR_ICON, "COLOR", PROP_COLOR_ID, color_row),
-                    labelled(PROP_LINETYPE_ICON, "LINETYPE", PROP_LINETYPE_ID, lt_row),
-                    labelled(PROP_LW_ICON, "LWEIGHT", PROP_LW_ID, lw_row),
-                ]
-                .spacing(2)
-                .align_x(iced::Left),
-            )
-            .height(Fill)
-            .align_y(iced::Top)
-            .padding(Padding {
-                top: COMBO_PANEL_PAD.top,
-                bottom: COMBO_PANEL_PAD.bottom,
-                left: 0.0,
-                right: COMBO_PANEL_PAD.right,
-            });
-
-            row![mp_el, combos]
-                .spacing(metrics::GAP)
-                .align_y(iced::Top)
-                .height(Fill)
-                .into()
-        }
+        RibbonItem::PropertiesGroup { match_prop } => properties_group(match_prop, ctx),
 
         RibbonItem::StyleComboGroup {
             style_key,
             combo_id,
             rows,
             ..
-        } => {
-            const STYLE_COMBO_W: f32 = LARGE_W * 2.3;
-            let active: String = style_ctx.shown_for(*style_key).to_string();
-            let is_open = open_dd.as_deref() == Some(*combo_id);
-
-            // ── combo button ──
-            let combo_btn = list_box(
-                Vec::new(),
-                super::keytips::label_anchor(
-                    || super::keytips::label_id(combo_id),
-                    list_label(active, false),
-                ),
-                is_open,
-                Fill,
-            )
-            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
-                combo_id.to_string(),
-            )));
-
-            // The open style list renders as a floating overlay
-            // (`Ribbon::style_combo_overlay`) so it isn't clipped by the fixed
-            // ribbon-row height — matching the Draw-tab dropdowns. (#153)
-            let items_panel: Element<Message> =
-                iced::widget::Space::new().width(0).height(0).into();
-
-            let mut col_items: Vec<Element<Message>> = vec![container(
-                row![
-                    super::qat::list_target(combo_id, PosReport::new(combo_id, combo_btn)),
-                    items_panel
-                ]
-                .spacing(0),
-            )
-            .width(Fill)
-            .into()];
-            // Dimensions: the style list and the dimension layer list each
-            // lead a row of small tools.
-            if *style_key == StyleKey::DimStyle && rows.len() == 2 {
-                let combo = col_items.pop().expect("the style combo");
-                let side = |tools: &[ToolDef]| {
-                    container(tool_row(tools, active_tool)).width(Length::Shrink)
-                };
-                col_items.push(
-                    row![container(combo).width(Fill), side(&rows[0])]
-                        .spacing(3)
-                        .align_y(iced::Center)
-                        .into(),
-                );
-                col_items.push(
-                    row![
-                        container(layer_combo(
-                            DIM_LAYER_COMBO,
-                            style_ctx.dim_layer,
-                            style_ctx.dim_layer_color,
-                            open_dd.as_deref() == Some(DIM_LAYER_COMBO),
-                            format!("{}\n{} DIMLAYER", t!("Dimension Layer"), t!("Command:")),
-                        ))
-                        .width(Fill),
-                        side(&rows[1])
-                    ]
-                    .spacing(3)
-                    .align_y(iced::Center)
-                    .into(),
-                );
-                // The bottom row is wider than the lists with their tools.
-                let width = if below.is_empty() { 1.7 } else { 2.0 };
-                if !below.is_empty() {
-                    col_items.push(row(below).spacing(2).align_y(iced::Center).into());
-                }
-                return combo_panel_col(STYLE_COMBO_W * width, col_items);
-            }
-            // Leaders: the style list, the multileader layer list, then the
-            // small tools.
-            if *style_key == StyleKey::MLeaderStyle {
-                col_items.push(
-                    container(layer_combo(
-                        MLEADER_LAYER_COMBO,
-                        style_ctx.mleader_layer,
-                        style_ctx.mleader_layer_color,
-                        open_dd.as_deref() == Some(MLEADER_LAYER_COMBO),
-                        format!(
-                            "{}\n{} MLEADERLAYER",
-                            t!("Multileader Layer"),
-                            t!("Command:")
-                        ),
-                    ))
-                    .width(Fill)
-                    .into(),
-                );
-            }
-            // Tables: each row leads with an icon-only update button, then
-            // the tool named beside its icon.
-            if *style_key == StyleKey::TableStyle {
-                for row_tools in rows {
-                    let items: Vec<Element<Message>> = row_tools
-                        .iter()
-                        .enumerate()
-                        .map(|(k, t)| {
-                            if k == 0 {
-                                tool_row(std::slice::from_ref(t), active_tool)
-                            } else {
-                                labeled_tool(t, active_tool, state, Length::Shrink)
-                            }
-                        })
-                        .collect();
-                    col_items.push(row(items).spacing(2).align_y(iced::Center).into());
-                }
-                return combo_panel_col(STYLE_COMBO_W, col_items);
-            }
-            for row_tools in rows {
-                col_items.push(tool_row(row_tools, active_tool));
-            }
-            if *style_key == StyleKey::TextStyle {
-                col_items.push(text_find_box(style_ctx.text_find));
-                col_items.push(text_height_box(style_ctx.text_height));
-            }
-
-            // The Leaders lists are wider, so the layer list shows its name.
-            let width = if *style_key == StyleKey::MLeaderStyle {
-                STYLE_COMBO_W * 1.4
-            } else {
-                STYLE_COMBO_W
-            };
-            combo_panel_col(width, col_items)
-        }
+        } => style_group(*style_key, combo_id, rows, ctx, below),
     }
+}
+
+/// A tool as a big icon with its name under it.
+fn large_tool<'a>(t: &ToolDef, ctx: &RenderCtx<'_>) -> Element<'a, Message> {
+    let active = is_active_tool(t.id, ctx.active_tool, &ctx.state);
+    let event = t.event.clone();
+    let tool_id = t.id.to_string();
+    let label = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label).into_owned();
+    let tip_text = tool_tip_text(&label, tip_command(t));
+    let btn = button(
+        column![
+            container(make_icon(t.icon, LARGE_ICON))
+                .width(Fill)
+                .height(LARGE_ICON)
+                .align_x(iced::Center),
+            super::keytips::label_anchor(
+                || super::keytips::label_id(t.id),
+                large_label(label.clone()).wrapping(advanced_text::Wrapping::Word),
+            ),
+        ]
+        .align_x(iced::Center)
+        .spacing(2)
+        .width(Fill),
+    )
+    .on_press_maybe(
+        tool_enabled(&tool_id)
+            .then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+    )
+    .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
+    .width(Fill)
+    .height(Length::Fixed(LARGE_H))
+    .padding(Padding {
+        top: metrics::LARGE_PAD_TOP,
+        right: 4.0,
+        bottom: 0.0,
+        left: 4.0,
+    });
+    super::keytips::anchor(
+        t.id,
+        super::preview::tooltip(
+            automatic_large_button(label, btn.into()),
+            tip_text,
+            tip_command(t),
+            TipPos::Right,
+            crate::ui::style::ribbon_metrics::TIP_GAP,
+        ),
+    )
+}
+
+/// Columns of small tools, side by side.
+fn tool_grid<'a>(columns: &[Vec<ToolDef>], ctx: &RenderCtx<'_>) -> Element<'a, Message> {
+    columns
+        .iter()
+        .fold(
+            row![].spacing(2).height(Fill).align_y(iced::Top),
+            |row, tools| {
+                let column = tools.iter().fold(
+                    column![].spacing(ROW_GAP).width(Length::Fixed(SMALL_W)),
+                    |column, tool| {
+                        column.push(render_small(
+                            &RibbonItem::Tool(tool.clone()),
+                            ctx.active_tool,
+                            ctx.open_dd,
+                            ctx.last_cmd,
+                            ctx.state,
+                        ))
+                    },
+                );
+                row.push(column)
+            },
+        )
+        .into()
+}
+
+/// The layer list over its two rows of small tools.
+fn layer_group<'a>(
+    row2: &[ToolDef],
+    row3: &[ToolDef],
+    ctx: &RenderCtx<'_>,
+) -> Element<'a, Message> {
+    const TOOL_BUTTON_W: f32 = 26.0;
+    const TOOL_SPACING: f32 = 2.0;
+    const GROUP_PADDING: f32 = 8.0;
+    let tool_count = row2.len().max(row3.len()) as f32;
+    let tools_w = tool_count * TOOL_BUTTON_W
+        + (tool_count - 1.0).max(0.0) * TOOL_SPACING
+        + GROUP_PADDING;
+    // Wide enough to read a typical layer name (about 25 characters)
+    // in the closed combo.
+    let combo_w = (LARGE_W * 2.5).max(tools_w).max(metrics::LAYER_LIST_W);
+
+    let is_open = ctx.open_dd.as_deref() == Some(LAYER_COMBO_ID);
+    let combo_btn = layer_combo_face(
+        LAYER_COMBO_ID,
+        ctx.layer_infos,
+        ctx.active_layer,
+        is_open,
+        combo_w,
+        true,
+    );
+    // Right-clicked, it offers to go on the Quick Access Toolbar.
+    let combo_btn = super::qat::list_target(LAYER_COMBO_ID, combo_btn);
+
+    // The tool columns in groups with a line between them:
+    // visibility, isolate, current, and the rest.
+    let mut groups: Vec<Element<'a, Message>> = Vec::new();
+    let mut start = 0;
+    for end in super::user_panel::LAYER_GROUP_ENDS {
+        let cut = |tools: &[ToolDef]| {
+            tools[start.min(tools.len())..end.min(tools.len())].to_vec()
+        };
+        let (top, bottom) = (cut(row2), cut(row3));
+        if top.is_empty() && bottom.is_empty() {
+            break;
+        }
+        if !groups.is_empty() {
+            groups.push(group_line());
+        }
+        groups.push(
+            column![tool_row(&top, ctx.active_tool), tool_row(&bottom, ctx.active_tool)]
+                .spacing(ROW_GAP)
+                .into(),
+        );
+        start = end;
+    }
+
+    combo_panel_col(
+        combo_w,
+        vec![
+            container(combo_btn).width(Fill).into(),
+            row(groups).spacing(2).into(),
+        ],
+    )
+}
+
+/// Match Properties beside the colour, linetype and lineweight lists.
+fn properties_group<'a>(match_prop: &ToolDef, ctx: &RenderCtx<'_>) -> Element<'a, Message> {
+    // The Match Properties button is a large icon normally, but shrinks
+    // to a small icon when the panel is compacted.
+    let mp_el: Element<'a, Message> = if ctx.compact {
+        render_small(
+            &RibbonItem::Tool(match_prop.clone()),
+            ctx.active_tool,
+            ctx.open_dd,
+            ctx.last_cmd,
+            ctx.state,
+        )
+    } else {
+        render_large(
+            &RibbonItem::LargeTool(match_prop.clone()),
+            &RenderCtx {
+                compact: false,
+                ..*ctx
+            },
+        )
+    };
+
+    const PROP_W: f32 = 130.0;
+    /// Characters of a name that fit it.
+    const PROP_CHARS: usize = 14;
+
+    let prop_row = |label: String,
+                    dd_id: &'static str,
+                    swatch: Option<Color>|
+     -> Element<'a, Message> {
+        let is_open = ctx.open_dd.as_deref() == Some(dd_id);
+        let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
+            container(text(""))
+                .style(move |theme: &Theme| container::Style {
+                    background: Some(Background::Color(c)),
+                    border: Border {
+                        color: chrome::border(theme),
+                        width: crate::ui::icons::hairline(),
+                        radius: 1.0.into(),
+                    },
+                    ..Default::default()
+                })
+                .width(12)
+                .height(12)
+                .into()
+        } else {
+            iced::widget::Space::new().width(0).into()
+        };
+        // A name too long for the list is cut in the middle, and its
+        // tooltip has all of it.
+        let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
+        let combo = list_box(
+            vec![swatch_el],
+            super::keytips::label_anchor(
+                || super::keytips::label_id(dd_id),
+                list_label(label, false),
+            ),
+            is_open,
+            PROP_W,
+        )
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            dd_id.to_string(),
+        )));
+        match tip {
+            Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
+            None => combo.into(),
+        }
+    };
+
+    // ByLayer shows the current layer's colour.
+    let (color_name, color_swatch) =
+        super::Ribbon::color_label(ctx.active_color, ctx.layer_infos, ctx.active_layer);
+    let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch);
+    let lt_row = prop_row(
+        linetype_display_name(ctx.active_linetype),
+        PROP_LINETYPE_ID,
+        None,
+    );
+    let lw_row = prop_row(
+        super::Ribbon::lineweight_label(ctx.active_lineweight),
+        PROP_LW_ID,
+        None,
+    );
+
+    // Each combo is led by a button with the icon of the property it
+    // sets, which opens that property's command (COLOR, LINETYPE,
+    // LWEIGHT): a small button and its list on one row.
+    let labelled = |icon: &'static [u8],
+                    command: &'static str,
+                    dd_id: &'static str,
+                    combo|
+     -> Element<'a, Message> {
+        let lead = button(icons::tool(icon, SMALL_ICON))
+            .on_press(Message::Ribbon(RibbonMsg::ToolClick {
+                tool_id: command.to_string(),
+                event: ModuleEvent::Command(command.to_string()),
+            }))
+            .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
+            .padding(SMALL_PAD);
+        row![
+            crate::ui::kit::tooltip_gap(
+                lead,
+                tool_tip_text(&t!(command_title(command)), command),
+                TipPos::Right,
+                crate::ui::style::ribbon_metrics::TIP_GAP,
+            ),
+            super::qat::list_target(dd_id, PosReport::new(dd_id, combo)),
+        ]
+        .spacing(2)
+        .align_y(iced::Center)
+        .into()
+    };
+
+    // Top-pinned like every combo panel, so the Color dropdown shares
+    // the same baseline as the Layers / style selectors.
+    let combos = container(
+        column![
+            labelled(PROP_COLOR_ICON, "COLOR", PROP_COLOR_ID, color_row),
+            labelled(PROP_LINETYPE_ICON, "LINETYPE", PROP_LINETYPE_ID, lt_row),
+            labelled(PROP_LW_ICON, "LWEIGHT", PROP_LW_ID, lw_row),
+        ]
+        .spacing(2)
+        .align_x(iced::Left),
+    )
+    .height(Fill)
+    .align_y(iced::Top)
+    .padding(Padding {
+        top: COMBO_PANEL_PAD.top,
+        bottom: COMBO_PANEL_PAD.bottom,
+        left: 0.0,
+        right: COMBO_PANEL_PAD.right,
+    });
+
+    row![mp_el, combos]
+        .spacing(metrics::GAP)
+        .align_y(iced::Top)
+        .height(Fill)
+        .into()
+}
+
+/// A style list with its small tools; `below` is a last row under them.
+fn style_group<'a>(
+    style_key: StyleKey,
+    combo_id: &'static str,
+    rows: &[Vec<ToolDef>],
+    ctx: &RenderCtx<'_>,
+    below: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    const STYLE_COMBO_W: f32 = LARGE_W * 2.3;
+    let active: String = ctx.style_ctx.shown_for(style_key).to_string();
+    let is_open = ctx.open_dd.as_deref() == Some(combo_id);
+
+    // ── combo button ──
+    let combo_btn = list_box(
+        Vec::new(),
+        super::keytips::label_anchor(
+            || super::keytips::label_id(combo_id),
+            list_label(active, false),
+        ),
+        is_open,
+        Fill,
+    )
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        combo_id.to_string(),
+    )));
+
+    // The open style list renders as a floating overlay
+    // (`Ribbon::style_combo_overlay`) so it isn't clipped by the fixed
+    // ribbon-row height — matching the Draw-tab dropdowns. (#153)
+    let items_panel: Element<Message> =
+        iced::widget::Space::new().width(0).height(0).into();
+
+    let combo: Element<Message> = container(
+        row![
+            super::qat::list_target(combo_id, PosReport::new(combo_id, combo_btn)),
+            items_panel
+        ]
+        .spacing(0),
+    )
+    .width(Fill)
+    .into();
+    // Dimensions: the style list and the dimension layer list each
+    // lead a row of small tools.
+    if style_key == StyleKey::DimStyle && rows.len() == 2 {
+        let side = |tools: &[ToolDef]| {
+            container(tool_row(tools, ctx.active_tool)).width(Length::Shrink)
+        };
+        let mut col_items = vec![
+            row![container(combo).width(Fill), side(&rows[0])]
+                .spacing(3)
+                .align_y(iced::Center)
+                .into(),
+            row![
+                container(layer_combo(
+                    DIM_LAYER_COMBO,
+                    ctx.style_ctx.dim_layer,
+                    ctx.style_ctx.dim_layer_color,
+                    ctx.open_dd.as_deref() == Some(DIM_LAYER_COMBO),
+                    format!("{}\n{} DIMLAYER", t!("Dimension Layer"), t!("Command:")),
+                ))
+                .width(Fill),
+                side(&rows[1])
+            ]
+            .spacing(3)
+            .align_y(iced::Center)
+            .into(),
+        ];
+        // The bottom row is wider than the lists with their tools.
+        let width = if below.is_empty() { 1.7 } else { 2.0 };
+        if !below.is_empty() {
+            col_items.push(row(below).spacing(2).align_y(iced::Center).into());
+        }
+        return combo_panel_col(STYLE_COMBO_W * width, col_items);
+    }
+    let mut col_items = vec![combo];
+    // Leaders: the style list, the multileader layer list, then the
+    // small tools.
+    if style_key == StyleKey::MLeaderStyle {
+        col_items.push(
+            container(layer_combo(
+                MLEADER_LAYER_COMBO,
+                ctx.style_ctx.mleader_layer,
+                ctx.style_ctx.mleader_layer_color,
+                ctx.open_dd.as_deref() == Some(MLEADER_LAYER_COMBO),
+                format!(
+                    "{}\n{} MLEADERLAYER",
+                    t!("Multileader Layer"),
+                    t!("Command:")
+                ),
+            ))
+            .width(Fill)
+            .into(),
+        );
+    }
+    // Tables: each row leads with an icon-only update button, then
+    // the tool named beside its icon.
+    if style_key == StyleKey::TableStyle {
+        for row_tools in rows {
+            let items: Vec<Element<Message>> = row_tools
+                .iter()
+                .enumerate()
+                .map(|(k, t)| {
+                    if k == 0 {
+                        tool_row(std::slice::from_ref(t), ctx.active_tool)
+                    } else {
+                        labeled_tool(t, ctx.active_tool, ctx.state, Length::Shrink, SMALL)
+                    }
+                })
+                .collect();
+            col_items.push(row(items).spacing(2).align_y(iced::Center).into());
+        }
+        return combo_panel_col(STYLE_COMBO_W, col_items);
+    }
+    for row_tools in rows {
+        col_items.push(tool_row(row_tools, ctx.active_tool));
+    }
+    if style_key == StyleKey::TextStyle {
+        col_items.push(text_find_box(ctx.style_ctx.text_find));
+        col_items.push(text_height_box(ctx.style_ctx.text_height));
+    }
+
+    // The Leaders lists are wider, so the layer list shows its name.
+    let width = if style_key == StyleKey::MLeaderStyle {
+        STYLE_COMBO_W * 1.4
+    } else {
+        STYLE_COMBO_W
+    };
+    combo_panel_col(width, col_items)
 }
 
 /// Annotate > Dimensions: the dimension layer list's id.

@@ -42,6 +42,10 @@ pub struct Storey {
     pub elevation: f64,
 }
 
+/// Each cut segment's two ends as (distance along, height), in metres, with
+/// its objects' STEP ids.
+pub type UprightCut = Vec<([[f64; 2]; 2], Vec<u32>)>;
+
 #[derive(Debug)]
 pub struct PlanModel {
     #[cfg(not(target_arch = "wasm32"))]
@@ -84,13 +88,13 @@ impl PlanModel {
     /// `right`: each segment as (distance along, height in the IFC's own
     /// frame) at both ends, in metres, with its objects' STEP ids.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn upright_cut(&self, origin: [f64; 2], right: [f64; 2]) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
+    pub fn upright_cut(&self, origin: [f64; 2], right: [f64; 2]) -> Result<UprightCut, String> {
         shared_projection::upright_cut(self, origin, right)
     }
 
     /// The web build has no upright cut: the file is named as not read.
     #[cfg(target_arch = "wasm32")]
-    pub fn upright_cut(&self, _origin: [f64; 2], _right: [f64; 2]) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
+    pub fn upright_cut(&self, _origin: [f64; 2], _right: [f64; 2]) -> Result<UprightCut, String> {
         Err("not on the web".into())
     }
 

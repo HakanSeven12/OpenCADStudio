@@ -145,7 +145,17 @@ pub struct ErrorDiagnostic {
     pub error: LispError,
     pub primitive: Option<String>,
     pub failing_expr: Option<String>,
+    pub place: Option<ErrorPlace>,
     pub frames: Vec<ErrorFrame>,
+}
+
+/// Where the innermost failing expression stands in its source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ErrorPlace {
+    /// The loaded file; `None` for typed code and the editor's.
+    pub file: Option<String>,
+    /// From 1; `None` when the file could not be read as LISP (the message names the line).
+    pub line: Option<u32>,
 }
 
 impl ErrorDiagnostic {
@@ -154,7 +164,23 @@ impl ErrorDiagnostic {
             error,
             primitive: None,
             failing_expr: None,
+            place: None,
             frames: Vec::new(),
+        }
+    }
+
+    /// The place for the user: `tools.lsp, line 12`. One typed line has none.
+    /// `full` gives the whole path of the file.
+    fn place_text(&self, full: bool) -> Option<String> {
+        let place = self.place.as_ref()?;
+        let file = place.file.as_deref().map(|file| {
+            if full { file } else { file.rsplit(['/', '\\']).next().unwrap_or(file) }
+        });
+        match (file, place.line) {
+            (Some(file), Some(line)) => Some(format!("{file}, line {line}")),
+            (Some(file), None) => Some(file.to_string()),
+            (None, Some(line)) if line > 1 => Some(format!("line {line}")),
+            _ => None,
         }
     }
 
@@ -193,6 +219,9 @@ impl ErrorDiagnostic {
         if let Some(ref expr) = self.failing_expr {
             lines.push(format!("; in expression: {expr}"));
         }
+        if let Some(place) = self.place_text(true) {
+            lines.push(format!("; at:            {place}"));
+        }
         if !self.frames.is_empty() {
             let f0 = &self.frames[0];
             lines.push(format!("; in function:   {}", f0.call_expr));
@@ -215,7 +244,7 @@ impl ErrorDiagnostic {
     /// Formats a concise single-line summary for the CAD command line showing only the function that errored.
     pub fn format_cmdline(&self) -> String {
         let head = self.headline();
-        match (self.frames.first(), self.failing_expr.as_deref()) {
+        let text = match (self.frames.first(), self.failing_expr.as_deref()) {
             (Some(frame), Some(expr)) => {
                 format!("in {}: {} [{}]", frame.func_name, head, expr)
             }
@@ -226,6 +255,10 @@ impl ErrorDiagnostic {
                 format!("{} [{}]", head, expr)
             }
             (None, None) => head,
+        };
+        match self.place_text(false) {
+            Some(place) => format!("{text} ({place})"),
+            None => text,
         }
     }
 
@@ -244,6 +277,7 @@ impl ErrorDiagnostic {
 pub(crate) struct UnwindState {
     primitive: Option<String>,
     failing_expr: Option<String>,
+    place: Option<ErrorPlace>,
     frames: Vec<ErrorFrame>,
 }
 
@@ -310,6 +344,28 @@ pub fn record_failing_expr(expr: &Value) {
     });
 }
 
+/// Records where the innermost failing expression with a place in a source stands, if none has been
+/// recorded for the current unwinding error.
+#[inline(never)]
+pub fn record_error_place(expr: &Value) {
+    UNWIND_STATE.with(|s| {
+        let mut st = s.borrow_mut();
+        if st.place.is_none() {
+            st.place = expr.source_place().map(|(file, span)| ErrorPlace {
+                file: file.map(|f| f.to_string()),
+                line: Some(span.start_line),
+            });
+        }
+    });
+}
+
+/// Records the file that could not be read as LISP.
+pub(crate) fn record_unreadable_file(file: &str) {
+    UNWIND_STATE.with(|s| {
+        s.borrow_mut().place = Some(ErrorPlace { file: Some(file.to_string()), line: None });
+    });
+}
+
 /// Appends a user-function call frame to the unwinding error backtrace.
 #[inline(never)]
 pub fn record_error_frame(user_fn: &UserFunction, args: &[Value]) {
@@ -331,6 +387,7 @@ pub fn finalize_error_diagnostic(err: &LispError) -> ErrorDiagnostic {
             error: err.clone(),
             primitive: st.primitive.take(),
             failing_expr: st.failing_expr.take(),
+            place: st.place.take(),
             frames: std::mem::take(&mut st.frames),
         }
     });
@@ -338,6 +395,18 @@ pub fn finalize_error_diagnostic(err: &LispError) -> ErrorDiagnostic {
         *d.borrow_mut() = Some(diag.clone());
     });
     diag
+}
+
+/// Puts the last finalized diagnostic back in flight for the code around it.
+pub(crate) fn resume_unwind() {
+    if let Some(diag) = get_last_error_diagnostic() {
+        restore_unwind_state(UnwindState {
+            primitive: diag.primitive,
+            failing_expr: diag.failing_expr,
+            place: diag.place,
+            frames: diag.frames,
+        });
+    }
 }
 
 /// Retrieves the most recently finalized `ErrorDiagnostic` on this thread.

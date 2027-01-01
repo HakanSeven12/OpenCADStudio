@@ -1,7 +1,7 @@
 //! SWEEP command data mapped to the shared kernel history reconstruction.
 
 use document::entities::{Surface, SurfaceData, SurfaceKind, SurfaceSweepOptions};
-use document::objects::{SolidHistoryNodeBase, SolidHistorySweep};
+use document::objects::{AssocCurveValue, SolidHistoryNodeBase, SolidHistorySweep};
 use document::types::Vector3;
 use document::EntityType;
 
@@ -573,40 +573,147 @@ pub fn resweep_from_sources(
     Some((record, body))
 }
 
+fn curve_point(p: glam::DVec3) -> AssocCurveValue {
+    AssocCurveValue::Point(Vector3::new(p.x, p.y, p.z))
+}
+
+fn curve_segment(a: glam::DVec3, b: glam::DVec3) -> Vec<AssocCurveValue> {
+    vec![curve_point(a), curve_point(b - a)]
+}
+
+/// An arc about `normal` on a circle of `radius`, from the angle `start` to
+/// `end` (about the normal), measured from the reference `axis`.
+fn curve_arc(
+    centre: glam::DVec3,
+    normal: glam::DVec3,
+    axis: glam::DVec3,
+    radius: f64,
+    start: f64,
+    end: f64,
+) -> Vec<AssocCurveValue> {
+    use AssocCurveValue as V;
+    vec![
+        curve_point(centre),
+        curve_point(normal),
+        curve_point(axis),
+        V::Real(radius),
+        V::Real(start),
+        V::Real(end),
+        V::Real(0.0),
+    ]
+}
+
+/// [`assoc_edge_curve`] of a polyline: a composite of its segments and arcs.
+fn lw_polyline_curve(polyline: &document::entities::LwPolyline) -> Option<AssocCurve> {
+    use document::objects::{AssocCurveValue as V, AssocSubcurveKind as K};
+    let normal = glam::DVec3::new(polyline.normal.x, polyline.normal.y, polyline.normal.z)
+        .try_normalize()?;
+    let axis_x = arbitrary_x(normal);
+    let axis_y = normal.cross(axis_x);
+    let at = |v: &document::entities::LwVertex| {
+        axis_x * v.location.x + axis_y * v.location.y + normal * polyline.elevation
+    };
+    let count = polyline.vertices.len();
+    let spans = if polyline.is_closed {
+        count
+    } else {
+        count.saturating_sub(1)
+    };
+    if spans == 0 {
+        return None;
+    }
+    let mut values = vec![V::Int(spans as i32)];
+    for index in 0..spans {
+        let (from, to) = (
+            &polyline.vertices[index],
+            &polyline.vertices[(index + 1) % count],
+        );
+        let (a, b) = (at(from), at(to));
+        if from.bulge.abs() <= 1e-12 {
+            values.push(V::Int(23));
+            values.extend(curve_segment(a, b));
+        } else {
+            // The arc in the polyline's plane; a clockwise one turns about
+            // the opposite normal, from the same reference axis.
+            let bulge = from.bulge;
+            let chord = b - a;
+            let centre = a
+                + chord * 0.5
+                + normal.cross(chord) * ((1.0 - bulge * bulge) / (4.0 * bulge));
+            let radius = chord.length() * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
+            let turn = normal * bulge.signum();
+            let across = turn.cross(axis_x);
+            let angle =
+                |p: glam::DVec3| (p - centre).dot(across).atan2((p - centre).dot(axis_x));
+            let start = angle(a);
+            let end = start + 4.0 * bulge.atan().abs();
+            values.push(V::Int(11));
+            values.extend(curve_arc(centre, turn, axis_x, radius, start, end));
+        }
+    }
+    Some((47, K::None, values))
+}
+
+/// [`assoc_edge_curve`] of a spline, see [`nurbs_curve`].
+fn spline_curve(spline: &document::entities::Spline) -> Option<AssocCurve> {
+    // A fit-point spline as the curve through its points, its knots
+    // in the fit parameter (chord length) as the reference keeps them.
+    let curve = crate::entities::spline::nurbs3(spline)?;
+    let mut knots = curve.knots().to_vec();
+    if crate::entities::spline::uses_fit_method(spline) && spline.knot_parameterization == 0
+    {
+        let chord: f64 = spline
+            .fit_points
+            .windows(2)
+            .map(|pair| {
+                ((pair[1].x - pair[0].x).powi(2)
+                    + (pair[1].y - pair[0].y).powi(2)
+                    + (pair[1].z - pair[0].z).powi(2))
+                .sqrt()
+            })
+            .sum();
+        let (low, high) = (knots[0], knots[knots.len() - 1]);
+        if high - low > 0.0 && chord > 0.0 && (high - low - chord).abs() > 1e-9 * chord {
+            knots
+                .iter_mut()
+                .for_each(|knot| *knot = (*knot - low) / (high - low) * chord);
+        }
+    }
+    let points = curve.control_points();
+    if points.len() < 2 || knots.is_empty() {
+        return None;
+    }
+    let tolerance = if spline.knot_tolerance > 0.0 {
+        spline.knot_tolerance
+    } else {
+        1e-9
+    };
+    let points = points
+        .iter()
+        .map(|p| glam::DVec3::from_array(*p))
+        .collect::<Vec<_>>();
+    Some(nurbs_curve(
+        curve.degree(),
+        tolerance,
+        &knots,
+        curve.weights(),
+        &points,
+    ))
+}
+
 /// An entity's curve as the reference stores it in an edge action
 /// parameter: line segment (23: start, vector to the end), arc (11:
 /// centre, normal, reference axis, radius, start and end angle, 0) or a
 /// composite of those (47: count, then each part's type and values).
 pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
     use document::objects::{AssocCurveValue as V, AssocSubcurveKind as K};
-    use document::types::Vector3 as P;
-    let point = |p: glam::DVec3| V::Point(P::new(p.x, p.y, p.z));
-    let segment = |a: glam::DVec3, b: glam::DVec3| vec![point(a), point(b - a)];
-    // An arc about `normal` from `start` through `sweep` (signed, about the
-    // normal) on a circle of `radius`; measured from the reference axis.
-    let arc = |centre: glam::DVec3,
-               normal: glam::DVec3,
-               axis: glam::DVec3,
-               radius: f64,
-               start: f64,
-               end: f64| {
-        vec![
-            point(centre),
-            point(normal),
-            point(axis),
-            V::Real(radius),
-            V::Real(start),
-            V::Real(end),
-            V::Real(0.0),
-        ]
-    };
     match entity {
         EntityType::Line(line) => {
             let (a, b) = (
                 glam::DVec3::new(line.start.x, line.start.y, line.start.z),
                 glam::DVec3::new(line.end.x, line.end.y, line.end.z),
             );
-            Some((23, K::LineSegment3d, segment(a, b)))
+            Some((23, K::LineSegment3d, curve_segment(a, b)))
         }
         EntityType::Circle(circle) => {
             let normal = glam::DVec3::new(circle.normal.x, circle.normal.y, circle.normal.z)
@@ -615,7 +722,7 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
             Some((
                 11,
                 K::Arc,
-                arc(
+                curve_arc(
                     glam::DVec3::new(circle.center.x, circle.center.y, circle.center.z),
                     normal,
                     axis,
@@ -641,7 +748,7 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
             Some((
                 11,
                 K::Arc,
-                arc(
+                curve_arc(
                     glam::DVec3::new(value.center.x, value.center.y, value.center.z),
                     normal,
                     axis,
@@ -651,54 +758,7 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
                 ),
             ))
         }
-        EntityType::LwPolyline(polyline) => {
-            let normal = glam::DVec3::new(polyline.normal.x, polyline.normal.y, polyline.normal.z)
-                .try_normalize()?;
-            let axis_x = arbitrary_x(normal);
-            let axis_y = normal.cross(axis_x);
-            let at = |v: &document::entities::LwVertex| {
-                axis_x * v.location.x + axis_y * v.location.y + normal * polyline.elevation
-            };
-            let count = polyline.vertices.len();
-            let spans = if polyline.is_closed {
-                count
-            } else {
-                count.saturating_sub(1)
-            };
-            if spans == 0 {
-                return None;
-            }
-            let mut values = vec![V::Int(spans as i32)];
-            for index in 0..spans {
-                let (from, to) = (
-                    &polyline.vertices[index],
-                    &polyline.vertices[(index + 1) % count],
-                );
-                let (a, b) = (at(from), at(to));
-                if from.bulge.abs() <= 1e-12 {
-                    values.push(V::Int(23));
-                    values.extend(segment(a, b));
-                } else {
-                    // The arc in the polyline's plane; a clockwise one turns about
-                    // the opposite normal, from the same reference axis.
-                    let bulge = from.bulge;
-                    let chord = b - a;
-                    let centre = a
-                        + chord * 0.5
-                        + normal.cross(chord) * ((1.0 - bulge * bulge) / (4.0 * bulge));
-                    let radius = chord.length() * (1.0 + bulge * bulge) / (4.0 * bulge.abs());
-                    let turn = normal * bulge.signum();
-                    let across = turn.cross(axis_x);
-                    let angle =
-                        |p: glam::DVec3| (p - centre).dot(across).atan2((p - centre).dot(axis_x));
-                    let start = angle(a);
-                    let end = start + 4.0 * bulge.atan().abs();
-                    values.push(V::Int(11));
-                    values.extend(arc(centre, turn, axis_x, radius, start, end));
-                }
-            }
-            Some((47, K::None, values))
-        }
+        EntityType::LwPolyline(polyline) => lw_polyline_curve(polyline),
         EntityType::Polyline3D(polyline) => {
             let points = polyline
                 .vertices
@@ -716,7 +776,7 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
             let mut values = vec![V::Int(spans as i32)];
             for index in 0..spans {
                 values.push(V::Int(23));
-                values.extend(segment(points[index], points[(index + 1) % points.len()]));
+                values.extend(curve_segment(points[index], points[(index + 1) % points.len()]));
             }
             Some((47, K::None, values))
         }
@@ -737,13 +797,13 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
                 17,
                 K::Ellipse,
                 vec![
-                    point(glam::DVec3::new(
+                    curve_point(glam::DVec3::new(
                         ellipse.center.x,
                         ellipse.center.y,
                         ellipse.center.z,
                     )),
-                    point(axis),
-                    point(normal.cross(axis)),
+                    curve_point(axis),
+                    curve_point(normal.cross(axis)),
                     V::Real(radius),
                     V::Real(radius * ellipse.minor_axis_ratio),
                     V::Real(ellipse.start_parameter),
@@ -752,55 +812,7 @@ pub fn assoc_edge_curve(entity: &EntityType) -> Option<AssocCurve> {
                 ],
             ))
         }
-        // NURBS (42): rational flag, a second flag (0), degree, knot
-        // tolerance, then knots, weights (empty unless rational) and control
-        // points, each as its length, the length reserved (at least 8) and the
-        // growth step 8, followed by the items.
-        EntityType::Spline(spline) => {
-            // A fit-point spline as the curve through its points, its knots
-            // in the fit parameter (chord length) as the reference keeps them.
-            let curve = crate::entities::spline::nurbs3(spline)?;
-            let mut knots = curve.knots().to_vec();
-            if crate::entities::spline::uses_fit_method(spline) && spline.knot_parameterization == 0
-            {
-                let chord: f64 = spline
-                    .fit_points
-                    .windows(2)
-                    .map(|pair| {
-                        ((pair[1].x - pair[0].x).powi(2)
-                            + (pair[1].y - pair[0].y).powi(2)
-                            + (pair[1].z - pair[0].z).powi(2))
-                        .sqrt()
-                    })
-                    .sum();
-                let (low, high) = (knots[0], knots[knots.len() - 1]);
-                if high - low > 0.0 && chord > 0.0 && (high - low - chord).abs() > 1e-9 * chord {
-                    knots
-                        .iter_mut()
-                        .for_each(|knot| *knot = (*knot - low) / (high - low) * chord);
-                }
-            }
-            let points = curve.control_points();
-            if points.len() < 2 || knots.is_empty() {
-                return None;
-            }
-            let tolerance = if spline.knot_tolerance > 0.0 {
-                spline.knot_tolerance
-            } else {
-                1e-9
-            };
-            let points = points
-                .iter()
-                .map(|p| glam::DVec3::from_array(*p))
-                .collect::<Vec<_>>();
-            Some(nurbs_curve(
-                curve.degree(),
-                tolerance,
-                &knots,
-                curve.weights(),
-                &points,
-            ))
-        }
+        EntityType::Spline(spline) => spline_curve(spline),
         _ => None,
     }
 }

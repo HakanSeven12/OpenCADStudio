@@ -46,6 +46,44 @@ fn gradient_stops_keep_entity_transparency() {
     assert!((color2[3] - 0.6).abs() < f32::EPSILON);
 }
 
+/// A file can store a one-colour gradient with a second colour that is not
+/// what its tint gives. The stored one is drawn; the tint only stands in for
+/// a second colour that is missing.
+#[test]
+fn a_one_colour_gradient_draws_its_stored_second_colour() {
+    let second_colour = |stored: &[i16], tint: f64| {
+        let mut hatch = Hatch::new();
+        hatch.is_solid = true;
+        hatch
+            .paths
+            .push(rectangle([0.0, 0.0], [10.0, 10.0], [0.0; 2]));
+        hatch.gradient_color.enabled = true;
+        hatch.gradient_color.name = "LINEAR".into();
+        hatch.gradient_color.is_single_color = true;
+        hatch.gradient_color.color_tint = tint;
+        hatch.gradient_color.colors = stored
+            .iter()
+            .enumerate()
+            .map(|(n, index)| document::entities::hatch::GradientColorEntry {
+                value: n as f64,
+                color: document::types::Color::from_index(*index),
+                ..Default::default()
+            })
+            .collect();
+        let model = Scene::hatch_model_from_dxf(&hatch, [0.2, 0.3, 0.4, 1.0]).unwrap();
+        let crate::scene::model::hatch_model::HatchPattern::Gradient { color2, .. } = model.pattern
+        else {
+            panic!("gradient hatch must produce a gradient render pattern");
+        };
+        color2
+    };
+    let (black, white) = ([0.0, 0.0, 0.0, 1.0], [1.0; 4]);
+    assert_eq!(second_colour(&[5, 7], 0.0), white);
+    assert_eq!(second_colour(&[5, 1], 1.0), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(second_colour(&[5], 0.0), black);
+    assert_eq!(second_colour(&[5], 1.0), white);
+}
+
 fn narrow(clearance: f64, offset: [f64; 2]) -> NurbsCurve {
     let line = |a: [f64; 2], b: [f64; 2]| {
         [
@@ -176,7 +214,7 @@ fn narrow_fill_preserves_corners_holes_and_shared_origin() {
         let (vertices, indices) = model.fill_mesh();
         assert!(!indices.is_empty());
         let mut filled_area = 0.0;
-        for triangle in indices.chunks_exact(3) {
+        for triangle in indices.as_chunks::<3>().0 {
             let [a, b, c] = [triangle[0], triangle[1], triangle[2]]
                 .map(|i| vertices[i as usize].map(f64::from));
             let twice_area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -281,7 +319,7 @@ fn recovery_respects_the_total_hatch_vertex_cap() {
 fn filled_area(model: &HatchModel) -> f64 {
     let (vertices, indices) = model.fill_mesh();
     indices
-        .chunks_exact(3)
+        .as_chunks::<3>().0.iter()
         .map(|triangle| {
             let [a, b, c] = [triangle[0], triangle[1], triangle[2]]
                 .map(|i| vertices[i as usize].map(f64::from));

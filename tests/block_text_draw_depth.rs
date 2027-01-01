@@ -14,7 +14,7 @@ use document::entities::{Insert, Text, Wipeout};
 use document::tables::BlockRecord;
 use document::types::Vector3;
 use document::EntityType;
-use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockCache};
+use OpenCADStudio::scene::cache::block_cache::{expand_insert, BlockBuild, BlockCache, InsertDraw};
 use OpenCADStudio::scene::view::render::InheritStyle;
 use OpenCADStudio::scene::Scene;
 use OpenCADStudio::scene::WireModel;
@@ -42,9 +42,11 @@ fn block_text_depth_composes_through_the_instance_path() {
 
     // Child 1: a spacer so the text sits two sibling steps above the wipe,
     // the same gap as the real BS33-11 mark blocks.
-    let mut spacer = document::entities::Line::default();
-    spacer.start = Vector3::new(-10.0, -10.0, 0.0);
-    spacer.end = Vector3::new(10.0, 10.0, 0.0);
+    let spacer = document::entities::Line {
+        start: Vector3::new(-10.0, -10.0, 0.0),
+        end: Vector3::new(10.0, 10.0, 0.0),
+        ..Default::default()
+    };
     let mut spacer_e = EntityType::Line(spacer);
     spacer_e.common_mut().owner_handle = br_h;
     let _ = scene.session.document.add_entity(spacer_e).unwrap();
@@ -63,9 +65,11 @@ fn block_text_depth_composes_through_the_instance_path() {
     // per-sibling spacing at a handful of 24-bit quanta, where an oversized
     // wipeout depth bias would swallow it).
     for i in 0..600 {
-        let mut line = document::entities::Line::default();
-        line.start = Vector3::new(f64::from(i) * 10.0 - 3000.0, -50.0, 0.0);
-        line.end = Vector3::new(f64::from(i) * 10.0 - 3000.0, 50.0, 0.0);
+        let line = document::entities::Line {
+            start: Vector3::new(f64::from(i) * 10.0 - 3000.0, -50.0, 0.0),
+            end: Vector3::new(f64::from(i) * 10.0 - 3000.0, 50.0, 0.0),
+            ..Default::default()
+        };
         let _ = scene.session.document.add_entity(EntityType::Line(line));
     }
 
@@ -86,46 +90,31 @@ fn block_text_depth_composes_through_the_instance_path() {
         "precondition: the drawing orders the text after the wipeout"
     );
 
-    let cache = BlockCache::build(
-        &scene.session.document,
-        1.0,
-        None,
-        true,
-        [0.0, 0.0, 0.0, 1.0],
-        None,
-        &depths,
-        Default::default(),
-    );
+    let cache = BlockCache::build(&scene.session.document, BlockBuild::new(&depths));
     let wires = expand_insert(
         &scene.session.document,
         &cache,
         &Insert::new("MARK", Vector3::new(0.0, 0.0, 0.0)),
         ins_handle,
-        [1.0, 1.0, 1.0, 1.0],
-        0,
-        0.0,
-        [0.0; 8],
-        1.0,
-        InheritStyle {
-            color: [1.0, 1.0, 1.0, 1.0],
-            pat_len: 0.0,
-            pat: [0.0; 8],
-            lw_px: 1.0,
-            off: false,
-        },
-        0,
-        false,
-        false,
-        1.0,
-        None,
-        None,
-        false,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
-        OpenCADStudio::scene::BlockScalePolicy::FromInsert,
-        false,
-        1.0,
-        Default::default(),
+        &InsertDraw::new(
+            OpenCADStudio::scene::convert::tess::BlockObjectStyle {
+                color: [1.0, 1.0, 1.0, 1.0],
+                aci: 0,
+                pattern_length: 0.0,
+                pattern: [0.0; 8],
+                line_weight_px: 1.0,
+                layer: InheritStyle {
+                    color: [1.0, 1.0, 1.0, 1.0],
+                    pat_len: 0.0,
+                    pat: [0.0; 8],
+                    lw_px: 1.0,
+                    off: false,
+                },
+                layer_aci: 0,
+                layer_plottable: false,
+            },
+            [0.0, 0.0, 0.0, 1.0],
+        ),
     )
     .expect("block defn cached");
 

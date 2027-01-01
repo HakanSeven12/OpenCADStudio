@@ -54,7 +54,7 @@ pub enum Rise {
 /// generic "Slope" that some languages give the word they use for Grade
 /// (tr-TR: Grade "Eğim", this Slope "Şev").
 fn slope_option() -> CmdOption {
-    CmdOption { label: crate::tr!("featureline-cmd", "fl-slope-ratio"), keyword: "S".into() }
+    CmdOption { source_label: None, label: crate::tr!("featureline-cmd", "fl-slope-ratio"), keyword: "S".into() }
 }
 
 impl Rise {

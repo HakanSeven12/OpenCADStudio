@@ -192,8 +192,7 @@ fn read_pieces(parts: &AlignmentParts, listed: &Listed, notes: &mut Vec<String>)
     let mut unknown = listed.unknown.iter();
     for (i, (kind, curvature, points)) in pieces.iter().enumerate() {
         let first = points[0];
-        if i > 0 {
-            let last = *pieces[i - 1].2.last().expect("pieces have points");
+        if let Some(&last) = i.checked_sub(1).and_then(|k| pieces[k].2.last()) {
             if last.distance(first) > GAP {
                 // A part the drawing does not solve.
                 let chord = last.distance(first);
@@ -513,12 +512,14 @@ fn solve(mut m: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
         }
         m.swap(c, pivot);
         b.swap(c, pivot);
-        for r in c + 1..n {
-            let f = m[r][c] / m[c][c];
-            for k in c..n {
-                m[r][k] -= f * m[c][k];
+        let (upper, lower) = m.split_at_mut(c + 1);
+        let top = &upper[c];
+        for (r, row) in lower.iter_mut().enumerate() {
+            let f = row[c] / top[c];
+            for (value, above) in row[c..n].iter_mut().zip(&top[c..n]) {
+                *value -= f * above;
             }
-            b[r] -= f * b[c];
+            b[c + 1 + r] -= f * b[c];
         }
     }
     let mut x = vec![0.0; n];

@@ -1,7 +1,7 @@
 //! Region-based HATCH trimming. Pattern strokes are display geometry, not
 //! independently trimmable lines: partition the stored fill boundary instead.
 
-use document::entities::{Hatch, HatchStyleType};
+use document::entities::{BoundaryPath, Hatch, HatchStyleType};
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use crate::command::WorkingPlane;
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::{
-    entity_boundary_source_on_plane, exact_hatch_paths, hatch_path_ring, live_segments_for_curves,
+    entity_boundary_source_on_plane, exact_hatch_paths, filled_hatch_paths, hatch_path_ring, live_segments_for_curves,
     BoundarySource,
 };
 
@@ -204,6 +204,132 @@ fn paths_hatch(
     Some(result)
 }
 
+/// The hatch's own boundary and every cutter that reaches into `min..max`,
+/// by handle. `None` when a spline among them cannot be split.
+fn boundary_sources<'a>(
+    hatch: &Hatch,
+    boundary: BoundarySource,
+    cutters: impl Iterator<Item = &'a EntityType>,
+    implied_edges: bool,
+    (min, max): ([f64; 2], [f64; 2]),
+) -> Option<FxHashMap<Handle, BoundarySource>> {
+    let plane = hatch_plane(hatch);
+    let mut sources = FxHashMap::default();
+    let original_curves = boundary.curves.clone();
+    sources.insert(hatch.common.handle, boundary);
+    for entity in cutters {
+        if entity.common().handle == hatch.common.handle {
+            continue;
+        }
+        let Some(mut source) =
+            entity_boundary_source_on_plane(entity, plane, TOLERANCE, Some((min, max)))
+        else {
+            continue;
+        };
+        // Differently phased tessellations of a coincident full circle are
+        // not cutting edges and must not fabricate thin sliver cells.
+        source
+            .curves
+            .retain(|curve| !on_full_round_boundary(curve, &original_curves));
+        if source.curves.is_empty() {
+            continue;
+        }
+        source.curves = open_spline_seams(source.curves)?;
+        if implied_edges {
+            for curve in &mut source.curves {
+                if let Curve::Line(line) = curve {
+                    *curve = Curve::XLine(XLine {
+                        base: line.start,
+                        direction: [line.end[0] - line.start[0], line.end[1] - line.start[1]],
+                    });
+                }
+            }
+        }
+        source.segments = live_segments_for_curves(&source.curves, Some((min, max)), TOLERANCE);
+        source.segments.retain(|line| {
+            (0..2).all(|axis| {
+                line.start[axis].min(line.end[axis]) <= max[axis]
+                    && line.start[axis].max(line.end[axis]) >= min[axis]
+            })
+        });
+        if !source.segments.is_empty() {
+            sources.insert(entity.common().handle, source);
+        }
+    }
+    Some(sources)
+}
+
+/// A cell of the partitioned hatch: its ring's index, a point inside it, and
+/// its directed edges.
+type Cell = (usize, [f64; 2], Vec<(EdgeKey, i32)>);
+
+/// `None` unless each cell of the original boundary is still covered by the
+/// partition exactly when it is filled.
+fn check_occupancy(
+    original: &[Ring],
+    rings: &[Ring],
+    parents: &[Option<usize>],
+    cells: &[Cell],
+    filled: &dyn Fn([f64; 2]) -> bool,
+) -> Option<()> {
+    let original_parents = self::parents(original);
+    for (index, ring) in original.iter().enumerate() {
+        let holes: Vec<_> = original
+            .iter()
+            .enumerate()
+            .filter(|(child, _)| original_parents[*child] == Some(index))
+            .map(|(_, ring)| ring.clone())
+            .collect();
+        let probe = interior(ring, &holes)?;
+        // A ring-only seed can land in its hole and miss the loss of a tiny
+        // annular component. Probe each original cell minus its direct holes,
+        // and reject cells too narrow for an unambiguous interior probe.
+        if std::iter::once(ring)
+            .chain(holes.iter())
+            .flat_map(|ring| ring_lines(ring))
+            .any(|line| distance_to(&Curve::Line(line), probe) <= TOLERANCE)
+        {
+            return None;
+        }
+        let occupied = cells
+            .iter()
+            .any(|(index, _, _)| in_cell(rings, parents, *index, probe));
+        if occupied != filled(probe) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+/// The outline around every cell except the clicked one (an index past the
+/// last leaves none out), and a point inside
+/// each of them.
+fn surviving_outline(cells: &[Cell], clicked: usize) -> (Vec<Line>, Vec<[f64; 2]>) {
+    // Union surviving cells by cancelling shared half-edges before tracing
+    // their outline. This preserves holes/islands without overlapping paths
+    // or artificial internal boundaries in the resulting HATCH.
+    let mut outline = FxHashMap::<EdgeKey, i32>::default();
+    let mut seeds = Vec::new();
+    for (index, (_, seed, edges)) in cells.iter().enumerate() {
+        if index == clicked {
+            continue;
+        }
+        seeds.push(*seed);
+        for &(key, direction) in edges {
+            *outline.entry(key).or_default() += direction;
+        }
+    }
+    let segments: Vec<_> = outline
+        .into_iter()
+        .filter(|(_, count)| *count != 0)
+        .map(|(key, _)| Line {
+            start: key[0].map(f64::from_bits),
+            end: key[1].map(f64::from_bits),
+        })
+        .collect();
+    (segments, seeds)
+}
+
 /// Remove the clicked *filled cell*, never a pattern stroke or a whole hatch
 /// with no usable cutting boundary. All calculations and stored paths use the
 /// hatch OCS; cutters must lie in that same plane.
@@ -267,49 +393,11 @@ pub(super) fn trim<'a>(
             }
         }
     }
-    let mut sources = FxHashMap::default();
-    let curves = open_spline_seams(curves)?;
-    let original_curves = curves.clone();
-    sources.insert(hatch.common.handle, BoundarySource { segments, curves });
-    for entity in cutters {
-        if entity.common().handle == hatch.common.handle {
-            continue;
-        }
-        let Some(mut source) =
-            entity_boundary_source_on_plane(entity, plane, TOLERANCE, Some((min, max)))
-        else {
-            continue;
-        };
-        // Differently phased tessellations of a coincident full circle are
-        // not cutting edges and must not fabricate thin sliver cells.
-        source
-            .curves
-            .retain(|curve| !on_full_round_boundary(curve, &original_curves));
-        if source.curves.is_empty() {
-            continue;
-        }
-        source.curves = open_spline_seams(source.curves)?;
-        if implied_edges {
-            for curve in &mut source.curves {
-                if let Curve::Line(line) = curve {
-                    *curve = Curve::XLine(XLine {
-                        base: line.start,
-                        direction: [line.end[0] - line.start[0], line.end[1] - line.start[1]],
-                    });
-                }
-            }
-        }
-        source.segments = live_segments_for_curves(&source.curves, Some((min, max)), TOLERANCE);
-        source.segments.retain(|line| {
-            (0..2).all(|axis| {
-                line.start[axis].min(line.end[axis]) <= max[axis]
-                    && line.start[axis].max(line.end[axis]) >= min[axis]
-            })
-        });
-        if !source.segments.is_empty() {
-            sources.insert(entity.common().handle, source);
-        }
-    }
+    let boundary = BoundarySource {
+        segments,
+        curves: open_spline_seams(curves)?,
+    };
+    let sources = boundary_sources(hatch, boundary, cutters, implied_edges, (min, max))?;
     if sources.len() < 2 {
         return None;
     }
@@ -341,32 +429,7 @@ pub(super) fn trim<'a>(
     }
     // Refuse rather than silently drop a tiny disconnected component/hole
     // below the arrangement's area floor. Check original occupancy first.
-    let original_parents = self::parents(&original);
-    for (index, ring) in original.iter().enumerate() {
-        let holes: Vec<_> = original
-            .iter()
-            .enumerate()
-            .filter(|(child, _)| original_parents[*child] == Some(index))
-            .map(|(_, ring)| ring.clone())
-            .collect();
-        let probe = interior(ring, &holes)?;
-        // A ring-only seed can land in its hole and miss the loss of a tiny
-        // annular component. Probe each original cell minus its direct holes,
-        // and reject cells too narrow for an unambiguous interior probe.
-        if std::iter::once(ring)
-            .chain(holes.iter())
-            .flat_map(|ring| ring_lines(ring))
-            .any(|line| distance_to(&Curve::Line(line), probe) <= TOLERANCE)
-        {
-            return None;
-        }
-        let occupied = cells
-            .iter()
-            .any(|(index, _, _)| in_cell(&rings, &parents, *index, probe));
-        if occupied != filled(probe) {
-            return None;
-        }
-    }
+    check_occupancy(&original, &rings, &parents, &cells, &filled)?;
     let clicked = cells
         .iter()
         .position(|(index, _, _)| in_cell(&rings, &parents, *index, point))?;
@@ -376,28 +439,7 @@ pub(super) fn trim<'a>(
     }) {
         return None;
     }
-    // Union surviving cells by cancelling shared half-edges before tracing
-    // their outline. This preserves holes/islands without overlapping paths
-    // or artificial internal boundaries in the resulting HATCH.
-    let mut outline = FxHashMap::<EdgeKey, i32>::default();
-    let mut seeds = Vec::new();
-    for (index, (_, seed, edges)) in cells.iter().enumerate() {
-        if index == clicked {
-            continue;
-        }
-        seeds.push(*seed);
-        for &(key, direction) in edges {
-            *outline.entry(key).or_default() += direction;
-        }
-    }
-    let segments: Vec<_> = outline
-        .into_iter()
-        .filter(|(_, count)| *count != 0)
-        .map(|(key, _)| Line {
-            start: key[0].map(f64::from_bits),
-            end: key[1].map(f64::from_bits),
-        })
-        .collect();
+    let (segments, seeds) = surviving_outline(&cells, clicked);
     let kept_rings = bounded_faces(&segments, Tolerance::new(TOLERANCE));
     let kept = paths_hatch(hatch, &kept_rings, &sources, seeds)?;
     let removed_index = cells[clicked].0;
@@ -470,6 +512,224 @@ impl HatchTrim {
         wires
     }
 }
+
+/// Why hatches stay apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeError {
+    /// They do not lie in one plane.
+    Plane,
+    /// Their outline cannot be worked out.
+    Outline,
+}
+
+/// The fill of one hatch to merge, in the plane of the hatches.
+struct Fill {
+    paths: Vec<BoundaryPath>,
+    rings: Vec<Ring>,
+    /// The exact edges of each loop.
+    curves: Vec<Vec<Curve>>,
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+impl Fill {
+    fn of(hatch: &Hatch) -> Option<Self> {
+        let paths = filled_hatch_paths(hatch);
+        let rings: Vec<Ring> = paths.iter().map(hatch_path_ring).collect::<Option<_>>()?;
+        if rings.is_empty() {
+            return None;
+        }
+        let mut curves = Vec::new();
+        for path in &paths {
+            let mut edges = Vec::new();
+            for edge in &path.edges {
+                let curve = crate::entities::hatch::edge_curve(edge)?;
+                let pieces = curve.segments();
+                if pieces.is_empty() {
+                    edges.push(curve);
+                } else {
+                    edges.extend(pieces);
+                }
+            }
+            curves.push(open_spline_seams(edges)?);
+        }
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for point in rings.iter().flatten() {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        Some(Self { paths, rings, curves, min, max })
+    }
+
+    /// Whether the boxes of the two meet.
+    fn near(&self, other: &Self) -> bool {
+        (0..2).all(|axis| {
+            self.min[axis] <= other.max[axis] + TOLERANCE
+                && other.min[axis] <= self.max[axis] + TOLERANCE
+        })
+    }
+
+    /// By the exact edges: two hatches along one arc may cut it into other
+    /// chords, and what lies between the chords belongs to one of them.
+    fn holds(&self, point: [f64; 2]) -> bool {
+        (0..2).all(|axis| (self.min[axis]..=self.max[axis]).contains(&point[axis]))
+            && self
+                .curves
+                .iter()
+                .filter(|edges| contains(edges, point, Tolerance::new(TOLERANCE)))
+                .count()
+                % 2
+                == 1
+    }
+}
+
+/// One hatch over the areas of all `hatches`, with everything else of the
+/// first. Areas that touch or overlap become one area with one outline; areas
+/// apart keep their own boundaries, and the objects they follow.
+// ponytail: cells are matched against each other one by one; hatches with
+// thousands of loops in overlapping boxes need a grid here.
+pub fn merge_hatches(hatches: &[&Hatch]) -> Result<Hatch, MergeError> {
+    let (first, rest) = hatches.split_first().ok_or(MergeError::Outline)?;
+    let normal = |hatch: &Hatch| DVec3::new(hatch.normal.x, hatch.normal.y, hatch.normal.z);
+    if rest.iter().any(|hatch| {
+        (normal(hatch) - normal(first)).length() > 1e-9
+            || (hatch.elevation - first.elevation).abs() > TOLERANCE
+    }) {
+        return Err(MergeError::Plane);
+    }
+    if hatches.iter().any(|hatch| hatch.is_mpolygon) {
+        return Err(MergeError::Outline);
+    }
+    let fills: Vec<Fill> =
+        hatches.iter().map(|hatch| Fill::of(hatch)).collect::<Option<_>>().ok_or(MergeError::Outline)?;
+    let apart = fills
+        .iter()
+        .enumerate()
+        .all(|(index, fill)| fills[..index].iter().all(|other| !fill.near(other)));
+    let merged = if apart {
+        side_by_side(hatches, &fills)
+    } else {
+        united(hatches, &fills).ok_or(MergeError::Outline)?
+    };
+    Ok(merged)
+}
+
+/// The boxes around texts, which a hatch leaves clear.
+fn text_boxes(hatch: &Hatch) -> impl Iterator<Item = BoundaryPath> + '_ {
+    hatch.paths.iter().filter(|path| path.flags.bits() & 8 != 0).cloned()
+}
+
+/// The boundaries of every hatch in one, as they are.
+fn side_by_side(hatches: &[&Hatch], fills: &[Fill]) -> Hatch {
+    use document::entities::BoundaryPathFlags;
+    let mut merged = hatches[0].clone();
+    merged.is_associative = hatches.iter().all(|hatch| hatch.is_associative);
+    merged.seed_points = hatches.iter().flat_map(|hatch| hatch.seed_points.iter().copied()).collect();
+    merged.paths = hatches.iter().flat_map(|hatch| hatch.paths.iter().cloned()).collect();
+    let filled: usize = fills.iter().map(|fill| fill.paths.len()).sum();
+    if hatches.iter().any(|hatch| hatch.style != merged.style)
+        || filled_hatch_paths(&merged).len() != filled
+    {
+        // No one style reads all the loops as their own hatches do: keep the
+        // loops that bound the fill, each marked to be read.
+        merged.style = HatchStyleType::Normal;
+        merged.paths = fills.iter().flat_map(|fill| fill.paths.iter().cloned()).collect();
+        for path in &mut merged.paths {
+            let bits = path.flags.bits() | BoundaryPathFlags::DERIVED.bits();
+            path.flags = BoundaryPathFlags::from_bits(bits);
+        }
+        merged.paths.extend(hatches.iter().flat_map(|hatch| text_boxes(hatch)));
+    }
+    if !merged.is_associative {
+        for path in &mut merged.paths {
+            path.boundary_handles.clear();
+        }
+    }
+    merged
+}
+
+/// The union of fills that may touch or overlap.
+fn united(hatches: &[&Hatch], fills: &[Fill]) -> Option<Hatch> {
+    let sources: FxHashMap<Handle, BoundarySource> = fills
+        .iter()
+        .enumerate()
+        .map(|(index, fill)| {
+            let segments = fill.rings.iter().flat_map(|ring| ring_lines(ring)).collect();
+            let curves = fill.curves.iter().flatten().cloned().collect();
+            (Handle::new(index as u64 + 1), BoundarySource { segments, curves })
+        })
+        .collect();
+    let segments: Vec<_> =
+        sources.values().flat_map(|source| source.segments.iter().copied()).collect();
+    let rings = bounded_faces(&segments, Tolerance::new(TOLERANCE));
+    let parents = parents(&rings);
+    let owners = |point| fills.iter().filter(|fill| fill.holds(point)).count();
+    let filled = |point| owners(point) > 0;
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut empty = Vec::new();
+    let mut area = 0.0;
+    let mut shared = false;
+    for (index, ring) in rings.iter().enumerate() {
+        let holes: Vec<Ring> = (0..rings.len())
+            .filter(|child| parents[*child] == Some(index))
+            .map(|child| rings[child].clone())
+            .collect();
+        let seed = interior(ring, &holes)?;
+        match owners(seed) {
+            0 => empty.push(seed),
+            count => {
+                shared |= count > 1;
+                area += signed_area(ring).abs()
+                    - holes.iter().map(|hole| signed_area(hole).abs()).sum::<f64>();
+                cells.push((index, seed, cell_edges(&rings, &parents, index)));
+            }
+        }
+    }
+    for fill in fills {
+        check_occupancy(&fill.rings, &rings, &parents, &cells, &filled)?;
+    }
+    let (outline, seeds) = surviving_outline(&cells, usize::MAX);
+    let edges: usize = cells.iter().map(|(_, _, edges)| edges.len()).sum();
+    if !shared && outline.len() == edges {
+        // Nothing touches: a hatch beside another, or in its hole.
+        return Some(side_by_side(hatches, fills));
+    }
+    let mut outlines = bounded_faces(&outline, Tolerance::new(TOLERANCE));
+    // A hole that meets the outline in a corner comes back as an area of its own.
+    let depths = ring_nesting_depths(&outlines);
+    let mut depth = depths.into_iter();
+    outlines.retain(|ring| {
+        depth.next() != Some(0) || interior(ring, &[]).is_some_and(|seed| filled(seed))
+    });
+    let mut merged = paths_hatch(hatches[0], &outlines, &sources, seeds)?;
+    if hatches.iter().any(|hatch| hatch.style != merged.style) {
+        merged.style = HatchStyleType::Normal;
+    }
+    // The outline holds what was filled, leaves out what was not, and is as
+    // large, but for the chords its arcs are measured in.
+    let drawn: Vec<Ring> =
+        filled_hatch_paths(&merged).iter().map(hatch_path_ring).collect::<Option<_>>()?;
+    let inside = |point| drawn.iter().filter(|ring| in_ring(ring, point)).count() % 2 == 1;
+    let drawn_area: f64 = ring_nesting_depths(&drawn)
+        .iter()
+        .zip(&drawn)
+        .map(|(depth, ring)| signed_area(ring).abs() * if depth % 2 == 0 { 1.0 } else { -1.0 })
+        .sum();
+    if cells.iter().any(|(_, seed, _)| !inside(*seed))
+        || empty.iter().any(|seed| inside(*seed))
+        || (drawn_area - area).abs() > 5e-3 * area
+    {
+        return None;
+    }
+    merged.paths.extend(hatches.iter().flat_map(|hatch| text_boxes(hatch)));
+    Some(merged)
+}
+
+#[cfg(test)]
+#[path = "hatch_merge_tests.rs"]
+mod merge_tests;
 
 #[cfg(test)]
 #[path = "hatch_tests.rs"]

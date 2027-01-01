@@ -68,6 +68,8 @@ pub struct HatcheditCommand {
         crate::modules::draw::draw::hatch::HatchSettings,
         crate::modules::draw::draw::hatch::HatchSettings,
     )>,
+    /// The hatch that Match Properties took the settings from (#6522).
+    inherited: Option<Box<document::entities::Hatch>>,
 }
 
 impl Default for HatcheditCommand {
@@ -106,6 +108,7 @@ impl HatcheditCommand {
             remove_points: Vec::new(),
             adding: false,
             panel: None,
+            inherited: None,
         }
     }
 
@@ -149,6 +152,7 @@ impl HatcheditCommand {
             remove_points: Vec::new(),
             adding: false,
             panel: None,
+            inherited: None,
         }
     }
 
@@ -183,6 +187,12 @@ impl HatcheditCommand {
         command.input = Some("associate-point");
         command.association_sources = Some((plane, sources));
         command
+    }
+
+    /// Whether the next pick is a hatch: the one to edit, or the one whose
+    /// settings it takes.
+    fn picks_hatch(&self) -> bool {
+        matches!(self.step, HatcheditStep::PickHatch) || self.input == Some("inherit")
     }
 
     /// Whether the prompt asks for boundaries, by points or by objects.
@@ -287,486 +297,277 @@ impl HatcheditCommand {
     }
 }
 
-impl CadCommand for HatcheditCommand {
-    fn name(&self) -> &'static str {
-        "HATCHEDIT"
-    }
-
-    fn prompt(&self) -> String {
-        if let Some(input) = self.input {
-            if input == "style" {
-                let current = match self.style_current {
-                    document::entities::HatchStyleType::Normal => "Normal",
-                    document::entities::HatchStyleType::Outer => "Outer",
-                    document::entities::HatchStyleType::Ignore => "Ignore",
-                };
-                return crate::tf!("Enter hatching style [Ignore/Outer/Normal] <{current}>:").into_owned();
-            }
-            if let Some((color, layer, transparency)) = &self.source_appearance {
-                match input {
-                    "color" => {
-                        return format!("New color [Truecolor/. (for use current)] <{color:?}>:")
-                    }
-                    "layer" => return crate::tf!("Specify layer or [. (for use current)] <{layer}>:").into_owned(),
-                    "transparency" => {
-                        return crate::tf!(
-                            "Specify transparency (0-90) or ByLayer/ByBlock <{}>:",
-                            match transparency {
-                                document::types::Transparency::ByLayer => "ByLayer".into(),
-                                document::types::Transparency::ByBlock => "ByBlock".into(),
-                                value => format!("{:.0}", value.as_percent() * 100.0),
-                            }
-                        ).into_owned()
-                    }
-                    _ => {}
-                }
-            }
-            if let HatcheditStep::EditOptions {
-                name, scale, angle, ..
-            } = &self.step
-            {
-                match input {
-                    "pattern" => return crate::tf!("Enter a pattern name or [Solid] <{name}>:").into_owned(),
-                    "scale" => {
-                        return crate::tf!(
-                            "Specify a scale for the pattern <{}>:",
-                            crate::entities::prompt_values::decimal(f64::from(*scale))
-                        ).into_owned()
-                    }
-                    "angle" => {
-                        return crate::tf!(
-                            "Specify an angle for the pattern <{}>:",
-                            crate::entities::prompt_values::angle(f64::from(*angle).to_radians())
-                        ).into_owned()
-                    }
-                    _ => {}
-                }
-            }
-            return match input {
-                "annotative"=>if self.annotative_current {"Make hatch annotative [Yes/No] <Y>:"} else {"Make hatch annotative [Yes/No] <N>:"},
-                "origin" if self.origin_bounds_unavailable=>"Boundary extents unavailable for this geometry. [Use current origin/Set new origin/Default to boundary extents] <Use current origin>:",
-                "origin"=>"[Use current origin/Set new origin/Default to boundary extents] <Use current origin>:",
-                "origin-extents"=>"[bottom Left/bottom Right/top rIght/top lEft/Center] <bottom Left>:",
-                "origin-point"=>"Select point:",
-                "origin-store"=>"Store as default origin? [Yes/No] <N>:",
-                "pattern"=>"Enter a pattern name or [Solid]:",
-                "scale"=>"Specify a scale for the pattern:",
-                "angle"=>"Specify an angle for the pattern:",
-                "color"=>"New color [Truecolor] <ByLayer>:",
-                "truecolor"=>"Specify RGB color (red,green,blue):",
-                "layer"=>"Specify layer or [. (for use current)]:",
-                "transparency"=>"Specify transparency value (0-90) or ByLayer/ByBlock:",
-                "draworder"=>"Enter draw order [do Not change/send to Back/bring to Front/send beHind boundary/bring in front of bounDary] <do Not change>:",
-                "boundary-type"=>"Enter type of boundary object [Region/Polyline] <Polyline>:",
-                "boundary-associate"=>"Reassociate hatch with new boundary? [Yes/No] <No>:",
-                "associate-select"=>"Select boundary objects:",
-                "associate-point"=>"Specify internal point or [Select objects]:",
-                "add-type"=>"Enter type of boundary [Select objects/Internal point] <Internal point>:",
-                "remove-point"=>"Pick a boundary to remove <Enter to finish>:",
-                _=>"Specify value:",
-            }.into();
-        }
-        match &self.step {
-            HatcheditStep::PickHatch => t!("HATCHEDIT  Select hatch:").into_owned(),
-            HatcheditStep::EditOptions {
-                name, scale, angle, ..
-            } => {
-                let scale = crate::entities::prompt_values::decimal(f64::from(*scale));
-                let angle = crate::entities::prompt_values::angle(f64::from(*angle).to_radians());
-                t!(
-                    "HATCHEDIT  Pattern:%{name}  Scale:%{scale}  Angle:%{angle}  [Style/Origin/Properties/COlor/LAyer/Transparency/DRaw order/ASsociate/DIsassociate/ANnotative/recreate Boundary/separate Hatches] <Properties>:",
-                    name = name,
-                    scale = scale,
-                    angle = angle
-                )
-                .into_owned()
-            }
-        }
-    }
-
-    fn needs_entity_pick(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
-    }
-
-    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
-        if handle.is_null() {
-            return CmdResult::NeedPoint;
-        }
-        // Actual hatch model retrieval happens in commands.rs dispatch.
-        // Store handle; name/scale/angle filled in by dispatch.
-        self.step = HatcheditStep::EditOptions {
-            handle,
-            name: String::new(),
-            scale: 1.0,
-            angle: 0.0,
+impl HatcheditCommand {
+    /// Text at a prompt that an option opened, `input` naming the prompt.
+    fn input_text(&mut self, input: &str, text: &str, keyword: &str) -> Option<CmdResult> {
+        use document::types::{Color, Transparency};
+        let appearance = |color, layer, transparency| HatchEditOperation::Appearance {
+            color,
+            layer,
+            transparency,
         };
-        CmdResult::NeedPoint
-    }
-
-    fn wants_text_input(&self) -> bool {
-        matches!(self.step, HatcheditStep::EditOptions { .. }) && !self.is_selection_gathering()
-    }
-
-    fn options(&self) -> Vec<crate::command::CmdOption> {
-        if self.input == Some("associate-point") {
-            return vec![crate::command::CmdOption::new("Select objects", "S")];
-        }
-        if self.input == Some("associate-select") {
-            return vec![crate::command::CmdOption::new("Internal point", "I")];
-        }
-        if self.input == Some("add-type") {
-            return vec![
-                crate::command::CmdOption::new("Select objects", "S"),
-                crate::command::CmdOption::new("Internal point", "I"),
-            ];
-        }
-        if let Some(input) = self.input {
-            use crate::command::CmdOption;
-            return match input {
-                "origin" => vec![
-                    CmdOption::new("Use current origin", "U"),
-                    CmdOption::new("Set new origin", "S"),
-                    CmdOption::new("Default to boundary extents", "D"),
-                ],
-                "origin-extents" => vec![
-                    CmdOption::new("Bottom left", "L"),
-                    CmdOption::new("Bottom right", "R"),
-                    CmdOption::new("Top right", "I"),
-                    CmdOption::new("Top left", "E"),
-                    CmdOption::new("Center", "C"),
-                ],
-                "origin-store" => vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")],
-                "style" => vec![
-                    CmdOption::new("Ignore", "I"),
-                    CmdOption::new("Outer", "O"),
-                    CmdOption::new("Normal", "N"),
-                ],
-                "draworder" => vec![
-                    CmdOption::new("Do not change", "N"),
-                    CmdOption::new("Send to back", "B"),
-                    CmdOption::new("Bring to front", "F"),
-                    CmdOption::new("Behind boundary", "H"),
-                    CmdOption::new("In front of boundary", "D"),
-                ],
-                "annotative" | "boundary-associate" => {
-                    vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")]
+        match input {
+            "origin" | "origin-extents" | "origin-point" | "origin-store" => {
+                return self.origin_text(input, text, keyword);
+            }
+            "style" => {
+                self.style = match keyword {
+                    "I" | "IGNORE" => Some(document::entities::HatchStyleType::Ignore),
+                    "O" | "OUTER" => Some(document::entities::HatchStyleType::Outer),
+                    "N" | "NORMAL" => Some(document::entities::HatchStyleType::Normal),
+                    _ => return Some(CmdResult::NeedPoint),
+                };
+                return self.apply_result(self.update_operation());
+            }
+            "annotative" => {
+                let value = match keyword {
+                    "Y" | "YES" => true,
+                    "N" | "NO" => false,
+                    _ => return Some(CmdResult::NeedPoint),
+                };
+                self.annotative = Some(value);
+                return self.apply_result(self.update_operation());
+            }
+            "add-type" => {
+                return match keyword {
+                    "S" | "SELECT" | "SELECT OBJECTS" => {
+                        self.apply_result(HatchEditOperation::PickBoundary { select: true })
+                    }
+                    "I" | "INTERNAL" | "INTERNAL POINT" => {
+                        self.apply_result(HatchEditOperation::PickBoundary { select: false })
+                    }
+                    _ => Some(CmdResult::NeedPoint),
+                };
+            }
+            "associate-point" => {
+                if matches!(keyword, "S" | "SELECT" | "SELECT OBJECTS") {
+                    self.input = Some("associate-select");
                 }
-                "boundary-type" => vec![
-                    CmdOption::new("Region", "R"),
-                    CmdOption::new("Polyline", "P"),
-                ],
-                "color" => vec![CmdOption::new("Truecolor", "T")],
-                "pattern" => vec![CmdOption::new("Solid", "SOLID")],
-                _ => Vec::new(),
-            };
-        }
-        if !matches!(self.step, HatcheditStep::EditOptions { .. }) {
-            return Vec::new();
-        }
-        vec![
-            crate::command::CmdOption::new("Style", "S"),
-            crate::command::CmdOption::new("Origin", "O"),
-            crate::command::CmdOption::new("Properties", "P"),
-            crate::command::CmdOption::new("Color", "CO"),
-            crate::command::CmdOption::new("Layer", "LA"),
-            crate::command::CmdOption::new("Transparency", "T"),
-            crate::command::CmdOption::new("Draw order", "DR"),
-            crate::command::CmdOption::new("Associate", "AS"),
-            crate::command::CmdOption::new("Disassociate", "DI"),
-            crate::command::CmdOption::new("Annotative", "AN"),
-            crate::command::CmdOption::new("Recreate boundary", "B"),
-            crate::command::CmdOption::new("ADd boundaries", "AD"),
-            crate::command::CmdOption::new("REmove boundaries", "RE"),
-            crate::command::CmdOption::new("Separate hatches", "H"),
-            crate::command::CmdOption::enter("Properties"),
-        ]
-    }
-
-    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        // The options belong to a hatch: none is taken before one is picked.
-        if matches!(self.step, HatcheditStep::PickHatch) {
-            return None;
-        }
-        let keyword = text.trim().to_ascii_uppercase();
-        if let Some(input) = self.input {
-            use document::types::{Color, Transparency};
-            let appearance = |color, layer, transparency| HatchEditOperation::Appearance {
-                color,
-                layer,
-                transparency,
-            };
-            match input {
-                "origin" => match keyword.as_str() {
-                    "U" | "USE" => {
-                        self.origin = Some((self.current_origin[0], self.current_origin[1]));
+                return Some(CmdResult::NeedPoint);
+            }
+            "associate-select" => {
+                if matches!(keyword, "I" | "INTERNAL" | "INTERNAL POINT") {
+                    self.input = Some("associate-point");
+                }
+                return Some(CmdResult::NeedPoint);
+            }
+            "color" => return self.color_text(keyword),
+            "truecolor" => {
+                let rgb: Option<Vec<u8>> =
+                    keyword.split(',').map(|s| s.trim().parse().ok()).collect();
+                if let Some(rgb) = rgb.filter(|rgb| rgb.len() == 3) {
+                    return self.apply_result(appearance(
+                        Some(Color::from_rgb(rgb[0], rgb[1], rgb[2])),
+                        None,
+                        None,
+                    ));
+                }
+            }
+            "layer" => {
+                if !text.trim().is_empty() {
+                    return self.apply_result(appearance(
+                        None,
+                        Some(text.trim().to_owned()),
+                        None,
+                    ));
+                }
+            }
+            "transparency" => {
+                let value = match keyword {
+                    "." => Some(self.current_transparency),
+                    "BYLAYER" => Some(Transparency::BY_LAYER),
+                    "BYBLOCK" => Some(Transparency::BY_BLOCK),
+                    n => n
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|v| *v <= 90)
+                        .map(|v| Transparency::from_percent(v as f64 / 100.0)),
+                };
+                if let Some(value) = value {
+                    return self.apply_result(appearance(None, None, Some(value)));
+                }
+            }
+            "draworder" => {
+                return match keyword {
+                    "F" | "FRONT" => self.apply_result(HatchEditOperation::DrawOrderFront),
+                    "H" | "BEHIND" => self
+                        .apply_result(HatchEditOperation::DrawOrderBoundary { above: false }),
+                    "D" => {
+                        self.apply_result(HatchEditOperation::DrawOrderBoundary { above: true })
+                    }
+                    "B" | "BACK" => self.apply_result(HatchEditOperation::DrawOrderBack),
+                    "N" | "NOT" => Some(CmdResult::Cancel),
+                    _ => Some(CmdResult::NeedPoint),
+                }
+            }
+            "boundary-type" => match keyword {
+                "P" | "POLYLINE" => {
+                    self.boundary_region = false;
+                    self.input = Some("boundary-associate");
+                }
+                "R" | "REGION" => {
+                    self.boundary_region = true;
+                    self.input = Some("boundary-associate");
+                }
+                _ => {}
+            },
+            "boundary-associate" => {
+                return match keyword {
+                    "Y" | "YES" => self.apply_result(HatchEditOperation::RecreateBoundary {
+                        associate: true,
+                        region: self.boundary_region,
+                    }),
+                    "N" | "NO" => self.apply_result(HatchEditOperation::RecreateBoundary {
+                        associate: false,
+                        region: self.boundary_region,
+                    }),
+                    _ => Some(CmdResult::NeedPoint),
+                }
+            }
+            "pattern" => {
+                if crate::scene::model::hatch_patterns::find(keyword).is_some() {
+                    if let HatcheditStep::EditOptions { name, .. } = &mut self.step {
+                        *name = keyword.to_owned();
+                    }
+                    if keyword == "SOLID" {
                         return self.apply_result(self.update_operation());
                     }
-                    "S" | "SET" => {
-                        self.input = Some("origin-point");
-                    }
-                    "D" | "DEFAULT" => {
-                        self.origin_bounds_unavailable = self.origin_bounds.is_none();
-                        if !self.origin_bounds_unavailable {
-                            self.input = Some("origin-extents");
-                        }
-                    }
-                    _ => {}
-                },
-                "origin-extents" => {
-                    if let Some((min, max)) = self.origin_bounds {
-                        let origin = match keyword.as_str() {
-                            "L" | "LEFT" => min,
-                            "R" | "RIGHT" => [max[0], min[1]],
-                            "I" | "TOP RIGHT" => max,
-                            "E" | "TOP LEFT" => [min[0], max[1]],
-                            "C" | "CENTER" => {
-                                [min[0] * 0.5 + max[0] * 0.5, min[1] * 0.5 + max[1] * 0.5]
-                            }
-                            _ => return Some(CmdResult::NeedPoint),
-                        };
-                        self.origin = Some((origin[0], origin[1]));
-                        self.input = Some("origin-store");
-                    }
+                    self.input = Some("scale");
                 }
-                "origin-point" => {
-                    let values: Option<Vec<f64>> =
-                        text.split(',').map(|s| s.trim().parse().ok()).collect();
-                    if let Some(values) = values
-                        .filter(|v| (2..=3).contains(&v.len()) && v.iter().all(|n| n.is_finite()))
-                    {
-                        return Some(self.on_point(DVec3::new(
-                            values[0],
-                            values[1],
-                            values.get(2).copied().unwrap_or(0.0),
-                        )));
-                    }
-                }
-                "origin-store" => {
-                    self.store_origin = match keyword.as_str() {
-                        "Y" | "YES" => true,
-                        "N" | "NO" => false,
-                        _ => return Some(CmdResult::NeedPoint),
-                    };
+            }
+            "scale" | "angle" => return self.pattern_number_text(input, keyword),
+            _ => {}
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// Text at the prompts of the Origin option.
+    fn origin_text(&mut self, input: &str, text: &str, keyword: &str) -> Option<CmdResult> {
+        match input {
+            "origin" => match keyword {
+                "U" | "USE" => {
+                    self.origin = Some((self.current_origin[0], self.current_origin[1]));
                     return self.apply_result(self.update_operation());
                 }
-                "style" => {
-                    self.style = match keyword.as_str() {
-                        "I" | "IGNORE" => Some(document::entities::HatchStyleType::Ignore),
-                        "O" | "OUTER" => Some(document::entities::HatchStyleType::Outer),
-                        "N" | "NORMAL" => Some(document::entities::HatchStyleType::Normal),
-                        _ => return Some(CmdResult::NeedPoint),
-                    };
-                    return self.apply_result(self.update_operation());
+                "S" | "SET" => {
+                    self.input = Some("origin-point");
                 }
-                "annotative" => {
-                    let value = match keyword.as_str() {
-                        "Y" | "YES" => true,
-                        "N" | "NO" => false,
-                        _ => return Some(CmdResult::NeedPoint),
-                    };
-                    self.annotative = Some(value);
-                    return self.apply_result(self.update_operation());
-                }
-                "add-type" => {
-                    return match keyword.as_str() {
-                        "S" | "SELECT" | "SELECT OBJECTS" => {
-                            self.apply_result(HatchEditOperation::PickBoundary { select: true })
-                        }
-                        "I" | "INTERNAL" | "INTERNAL POINT" => {
-                            self.apply_result(HatchEditOperation::PickBoundary { select: false })
-                        }
-                        _ => Some(CmdResult::NeedPoint),
-                    };
-                }
-                "associate-point" => {
-                    if matches!(keyword.as_str(), "S" | "SELECT" | "SELECT OBJECTS") {
-                        self.input = Some("associate-select");
-                    }
-                    return Some(CmdResult::NeedPoint);
-                }
-                "associate-select" => {
-                    if matches!(keyword.as_str(), "I" | "INTERNAL" | "INTERNAL POINT") {
-                        self.input = Some("associate-point");
-                    }
-                    return Some(CmdResult::NeedPoint);
-                }
-                "color" => {
-                    if matches!(keyword.as_str(), "T" | "TRUECOLOR") {
-                        self.input = Some("truecolor");
-                        return Some(CmdResult::NeedPoint);
-                    }
-                    let color = match keyword.as_str() {
-                        "." => Some(self.current_color),
-                        "BYLAYER" => Some(Color::ByLayer),
-                        "BYBLOCK" => Some(Color::ByBlock),
-                        "RED" => Some(Color::Index(1)),
-                        "YELLOW" => Some(Color::Index(2)),
-                        "GREEN" => Some(Color::Index(3)),
-                        "CYAN" => Some(Color::Index(4)),
-                        "BLUE" => Some(Color::Index(5)),
-                        "MAGENTA" => Some(Color::Index(6)),
-                        "WHITE" => Some(Color::Index(7)),
-                        n => n
-                            .parse::<i16>()
-                            .ok()
-                            .filter(|v| (0..=256).contains(v))
-                            .map(Color::from_index),
-                    };
-                    return Some(
-                        color
-                            .and_then(|v| self.apply_result(appearance(Some(v), None, None)))
-                            .unwrap_or(CmdResult::NeedPoint),
-                    );
-                }
-                "truecolor" => {
-                    let rgb: Option<Vec<u8>> =
-                        keyword.split(',').map(|s| s.trim().parse().ok()).collect();
-                    if let Some(rgb) = rgb.filter(|rgb| rgb.len() == 3) {
-                        return self.apply_result(appearance(
-                            Some(Color::from_rgb(rgb[0], rgb[1], rgb[2])),
-                            None,
-                            None,
-                        ));
-                    }
-                }
-                "layer" => {
-                    if !text.trim().is_empty() {
-                        return self.apply_result(appearance(
-                            None,
-                            Some(text.trim().to_owned()),
-                            None,
-                        ));
-                    }
-                }
-                "transparency" => {
-                    let value = match keyword.as_str() {
-                        "." => Some(self.current_transparency),
-                        "BYLAYER" => Some(Transparency::BY_LAYER),
-                        "BYBLOCK" => Some(Transparency::BY_BLOCK),
-                        n => n
-                            .parse::<u8>()
-                            .ok()
-                            .filter(|v| *v <= 90)
-                            .map(|v| Transparency::from_percent(v as f64 / 100.0)),
-                    };
-                    if let Some(value) = value {
-                        return self.apply_result(appearance(None, None, Some(value)));
-                    }
-                }
-                "draworder" => {
-                    return match keyword.as_str() {
-                        "F" | "FRONT" => self.apply_result(HatchEditOperation::DrawOrderFront),
-                        "H" | "BEHIND" => self
-                            .apply_result(HatchEditOperation::DrawOrderBoundary { above: false }),
-                        "D" => {
-                            self.apply_result(HatchEditOperation::DrawOrderBoundary { above: true })
-                        }
-                        "B" | "BACK" => self.apply_result(HatchEditOperation::DrawOrderBack),
-                        "N" | "NOT" => Some(CmdResult::Cancel),
-                        _ => Some(CmdResult::NeedPoint),
-                    }
-                }
-                "boundary-type" => match keyword.as_str() {
-                    "P" | "POLYLINE" => {
-                        self.boundary_region = false;
-                        self.input = Some("boundary-associate");
-                    }
-                    "R" | "REGION" => {
-                        self.boundary_region = true;
-                        self.input = Some("boundary-associate");
-                    }
-                    _ => {}
-                },
-                "boundary-associate" => {
-                    return match keyword.as_str() {
-                        "Y" | "YES" => self.apply_result(HatchEditOperation::RecreateBoundary {
-                            associate: true,
-                            region: self.boundary_region,
-                        }),
-                        "N" | "NO" => self.apply_result(HatchEditOperation::RecreateBoundary {
-                            associate: false,
-                            region: self.boundary_region,
-                        }),
-                        _ => Some(CmdResult::NeedPoint),
-                    }
-                }
-                "pattern" => {
-                    if crate::scene::model::hatch_patterns::find(&keyword).is_some() {
-                        if let HatcheditStep::EditOptions { name, .. } = &mut self.step {
-                            *name = keyword.clone();
-                        }
-                        if keyword == "SOLID" {
-                            return self.apply_result(self.update_operation());
-                        }
-                        self.input = Some("scale");
-                    }
-                }
-                "scale" | "angle" => {
-                    let typed = if input == "angle" {
-                        typed_angle_degrees(&keyword)
-                    } else {
-                        typed_scale(&keyword)
-                    };
-                    if let Some(value) = typed {
-                        if input == "angle" || value > 0.0 {
-                            if let HatcheditStep::EditOptions { scale, angle, .. } = &mut self.step
-                            {
-                                if input == "scale" {
-                                    *scale = value;
-                                } else {
-                                    *angle = value;
-                                }
-                            }
-                            if input == "scale" {
-                                self.input = Some("angle");
-                            } else {
-                                return self.apply_result(self.update_operation());
-                            }
-                        }
+                "D" | "DEFAULT" => {
+                    self.origin_bounds_unavailable = self.origin_bounds.is_none();
+                    if !self.origin_bounds_unavailable {
+                        self.input = Some("origin-extents");
                     }
                 }
                 _ => {}
+            },
+            "origin-extents" => {
+                if let Some((min, max)) = self.origin_bounds {
+                    let origin = match keyword {
+                        "L" | "LEFT" => min,
+                        "R" | "RIGHT" => [max[0], min[1]],
+                        "I" | "TOP RIGHT" => max,
+                        "E" | "TOP LEFT" => [min[0], max[1]],
+                        "C" | "CENTER" => {
+                            [min[0] * 0.5 + max[0] * 0.5, min[1] * 0.5 + max[1] * 0.5]
+                        }
+                        _ => return Some(CmdResult::NeedPoint),
+                    };
+                    self.origin = Some((origin[0], origin[1]));
+                    self.input = Some("origin-store");
+                }
             }
+            "origin-point" => {
+                let values: Option<Vec<f64>> =
+                    text.split(',').map(|s| s.trim().parse().ok()).collect();
+                if let Some(values) = values
+                    .filter(|v| (2..=3).contains(&v.len()) && v.iter().all(|n| n.is_finite()))
+                {
+                    return Some(self.on_point(DVec3::new(
+                        values[0],
+                        values[1],
+                        values.get(2).copied().unwrap_or(0.0),
+                    )));
+                }
+            }
+            "origin-store" => {
+                self.store_origin = match keyword {
+                    "Y" | "YES" => true,
+                    "N" | "NO" => false,
+                    _ => return Some(CmdResult::NeedPoint),
+                };
+                return self.apply_result(self.update_operation());
+            }
+            _ => {}
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// A colour name or number, or the word that asks for a true colour.
+    fn color_text(&mut self, keyword: &str) -> Option<CmdResult> {
+        use document::types::Color;
+        if matches!(keyword, "T" | "TRUECOLOR") {
+            self.input = Some("truecolor");
             return Some(CmdResult::NeedPoint);
         }
-        let next = match keyword.as_str() {
-            "O" | "ORIGIN" => Some("origin"),
-            "S" | "STYLE" => Some("style"),
-            "P" | "PROPERTIES" => Some("pattern"),
-            "CO" | "COLOR" => Some("color"),
-            "LA" | "LAYER" => Some("layer"),
-            "AN" | "ANNOTATIVE" => Some("annotative"),
-            "T" | "TRANSPARENCY" => Some("transparency"),
-            "DR" | "DRAW" | "DRAW ORDER" => Some("draworder"),
-            "B" | "BOUNDARY" | "R" | "RECREATE" => Some("boundary-type"),
-            _ => None,
+        let color = match keyword {
+            "." => Some(self.current_color),
+            "BYLAYER" => Some(Color::ByLayer),
+            "BYBLOCK" => Some(Color::ByBlock),
+            "RED" => Some(Color::Index(1)),
+            "YELLOW" => Some(Color::Index(2)),
+            "GREEN" => Some(Color::Index(3)),
+            "CYAN" => Some(Color::Index(4)),
+            "BLUE" => Some(Color::Index(5)),
+            "MAGENTA" => Some(Color::Index(6)),
+            "WHITE" => Some(Color::Index(7)),
+            n => n
+                .parse::<i16>()
+                .ok()
+                .filter(|v| (0..=256).contains(v))
+                .map(Color::from_index),
         };
-        if let Some(input) = next {
-            self.input = Some(input);
-            return Some(CmdResult::NeedPoint);
+        Some(
+            color
+                .and_then(|v| {
+                    self.apply_result(HatchEditOperation::Appearance {
+                        color: Some(v),
+                        layer: None,
+                        transparency: None,
+                    })
+                })
+                .unwrap_or(CmdResult::NeedPoint),
+        )
+    }
+
+    /// The pattern's scale, and then its angle.
+    fn pattern_number_text(&mut self, input: &str, keyword: &str) -> Option<CmdResult> {
+        let typed = if input == "angle" {
+            typed_angle_degrees(keyword)
+        } else {
+            typed_scale(keyword)
+        };
+        if let Some(value) = typed {
+            if input == "angle" || value > 0.0 {
+                if let HatcheditStep::EditOptions { scale, angle, .. } = &mut self.step
+                {
+                    if input == "scale" {
+                        *scale = value;
+                    } else {
+                        *angle = value;
+                    }
+                }
+                if input == "scale" {
+                    self.input = Some("angle");
+                } else {
+                    return self.apply_result(self.update_operation());
+                }
+            }
         }
-        if matches!(keyword.as_str(), "AD" | "ADD")
-            && matches!(self.step, HatcheditStep::EditOptions { .. })
-        {
-            self.input = Some("add-type");
-            return Some(CmdResult::NeedPoint);
-        }
-        if matches!(keyword.as_str(), "RE" | "REMOVE")
-            && matches!(self.step, HatcheditStep::EditOptions { .. })
-        {
-            self.input = Some("remove-point");
-            return Some(CmdResult::NeedPoint);
-        }
-        if matches!(keyword.as_str(), "H" | "HATCHES" | "SEPARATE") {
-            return self.apply_result(HatchEditOperation::Separate);
-        }
-        if matches!(keyword.as_str(), "AS" | "ASSOCIATE") {
-            return self.apply_result(HatchEditOperation::BeginAssociate);
-        }
-        if matches!(keyword.as_str(), "DI" | "DISASSOCIATE") {
-            self.disassociate = true;
-            return self.apply_result(self.update_operation());
-        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// The one-line form: an option letter with its value behind it.
+    fn shorthand_text(&mut self, text: &str) -> Option<CmdResult> {
         let (_handle, name, scale, angle) = match &mut self.step {
             HatcheditStep::EditOptions {
                 handle,
@@ -877,6 +678,257 @@ impl CadCommand for HatcheditCommand {
         // Unrecognized — stay and re-prompt
         Some(CmdResult::NeedPoint)
     }
+}
+
+impl CadCommand for HatcheditCommand {
+    fn name(&self) -> &'static str {
+        "HATCHEDIT"
+    }
+
+    fn prompt(&self) -> String {
+        if let Some(input) = self.input {
+            if input == "style" {
+                let current = match self.style_current {
+                    document::entities::HatchStyleType::Normal => "Normal",
+                    document::entities::HatchStyleType::Outer => "Outer",
+                    document::entities::HatchStyleType::Ignore => "Ignore",
+                };
+                return crate::tf!("Enter hatching style [Ignore/Outer/Normal] <{current}>:").into_owned();
+            }
+            if let Some((color, layer, transparency)) = &self.source_appearance {
+                match input {
+                    "color" => {
+                        return format!("New color [Truecolor/. (for use current)] <{color:?}>:")
+                    }
+                    "layer" => return crate::tf!("Specify layer or [. (for use current)] <{layer}>:").into_owned(),
+                    "transparency" => {
+                        return crate::tf!(
+                            "Specify transparency (0-90) or ByLayer/ByBlock <{}>:",
+                            match transparency {
+                                document::types::Transparency::ByLayer => "ByLayer".into(),
+                                document::types::Transparency::ByBlock => "ByBlock".into(),
+                                value => format!("{:.0}", value.as_percent() * 100.0),
+                            }
+                        ).into_owned()
+                    }
+                    _ => {}
+                }
+            }
+            if let HatcheditStep::EditOptions {
+                name, scale, angle, ..
+            } = &self.step
+            {
+                match input {
+                    "pattern" => return crate::tf!("Enter a pattern name or [Solid] <{name}>:").into_owned(),
+                    "scale" => {
+                        return crate::tf!(
+                            "Specify a scale for the pattern <{}>:",
+                            crate::entities::prompt_values::decimal(f64::from(*scale))
+                        ).into_owned()
+                    }
+                    "angle" => {
+                        return crate::tf!(
+                            "Specify an angle for the pattern <{}>:",
+                            crate::entities::prompt_values::angle(f64::from(*angle).to_radians())
+                        ).into_owned()
+                    }
+                    _ => {}
+                }
+            }
+            return match input {
+                "annotative"=>if self.annotative_current {"Make hatch annotative [Yes/No] <Y>:"} else {"Make hatch annotative [Yes/No] <N>:"},
+                "origin" if self.origin_bounds_unavailable=>"Boundary extents unavailable for this geometry. [Use current origin/Set new origin/Default to boundary extents] <Use current origin>:",
+                "origin"=>"[Use current origin/Set new origin/Default to boundary extents] <Use current origin>:",
+                "origin-extents"=>"[bottom Left/bottom Right/top rIght/top lEft/Center] <bottom Left>:",
+                "origin-point"=>"Select point:",
+                "origin-store"=>"Store as default origin? [Yes/No] <N>:",
+                "pattern"=>"Enter a pattern name or [Solid]:",
+                "scale"=>"Specify a scale for the pattern:",
+                "angle"=>"Specify an angle for the pattern:",
+                "color"=>"New color [Truecolor] <ByLayer>:",
+                "truecolor"=>"Specify RGB color (red,green,blue):",
+                "layer"=>"Specify layer or [. (for use current)]:",
+                "transparency"=>"Specify transparency value (0-90) or ByLayer/ByBlock:",
+                "draworder"=>"Enter draw order [do Not change/send to Back/bring to Front/send beHind boundary/bring in front of bounDary] <do Not change>:",
+                "boundary-type"=>"Enter type of boundary object [Region/Polyline] <Polyline>:",
+                "boundary-associate"=>"Reassociate hatch with new boundary? [Yes/No] <No>:",
+                "associate-select"=>"Select boundary objects:",
+                "associate-point"=>"Specify internal point or [Select objects]:",
+                "add-type"=>"Enter type of boundary [Select objects/Internal point] <Internal point>:",
+                "inherit"=>return t!("Select hatch object:").into_owned(),
+                "remove-point"=>"Pick a boundary to remove <Enter to finish>:",
+                _=>"Specify value:",
+            }.into();
+        }
+        match &self.step {
+            HatcheditStep::PickHatch => t!("HATCHEDIT  Select hatch:").into_owned(),
+            HatcheditStep::EditOptions {
+                name, scale, angle, ..
+            } => {
+                let scale = crate::entities::prompt_values::decimal(f64::from(*scale));
+                let angle = crate::entities::prompt_values::angle(f64::from(*angle).to_radians());
+                t!(
+                    "HATCHEDIT  Pattern:%{name}  Scale:%{scale}  Angle:%{angle}  [Style/Origin/Properties/COlor/LAyer/Transparency/DRaw order/ASsociate/DIsassociate/ANnotative/recreate Boundary/separate Hatches] <Properties>:",
+                    name = name,
+                    scale = scale,
+                    angle = angle
+                )
+                .into_owned()
+            }
+        }
+    }
+
+    fn needs_entity_pick(&self) -> bool {
+        self.picks_hatch()
+    }
+
+    fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if handle.is_null() {
+            return CmdResult::NeedPoint;
+        }
+        if self.input == Some("inherit") {
+            self.input = None;
+            return CmdResult::Request(HostRequest::HatchInherit(handle));
+        }
+        // Actual hatch model retrieval happens in commands.rs dispatch.
+        // Store handle; name/scale/angle filled in by dispatch.
+        self.step = HatcheditStep::EditOptions {
+            handle,
+            name: String::new(),
+            scale: 1.0,
+            angle: 0.0,
+        };
+        CmdResult::NeedPoint
+    }
+
+    fn wants_text_input(&self) -> bool {
+        matches!(self.step, HatcheditStep::EditOptions { .. }) && !self.is_selection_gathering()
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        if self.input == Some("associate-point") {
+            return vec![crate::command::CmdOption::new("Select objects", "S")];
+        }
+        if self.input == Some("associate-select") {
+            return vec![crate::command::CmdOption::new("Internal point", "I")];
+        }
+        if self.input == Some("add-type") {
+            return vec![
+                crate::command::CmdOption::new("Select objects", "S"),
+                crate::command::CmdOption::new("Internal point", "I"),
+            ];
+        }
+        if let Some(input) = self.input {
+            use crate::command::CmdOption;
+            return match input {
+                "origin" => vec![
+                    CmdOption::new("Use current origin", "U"),
+                    CmdOption::new("Set new origin", "S"),
+                    CmdOption::new("Default to boundary extents", "D"),
+                ],
+                "origin-extents" => vec![
+                    CmdOption::new("Bottom left", "L"),
+                    CmdOption::new("Bottom right", "R"),
+                    CmdOption::new("Top right", "I"),
+                    CmdOption::new("Top left", "E"),
+                    CmdOption::new("Center", "C"),
+                ],
+                "origin-store" => vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")],
+                "style" => vec![
+                    CmdOption::new("Ignore", "I"),
+                    CmdOption::new("Outer", "O"),
+                    CmdOption::new("Normal", "N"),
+                ],
+                "draworder" => vec![
+                    CmdOption::new("Do not change", "N"),
+                    CmdOption::new("Send to back", "B"),
+                    CmdOption::new("Bring to front", "F"),
+                    CmdOption::new("Behind boundary", "H"),
+                    CmdOption::new("In front of boundary", "D"),
+                ],
+                "annotative" | "boundary-associate" => {
+                    vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")]
+                }
+                "boundary-type" => vec![
+                    CmdOption::new("Region", "R"),
+                    CmdOption::new("Polyline", "P"),
+                ],
+                "color" => vec![CmdOption::new("Truecolor", "T")],
+                "pattern" => vec![CmdOption::new("Solid", "SOLID")],
+                _ => Vec::new(),
+            };
+        }
+        if !matches!(self.step, HatcheditStep::EditOptions { .. }) {
+            return Vec::new();
+        }
+        vec![
+            crate::command::CmdOption::new("Style", "S"),
+            crate::command::CmdOption::new("Origin", "O"),
+            crate::command::CmdOption::new("Properties", "P"),
+            crate::command::CmdOption::new("Color", "CO"),
+            crate::command::CmdOption::new("Layer", "LA"),
+            crate::command::CmdOption::new("Transparency", "T"),
+            crate::command::CmdOption::new("Draw order", "DR"),
+            crate::command::CmdOption::new("Associate", "AS"),
+            crate::command::CmdOption::new("Disassociate", "DI"),
+            crate::command::CmdOption::new("Annotative", "AN"),
+            crate::command::CmdOption::new("Recreate boundary", "B"),
+            crate::command::CmdOption::new("ADd boundaries", "AD"),
+            crate::command::CmdOption::new("REmove boundaries", "RE"),
+            crate::command::CmdOption::new("Separate hatches", "H"),
+            crate::command::CmdOption::enter("Properties"),
+        ]
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        // The options belong to a hatch: none is taken before one is picked.
+        if matches!(self.step, HatcheditStep::PickHatch) {
+            return None;
+        }
+        let keyword = text.trim().to_ascii_uppercase();
+        if let Some(input) = self.input {
+            return self.input_text(input, text, &keyword);
+        }
+        let next = match keyword.as_str() {
+            "O" | "ORIGIN" => Some("origin"),
+            "S" | "STYLE" => Some("style"),
+            "P" | "PROPERTIES" => Some("pattern"),
+            "CO" | "COLOR" => Some("color"),
+            "LA" | "LAYER" => Some("layer"),
+            "AN" | "ANNOTATIVE" => Some("annotative"),
+            "T" | "TRANSPARENCY" => Some("transparency"),
+            "DR" | "DRAW" | "DRAW ORDER" => Some("draworder"),
+            "B" | "BOUNDARY" | "R" | "RECREATE" => Some("boundary-type"),
+            _ => None,
+        };
+        if let Some(input) = next {
+            self.input = Some(input);
+            return Some(CmdResult::NeedPoint);
+        }
+        if matches!(keyword.as_str(), "AD" | "ADD")
+            && matches!(self.step, HatcheditStep::EditOptions { .. })
+        {
+            self.input = Some("add-type");
+            return Some(CmdResult::NeedPoint);
+        }
+        if matches!(keyword.as_str(), "RE" | "REMOVE")
+            && matches!(self.step, HatcheditStep::EditOptions { .. })
+        {
+            self.input = Some("remove-point");
+            return Some(CmdResult::NeedPoint);
+        }
+        if matches!(keyword.as_str(), "H" | "HATCHES" | "SEPARATE") {
+            return self.apply_result(HatchEditOperation::Separate);
+        }
+        if matches!(keyword.as_str(), "AS" | "ASSOCIATE") {
+            return self.apply_result(HatchEditOperation::BeginAssociate);
+        }
+        if matches!(keyword.as_str(), "DI" | "DISASSOCIATE") {
+            self.disassociate = true;
+            return self.apply_result(self.update_operation());
+        }
+        self.shorthand_text(text)
+    }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if self.input == Some("origin-point") {
@@ -932,6 +984,10 @@ impl CadCommand for HatcheditCommand {
                 CmdResult::NeedPoint
             }
             Some("origin-point") => CmdResult::NeedPoint,
+            Some("inherit") => {
+                self.input = None;
+                CmdResult::NeedPoint
+            }
             Some("origin-store") => self
                 .apply_result(self.update_operation())
                 .unwrap_or(CmdResult::Cancel),
@@ -1088,11 +1144,11 @@ impl crate::command::PreviewExtras for HatcheditCommand {
 
 impl crate::command::EntityPickOptions for HatcheditCommand {
     fn entity_pick_accepts_last(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
+        self.picks_hatch()
     }
     /// A hatch has no boundary wire, so picking one must hit-test fills.
     fn entity_pick_includes_fills(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
+        self.picks_hatch()
     }
 }
 
@@ -1102,7 +1158,7 @@ impl crate::command::HatchPanel for HatcheditCommand {
     /// prompt.
     fn hatch_settings(&self) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
         let shown = match self.input {
-            None | Some("remove-point") => true,
+            None | Some("remove-point" | "inherit") => true,
             Some(_) => self.picks_hatch_boundaries(),
         };
         if !shown || !matches!(self.step, HatcheditStep::EditOptions { .. }) {
@@ -1144,11 +1200,26 @@ impl crate::command::HatchPanel for HatcheditCommand {
         self.input = Some("remove-point");
         true
     }
+    fn begin_hatch_inherit(&mut self) -> bool {
+        self.association_paths = self.picked_paths();
+        self.selected_paths.clear();
+        self.input = Some("inherit");
+        true
+    }
+    fn set_hatch_inherited(&mut self, source: document::entities::Hatch) {
+        self.inherited = Some(Box::new(source));
+    }
+    fn hatch_inherited(&self) -> Option<&document::entities::Hatch> {
+        self.inherited.as_deref()
+    }
     fn hatch_added_paths(&self) -> Vec<document::entities::BoundaryPath> {
         if self.adding { self.picked_paths() } else { Vec::new() }
     }
     fn hatch_removed_at(&self) -> &[[f64; 3]] {
         &self.remove_points
+    }
+    fn keep_hatch_removals(&mut self, count: usize) {
+        self.remove_points.truncate(count);
     }
     fn hatch_panel_edit(
         &self,

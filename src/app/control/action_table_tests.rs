@@ -613,9 +613,10 @@ fn every_listed_action_has_a_row() {
     );
 }
 
-#[test]
-fn every_action_answers_as_its_rows_say() {
-    let failures: Vec<String> = ROWS.iter().filter_map(run_row).collect();
+/// In parts, which run at the same time: each row gets an application.
+#[rstest::rstest]
+fn every_action_answers_as_its_rows_say(#[values(0, 1, 2, 3)] part: usize) {
+    let failures: Vec<String> = ROWS.iter().skip(part).step_by(4).filter_map(run_row).collect();
     assert!(
         failures.is_empty(),
         "{} of {} rows:\n{}",
@@ -631,4 +632,58 @@ fn an_unknown_action_is_refused() {
     request(&mut app, json!({"op":"new"}));
     let reply = request(&mut app, json!({"op":"action","name":"no_such_action"}));
     assert_eq!(reply["code"], "unknown_action", "{reply}");
+}
+
+/// The MCP server warns that a field it does not know is ignored, and refuses
+/// it in managed mode. So it has to know every field that an action reads.
+#[test]
+fn the_mcp_server_knows_the_fields_of_every_action() {
+    // The fields that need an open dialog, which no row has.
+    const MORE: &[(&str, &str)] = &[
+        ("customize_toolbar", r#"{"value":"DRAW","item":2}"#),
+        (
+            "ifc_plan",
+            r#"{"storey":"Level 1","height":"3'","depth":1.5,"output":"block","layers":"object","placement":"xy","x":1,"y":"2","rotation":"45","dragging":true}"#,
+        ),
+        (
+            "ifc_plan",
+            r#"{"view_kind":"section","angle":90,"reversed":true}"#,
+        ),
+    ];
+    let rows = ROWS.iter().map(|row| (row.name, row.args));
+    for (name, args) in rows.chain(MORE.iter().copied()) {
+        let mut req: Value = serde_json::from_str(args).unwrap();
+        req["op"] = json!("action");
+        req["name"] = json!(name);
+        req["request_id"] = json!("r");
+        // A row can have a value of the wrong type on purpose.
+        if let Ok(checked) = crate::mcp_ops::validate_request(&req, false) {
+            assert!(
+                checked.warnings.is_empty(),
+                "{name} {args}: {:?}",
+                checked.warnings
+            );
+        } else {
+            assert!(args.contains(r#""x":"#), "{name} {args} is refused");
+        }
+    }
+}
+
+/// The output schema of `ocs_read` requires `ok`; without it a strict client
+/// drops the reply.
+#[test]
+fn the_keytips_read_says_ok() {
+    let mut app = fresh();
+    for (shown, active) in [("hide", false), ("show", true)] {
+        request(
+            &mut app,
+            json!({"op":"action","name":"keytips","value":shown}),
+        );
+        for detail in ["summary", "full"] {
+            let reply = request(&mut app, json!({"op":"keytips","detail":detail}));
+            assert_eq!(reply["ok"], true, "{shown} {detail}: {reply}");
+            assert_eq!(reply["active"], active, "{shown} {detail}");
+        }
+    }
+    app.ribbon.hide_keytips();
 }

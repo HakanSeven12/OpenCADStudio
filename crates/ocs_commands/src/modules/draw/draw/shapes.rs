@@ -597,6 +597,36 @@ impl RectCommand {
     }
 }
 
+impl RectCommand {
+    /// An option keyword at the first corner.
+    fn first_corner_option(&mut self, upper: &str) -> Option<CmdResult> {
+        match upper {
+            "C" | "CHAMFER" => {
+                self.step = RectStep::ChamferFirst;
+                Some(CmdResult::NeedPoint)
+            }
+            "E" | "ELEVATION" => {
+                self.step = RectStep::Elevation;
+                Some(CmdResult::NeedPoint)
+            }
+            "F" | "FILLET" => {
+                self.step = RectStep::Fillet;
+                Some(CmdResult::NeedPoint)
+            }
+            "T" | "THICKNESS" | "W" | "WIDTH" if self.hatch => None,
+            "T" | "THICKNESS" => {
+                self.step = RectStep::Thickness;
+                Some(CmdResult::NeedPoint)
+            }
+            "W" | "WIDTH" => {
+                self.step = RectStep::Width;
+                Some(CmdResult::NeedPoint)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl CadCommand for RectCommand {
     fn name(&self) -> &'static str {
         "RECT"
@@ -708,32 +738,7 @@ impl CadCommand for RectCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let upper = text.trim().to_uppercase();
         match self.step {
-            RectStep::FirstCorner => {
-                return match upper.as_str() {
-                    "C" | "CHAMFER" => {
-                        self.step = RectStep::ChamferFirst;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "E" | "ELEVATION" => {
-                        self.step = RectStep::Elevation;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "F" | "FILLET" => {
-                        self.step = RectStep::Fillet;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "T" | "THICKNESS" | "W" | "WIDTH" if self.hatch => None,
-                    "T" | "THICKNESS" => {
-                        self.step = RectStep::Thickness;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    "W" | "WIDTH" => {
-                        self.step = RectStep::Width;
-                        Some(CmdResult::NeedPoint)
-                    }
-                    _ => None,
-                };
-            }
+            RectStep::FirstCorner => return self.first_corner_option(&upper),
             RectStep::Opposite => {
                 return match upper.as_str() {
                     "A" | "AREA" => {

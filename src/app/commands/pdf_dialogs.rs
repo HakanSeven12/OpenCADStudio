@@ -575,7 +575,9 @@ impl OpenCADStudio {
                 return Task::none();
             }
         };
-        let state = self.point_ui.point_cloud_attach.take().expect("checked above");
+        let Some(state) = self.point_ui.point_cloud_attach.take() else {
+            return Task::none();
+        };
         self.close_active_modal();
         let options = crate::modules::insert::pc_attach::AttachOptions {
             stored: (state.path_type.0 == Pathtype::None).then(|| {
@@ -988,37 +990,147 @@ impl OpenCADStudio {
     pub(in crate::app) fn update_pdf_dialog(&mut self, message: PdfDialogMsg) -> Task<Message> {
         let i = self.active_tab;
         match message {
-            PdfDialogMsg::Help(which) => {
-                let kind = self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind);
-                let text = match which {
-                    "attach" if kind == Some(document::entities::UnderlayType::Dwf) => {
-                        crate::t!("Attaches a DWF or DWFx file as an underlay.")
-                    }
-                    "attach" if kind == Some(document::entities::UnderlayType::Dgn) => {
-                        crate::t!("Attaches a DGN file as an underlay.")
-                    }
-                    "attach" => crate::t!("Attaches a PDF file as an underlay."),
-                    "pointcloud" => crate::t!("Attaches a point cloud scan or project."),
-                    "pcsection" => crate::t!("Traces the points on the kept side of a live section as lines."),
-                    "background" => std::borrow::Cow::Owned(crate::tr!("view-background", "help")),
-                    "imageadjust" => std::borrow::Cow::Owned(crate::tr!("image-adjust", "help")),
-                    "pointcloudcolormap" => {
-                        crate::t!("Sets the color schemes and ranges a point cloud is colored by intensity or elevation.")
-                    }
-                    "layers" => crate::t!("Turns the layers of a PDF underlay on or off."),
-                    "txt2mtxt" => std::borrow::Cow::Owned(crate::tr!("txt2mtxt", "help")),
-                    "matchprop" => {
-                        std::borrow::Cow::Owned(crate::tr!("matchprop-settings", "help"))
-                    }
-                    _ => crate::t!("Imports the geometry, fills, raster images and text of a PDF file as drawing objects."),
-                };
-                self.command_line.push_info(text.as_ref());
-            }
+            PdfDialogMsg::Help(which) => self.explain_pdf_dialog(which),
             PdfDialogMsg::Options => {
                 self.options_dialog.options_parent = self.active_modal;
                 self.options_open();
             }
 
+            message @ (PdfDialogMsg::AttachBrowse | PdfDialogMsg::AttachSubUnits(_)
+            | PdfDialogMsg::AttachName(_)) => return self.start_pdf_attach_choice(message),
+            PdfDialogMsg::AttachNameRead(path, read) => {
+                return self.finish_attach_name_read(&path, &read);
+            }
+            PdfDialogMsg::AttachOkChecked(path, pages, automatic) => {
+                return self.finish_pdf_attach_ok_check(i, &path, &pages, automatic);
+            }
+            PdfDialogMsg::AttachPlaced(tab_id, generation, placed) => {
+                self.finish_attach_pdf_pages(tab_id, generation, *placed);
+            }
+            PdfDialogMsg::AttachGeoChecked(path, pages, available) => {
+                self.finish_pdf_attach_geopdf(&path, &pages, available);
+            }
+            message @ (PdfDialogMsg::AttachPage(_) | PdfDialogMsg::AttachPathType(_)
+            | PdfDialogMsg::AttachGeoPdfAuto(_) | PdfDialogMsg::AttachInsertOnScreen(_)
+            | PdfDialogMsg::AttachInsert(..) | PdfDialogMsg::AttachScaleOnScreen(_)
+            | PdfDialogMsg::AttachScale(_) | PdfDialogMsg::AttachRotationOnScreen(_)
+            | PdfDialogMsg::AttachRotation(_) | PdfDialogMsg::AttachDetails(_)) => return self.edit_pdf_attach(message),
+            PdfDialogMsg::AttachOk => return self.pdf_attach_ok(i),
+
+            // ── Attach Point Cloud ────────────────────────────────────────
+            PdfDialogMsg::CloudBrowse => return Task::done(Message::AttachFile(AttachFileMsg::PointCloudAttachPick)),
+            PdfDialogMsg::CloudOk => return self.point_cloud_attach_ok(i),
+            PdfDialogMsg::AttachRead(kind, path, read) => {
+                return self.finish_underlay_attach_read(kind, &path, &read);
+            }
+            PdfDialogMsg::CloudRead(path, cloud) => {
+                self.finish_point_cloud_attach_read(&path, cloud.as_ref());
+            }
+            PdfDialogMsg::CloudPromptRead(tab_id, path, found) => {
+                return self.finish_point_cloud_prompt_read(tab_id, &path, found);
+            }
+            PdfDialogMsg::CloudAttachRead(tab_id, generation, attach, cloud) => {
+                let (label, placement) = *attach;
+                self.finish_point_cloud_attach(tab_id, generation, label, placement, cloud);
+            }
+            message @ (PdfDialogMsg::MapTab(_)
+            | PdfDialogMsg::MapScheme(_)
+            | PdfDialogMsg::MapCount(_)
+            | PdfDialogMsg::MapEven
+            | PdfDialogMsg::MapReverse
+            | PdfDialogMsg::MapGradient(_)
+            | PdfDialogMsg::MapNew
+            | PdfDialogMsg::MapDelete
+            | PdfDialogMsg::MapRename
+            | PdfDialogMsg::MapNameInput(_)
+            | PdfDialogMsg::MapNameOk
+            | PdfDialogMsg::MapNameCancel
+            | PdfDialogMsg::MapMax(_)
+            | PdfDialogMsg::MapMin(_)
+            | PdfDialogMsg::MapInterval(_)
+            | PdfDialogMsg::MapExtents(_)
+            | PdfDialogMsg::MapOutOfRange(_)
+            | PdfDialogMsg::MapCurrent(_)
+            | PdfDialogMsg::MapApply
+            | PdfDialogMsg::MapOk) => return self.update_point_cloud_color_map(message),
+            message @ (PdfDialogMsg::BgKind(_)
+            | PdfDialogMsg::BgPickColor(_)
+            | PdfDialogMsg::BgColor(..)
+            | PdfDialogMsg::BgThree(_)
+            | PdfDialogMsg::BgRotation(_)
+            | PdfDialogMsg::BgImage(_)
+            | PdfDialogMsg::BgBrowse
+            | PdfDialogMsg::BgPosition(_)
+            | PdfDialogMsg::BgAspect(_)
+            | PdfDialogMsg::BgOffset(_)
+            | PdfDialogMsg::BgScale(_)
+            | PdfDialogMsg::BgStep(..)
+            | PdfDialogMsg::BgReset
+            | PdfDialogMsg::BgApply) => return self.update_view_background(message),
+            message @ (PdfDialogMsg::IaValue(..)
+            | PdfDialogMsg::IaText(..)
+            | PdfDialogMsg::IaStep(..)
+            | PdfDialogMsg::IaReset
+            | PdfDialogMsg::IaApply) => return self.update_image_adjust(message),
+            message @ (PdfDialogMsg::SecPerimeter(_)
+            | PdfDialogMsg::SecMaxPoints(_)
+            | PdfDialogMsg::SecLayer(_)
+            | PdfDialogMsg::SecColor(_)
+            | PdfDialogMsg::SecPolylines(_)
+            | PdfDialogMsg::SecWidth(_)
+            | PdfDialogMsg::SecMinLength(_)
+            | PdfDialogMsg::SecConnect(_)
+            | PdfDialogMsg::SecAngle(_)
+            | PdfDialogMsg::SecPick(_)
+            | PdfDialogMsg::SecPreview(_)
+            | PdfDialogMsg::SecCreate) => return self.update_pc_section(message),
+            message @ (PdfDialogMsg::CloudPathType(_) | PdfDialogMsg::CloudInsertOnScreen(_)
+            | PdfDialogMsg::CloudInsert(..) | PdfDialogMsg::CloudScaleOnScreen(_)
+            | PdfDialogMsg::CloudScale(_) | PdfDialogMsg::CloudRotationOnScreen(_)
+            | PdfDialogMsg::CloudRotation(_) | PdfDialogMsg::CloudLock(_) | PdfDialogMsg::CloudZoom(_)
+            | PdfDialogMsg::CloudGeoreferenced(_) | PdfDialogMsg::CloudScaled(_)
+            | PdfDialogMsg::CloudFactor(_) | PdfDialogMsg::CloudFixed(..)) => self.edit_cloud_attach(message),
+
+            message @ (PdfDialogMsg::LayersUnderlay(_) | PdfDialogMsg::LayersSearch(_)
+            | PdfDialogMsg::LayersToggle(_) | PdfDialogMsg::LayersOk) => self.edit_underlay_layers(message),
+
+            message @ (PdfDialogMsg::Vector(_) | PdfDialogMsg::Fills(_) | PdfDialogMsg::Text(_)
+            | PdfDialogMsg::Raster(_) | PdfDialogMsg::EmbedImages(_) | PdfDialogMsg::Layers(_)
+            | PdfDialogMsg::AsBlock(_) | PdfDialogMsg::Join(_) | PdfDialogMsg::Hatches(_)
+            | PdfDialogMsg::Lineweights(_) | PdfDialogMsg::Linetypes(_) | PdfDialogMsg::SettingsOk) => self.edit_pdf_import_settings(message),
+
+            message @ (PdfDialogMsg::T2mCombine(_) | PdfDialogMsg::T2mSelectOrder(_)
+            | PdfDialogMsg::T2mWrap(_) | PdfDialogMsg::T2mUniform(_) | PdfDialogMsg::T2mOk) => self.edit_text_to_mtext(message),
+
+            message @ (PdfDialogMsg::MpToggle(_) | PdfDialogMsg::MpAll | PdfDialogMsg::MpNone
+            | PdfDialogMsg::MpOk) => self.edit_match_settings(message),
+
+            // ── Import PDF ────────────────────────────────────────────────
+            PdfDialogMsg::ImportBrowse => return Task::done(Message::Pdf(PdfMsg::ImportPick)),
+            message @ (PdfDialogMsg::ImportPage(_) | PdfDialogMsg::ImportPageText(_)
+            | PdfDialogMsg::ImportSharp(..) | PdfDialogMsg::ImportInsertOnScreen(_)
+            | PdfDialogMsg::ImportScale(_) | PdfDialogMsg::ImportRotation(_)) => return self.edit_pdf_import(message),
+            PdfDialogMsg::ImportOk => return self.pdf_import_ok(),
+            PdfDialogMsg::ImportPromptRead(tab_id, path, read) => {
+                return self.finish_pdf_import_prompt_read(tab_id, &path, read);
+            }
+            PdfDialogMsg::ImportRead(ticket, path, read) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id) {
+                    self.dialogs.import_dialogs.docx_drop_read = None;
+                }
+                return self.open_pdf_import_window(ticket, &path, &read)
+            }
+            PdfDialogMsg::ImportConverted(tab_id, generation, job, converted) => {
+                self.finish_pdf_import(tab_id, generation, *job, *converted);
+            }
+        }
+        Task::none()
+    }
+
+    /// The file and the units of the Attach Underlay window.
+    fn start_pdf_attach_choice(&mut self, message: PdfDialogMsg) -> Task<Message> {
+        match message {
             // ── Attach ────────────────────────────────────────────────────
             PdfDialogMsg::AttachBrowse => {
                 let kind = self
@@ -1057,18 +1169,14 @@ impl OpenCADStudio {
                 let kind = state.kind;
                 return self.read_attach_name_with(kind, &path, read_for_attach_window);
             }
-            PdfDialogMsg::AttachNameRead(path, read) => {
-                return self.finish_attach_name_read(&path, &read);
-            }
-            PdfDialogMsg::AttachOkChecked(path, pages, automatic) => {
-                return self.finish_pdf_attach_ok_check(i, &path, &pages, automatic);
-            }
-            PdfDialogMsg::AttachPlaced(tab_id, generation, placed) => {
-                self.finish_attach_pdf_pages(tab_id, generation, *placed);
-            }
-            PdfDialogMsg::AttachGeoChecked(path, pages, available) => {
-                self.finish_pdf_attach_geopdf(&path, &pages, available);
-            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// A choice in the Attach Underlay window.
+    fn edit_pdf_attach(&mut self, message: PdfDialogMsg) -> Task<Message> {
+        match message {
             PdfDialogMsg::AttachPage(page) => {
                 let (ctrl, shift) = (self.keys.ctrl_down, self.keys.shift_down);
                 if let Some(state) = self.pdf_dialogs.pdf_attach.as_mut() {
@@ -1142,75 +1250,14 @@ impl OpenCADStudio {
                     s.details = on;
                 }
             }
-            PdfDialogMsg::AttachOk => return self.pdf_attach_ok(i),
+            _ => {}
+        }
+        Task::none()
+    }
 
-            // ── Attach Point Cloud ────────────────────────────────────────
-            PdfDialogMsg::CloudBrowse => return Task::done(Message::AttachFile(AttachFileMsg::PointCloudAttachPick)),
-            PdfDialogMsg::CloudOk => return self.point_cloud_attach_ok(i),
-            PdfDialogMsg::AttachRead(kind, path, read) => {
-                return self.finish_underlay_attach_read(kind, &path, &read);
-            }
-            PdfDialogMsg::CloudRead(path, cloud) => {
-                self.finish_point_cloud_attach_read(&path, cloud.as_ref());
-            }
-            PdfDialogMsg::CloudPromptRead(tab_id, path, found) => {
-                return self.finish_point_cloud_prompt_read(tab_id, &path, found);
-            }
-            PdfDialogMsg::CloudAttachRead(tab_id, generation, attach, cloud) => {
-                let (label, placement) = *attach;
-                self.finish_point_cloud_attach(tab_id, generation, label, placement, cloud);
-            }
-            message @ (PdfDialogMsg::MapTab(_)
-            | PdfDialogMsg::MapScheme(_)
-            | PdfDialogMsg::MapCount(_)
-            | PdfDialogMsg::MapEven
-            | PdfDialogMsg::MapReverse
-            | PdfDialogMsg::MapGradient(_)
-            | PdfDialogMsg::MapNew
-            | PdfDialogMsg::MapDelete
-            | PdfDialogMsg::MapRename
-            | PdfDialogMsg::MapNameInput(_)
-            | PdfDialogMsg::MapNameOk
-            | PdfDialogMsg::MapNameCancel
-            | PdfDialogMsg::MapMax(_)
-            | PdfDialogMsg::MapMin(_)
-            | PdfDialogMsg::MapInterval(_)
-            | PdfDialogMsg::MapExtents(_)
-            | PdfDialogMsg::MapOutOfRange(_)
-            | PdfDialogMsg::MapCurrent(_)
-            | PdfDialogMsg::MapApply
-            | PdfDialogMsg::MapOk) => return self.update_point_cloud_color_map(message),
-            message @ (PdfDialogMsg::BgKind(_)
-            | PdfDialogMsg::BgPickColor(_)
-            | PdfDialogMsg::BgColor(..)
-            | PdfDialogMsg::BgThree(_)
-            | PdfDialogMsg::BgRotation(_)
-            | PdfDialogMsg::BgImage(_)
-            | PdfDialogMsg::BgBrowse
-            | PdfDialogMsg::BgPosition(_)
-            | PdfDialogMsg::BgAspect(_)
-            | PdfDialogMsg::BgOffset(_)
-            | PdfDialogMsg::BgScale(_)
-            | PdfDialogMsg::BgStep(..)
-            | PdfDialogMsg::BgReset
-            | PdfDialogMsg::BgApply) => return self.update_view_background(message),
-            message @ (PdfDialogMsg::IaValue(..)
-            | PdfDialogMsg::IaText(..)
-            | PdfDialogMsg::IaStep(..)
-            | PdfDialogMsg::IaReset
-            | PdfDialogMsg::IaApply) => return self.update_image_adjust(message),
-            message @ (PdfDialogMsg::SecPerimeter(_)
-            | PdfDialogMsg::SecMaxPoints(_)
-            | PdfDialogMsg::SecLayer(_)
-            | PdfDialogMsg::SecColor(_)
-            | PdfDialogMsg::SecPolylines(_)
-            | PdfDialogMsg::SecWidth(_)
-            | PdfDialogMsg::SecMinLength(_)
-            | PdfDialogMsg::SecConnect(_)
-            | PdfDialogMsg::SecAngle(_)
-            | PdfDialogMsg::SecPick(_)
-            | PdfDialogMsg::SecPreview(_)
-            | PdfDialogMsg::SecCreate) => return self.update_pc_section(message),
+    /// A choice in the Attach Point Cloud window.
+    fn edit_cloud_attach(&mut self, message: PdfDialogMsg) {
+        match message {
             PdfDialogMsg::CloudPathType(choice) => {
                 let stored = self
                     .point_ui.point_cloud_attach
@@ -1271,7 +1318,14 @@ impl OpenCADStudio {
             | PdfDialogMsg::CloudScaled(_)
             | PdfDialogMsg::CloudFactor(_)
             | PdfDialogMsg::CloudFixed(..)) => self.edit_cloud_georeference(message),
+            _ => {}
+        }
+    }
 
+    /// Underlay Layers.
+    fn edit_underlay_layers(&mut self, message: PdfDialogMsg) {
+        let i = self.active_tab;
+        match message {
             // ── Underlay Layers ───────────────────────────────────────────
             PdfDialogMsg::LayersUnderlay(name) => {
                 if let Some(s) = self.dialogs.underlay_layers.as_mut() {
@@ -1305,7 +1359,13 @@ impl OpenCADStudio {
                 }
                 self.close_active_modal();
             }
+            _ => {}
+        }
+    }
 
+    /// The import settings, in their own window and in Import PDF.
+    fn edit_pdf_import_settings(&mut self, message: PdfDialogMsg) {
+        match message {
             // ── Import settings ───────────────────────────────────────────
             PdfDialogMsg::Vector(_)
             | PdfDialogMsg::Fills(_)
@@ -1346,7 +1406,13 @@ impl OpenCADStudio {
                 }
                 self.close_active_modal();
             }
+            _ => {}
+        }
+    }
 
+    /// Text to MText Settings.
+    fn edit_text_to_mtext(&mut self, message: PdfDialogMsg) {
+        match message {
             // ── Text to MText Settings ────────────────────────────────────
             PdfDialogMsg::T2mCombine(on) => {
                 if let Some(s) = self.dialogs.txt2mtxt_dialog.as_mut() {
@@ -1377,7 +1443,14 @@ impl OpenCADStudio {
                 }
                 self.close_active_modal();
             }
+            _ => {}
+        }
+    }
 
+    /// Property Settings (MATCHPROP).
+    fn edit_match_settings(&mut self, message: PdfDialogMsg) {
+        let i = self.active_tab;
+        match message {
             // ── Property Settings (MATCHPROP) ─────────────────────────────
             PdfDialogMsg::MpToggle(bit) => {
                 if let Some(s) = self.dialogs.matchprop_dialog.as_mut() {
@@ -1412,9 +1485,13 @@ impl OpenCADStudio {
                 }
                 self.close_active_modal();
             }
+            _ => {}
+        }
+    }
 
-            // ── Import PDF ────────────────────────────────────────────────
-            PdfDialogMsg::ImportBrowse => return Task::done(Message::Pdf(PdfMsg::ImportPick)),
+    /// A choice in the Import PDF window.
+    fn edit_pdf_import(&mut self, message: PdfDialogMsg) -> Task<Message> {
+        match message {
             PdfDialogMsg::ImportPage(page) => {
                 if let Some(s) = self.pdf_dialogs.pdf_import_file.as_mut() {
                     s.selected = page;
@@ -1459,56 +1536,77 @@ impl OpenCADStudio {
                     s.rotation = r;
                 }
             }
-            PdfDialogMsg::ImportOk => {
-                let Some(state) = self.pdf_dialogs.pdf_import_file.as_ref() else {
-                    return Task::none();
-                };
-                let Some(scale) = crate::entities::common::parse_prop(
-                    &state.scale,
-                    crate::entities::common::PropKind::Factor,
-                )
-                .filter(|v| *v > 0.0) else {
-                    self.command_line
-                        .push_rejection("Value must be positive and nonzero.");
-                    return Task::none();
-                };
-                let state = self.pdf_dialogs.pdf_import_file.take().expect("checked above");
-                pdf_import::set_import_settings(state.settings);
-                self.close_active_modal();
-                let import = PdfFileImport {
-                    path: state.path.clone(),
-                    page: (state.selected + 1).to_string(),
-                    scale,
-                    rotation: (state.rotation.0 as f64).to_radians(),
-                    insertion: glam::DVec3::ZERO,
-                };
-                if state.insert_on_screen {
-                    use crate::command::CadCommand;
-                    let command = pdf_import::PdfImportPointCommand::new(import);
-                    self.command_line.push_info(&command.prompt());
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                    return self.focus_cmd_input();
-                }
-                return self.run_pdf_import(
-                    i,
-                    crate::app::commands::pdf_import::PdfImportSource::File(import),
-                );
-            }
-            PdfDialogMsg::ImportPromptRead(tab_id, path, read) => {
-                return self.finish_pdf_import_prompt_read(tab_id, &path, read);
-            }
-            PdfDialogMsg::ImportRead(ticket, path, read) => {
-                #[cfg(not(target_arch = "wasm32"))]
-                if self.dialogs.import_dialogs.docx_drop_read == Some(ticket.id) {
-                    self.dialogs.import_dialogs.docx_drop_read = None;
-                }
-                return self.open_pdf_import_window(ticket, &path, &read)
-            }
-            PdfDialogMsg::ImportConverted(tab_id, generation, job, converted) => {
-                self.finish_pdf_import(tab_id, generation, *job, *converted);
-            }
+            _ => {}
         }
         Task::none()
+    }
+
+    /// OK in the Import PDF window.
+    fn pdf_import_ok(&mut self) -> Task<Message> {
+        let Some(state) = self.pdf_dialogs.pdf_import_file.as_ref() else {
+            return Task::none();
+        };
+        let Some(scale) = crate::entities::common::parse_prop(
+            &state.scale,
+            crate::entities::common::PropKind::Factor,
+        )
+        .filter(|v| *v > 0.0) else {
+            self.command_line
+                .push_rejection("Value must be positive and nonzero.");
+            return Task::none();
+        };
+        let Some(state) = self.pdf_dialogs.pdf_import_file.take() else {
+            return Task::none();
+        };
+        pdf_import::set_import_settings(state.settings);
+        self.close_active_modal();
+        let import = PdfFileImport {
+            path: state.path.clone(),
+            page: (state.selected + 1).to_string(),
+            scale,
+            rotation: (state.rotation.0 as f64).to_radians(),
+            insertion: glam::DVec3::ZERO,
+        };
+        if state.insert_on_screen {
+            use crate::command::CadCommand;
+            let command = pdf_import::PdfImportPointCommand::new(import);
+            self.command_line.push_info(&command.prompt());
+            let i = self.active_tab;
+            self.tabs[i].active_cmd = Some(Box::new(command));
+            return self.focus_cmd_input();
+        }
+        self.run_pdf_import(
+            self.active_tab,
+            crate::app::commands::pdf_import::PdfImportSource::File(import),
+        )
+    }
+
+    /// The Help button of one of the windows here.
+    fn explain_pdf_dialog(&mut self, which: &'static str) {
+        let kind = self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind);
+        let text = match which {
+            "attach" if kind == Some(document::entities::UnderlayType::Dwf) => {
+                crate::t!("Attaches a DWF or DWFx file as an underlay.")
+            }
+            "attach" if kind == Some(document::entities::UnderlayType::Dgn) => {
+                crate::t!("Attaches a DGN file as an underlay.")
+            }
+            "attach" => crate::t!("Attaches a PDF file as an underlay."),
+            "pointcloud" => crate::t!("Attaches a point cloud scan or project."),
+            "pcsection" => crate::t!("Traces the points on the kept side of a live section as lines."),
+            "background" => std::borrow::Cow::Owned(crate::tr!("view-background", "help")),
+            "imageadjust" => std::borrow::Cow::Owned(crate::tr!("image-adjust", "help")),
+            "pointcloudcolormap" => {
+                crate::t!("Sets the color schemes and ranges a point cloud is colored by intensity or elevation.")
+            }
+            "layers" => crate::t!("Turns the layers of a PDF underlay on or off."),
+            "txt2mtxt" => std::borrow::Cow::Owned(crate::tr!("txt2mtxt", "help")),
+            "matchprop" => {
+                std::borrow::Cow::Owned(crate::tr!("matchprop-settings", "help"))
+            }
+            _ => crate::t!("Imports the geometry, fills, raster images and text of a PDF file as drawing objects."),
+        };
+        self.command_line.push_info(text.as_ref());
     }
 
     /// OK in the Attach window. With the automatic GeoPDF choice on and a
@@ -1597,9 +1695,7 @@ impl OpenCADStudio {
         let angle = |s: &str| {
             crate::entities::common::parse_prop(s, crate::entities::common::PropKind::Angle)
         };
-        let insertion = if automatic.is_some() {
-            None
-        } else if state.insert_on_screen {
+        let insertion = if automatic.is_some() || state.insert_on_screen {
             None
         } else {
             match (
@@ -1614,9 +1710,7 @@ impl OpenCADStudio {
                 }
             }
         };
-        let scale = if automatic.is_some() {
-            None
-        } else if state.scale_on_screen {
+        let scale = if automatic.is_some() || state.scale_on_screen {
             None
         } else {
             match factor(&state.scale).filter(|v| *v > 0.0) {
@@ -1628,9 +1722,7 @@ impl OpenCADStudio {
                 }
             }
         };
-        let rotation = if automatic.is_some() {
-            None
-        } else if state.rotation_on_screen {
+        let rotation = if automatic.is_some() || state.rotation_on_screen {
             None
         } else {
             match angle(&state.rotation) {
@@ -1641,7 +1733,9 @@ impl OpenCADStudio {
                 }
             }
         };
-        let state = self.pdf_dialogs.pdf_attach.take().expect("checked above");
+        let Some(state) = self.pdf_dialogs.pdf_attach.take() else {
+            return Task::none();
+        };
         state.remember();
         let stored = self.pdf_stored_path(&state.path, state.path_type.0);
         if stored != state.path {

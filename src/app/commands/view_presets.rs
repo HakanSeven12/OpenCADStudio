@@ -120,14 +120,17 @@ impl OpenCADStudio {
                     _ => (-1.0, -1.0),
                 };
                 let want = glam::Vec3::new(x, y, 1.0).normalize();
-                (18..26)
+                let nearest = (18..26)
                     .map(CubeRegion::Corner)
                     .max_by(|a, b| {
                         a.snap_direction()
                             .dot(want)
                             .total_cmp(&b.snap_direction().dot(want))
-                    })
-                    .expect("the cube has corners")
+                    });
+                let Some(corner) = nearest else {
+                    return Task::none();
+                };
+                corner
             }
         };
         if self.prefs.ucs_ortho && self.tabs[i].active_block_edit.is_none() {
@@ -570,11 +573,7 @@ impl OpenCADStudio {
         &mut self,
         message: crate::ui::window::pdf_dialogs::PdfDialogMsg,
     ) -> Task<Message> {
-        use crate::ui::window::pdf_dialogs::{BgKind, BgPosition, PdfDialogMsg as M};
-        use document::objects::{
-            ClassObjectData as D, GradientBackground, ImageBackground, SolidBackground,
-        };
-        let i = self.active_tab;
+        use crate::ui::window::pdf_dialogs::PdfDialogMsg as M;
         let Some(state) = self.dialogs.view_background.as_mut() else {
             return Task::none();
         };
@@ -665,108 +664,119 @@ impl OpenCADStudio {
                     },
                 );
             }
-            M::BgApply => {
-                // Colours are stored as true colours (flag byte 0xC2), as the
-                // reference stores them.
-                let pack = |c: [u8; 3]| {
-                    0xC200_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
-                };
-                let data = match state.kind {
-                    BgKind::None => None,
-                    BgKind::Solid => Some(D::SolidBackground(SolidBackground {
-                        class_version: 1,
-                        color: pack(state.solid),
-                    })),
-                    BgKind::Gradient => {
-                        let Some(rotation) = state
-                            .rotation
-                            .trim()
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|v| v.is_finite())
-                        else {
-                            self.command_line
-                                .push_rejection(crate::t!("Requires a number.").as_ref());
-                            return Task::none();
-                        };
-                        Some(D::GradientBackground(GradientBackground {
-                            class_version: 1,
-                            color_top: pack(state.top),
-                            color_middle: pack(state.middle),
-                            color_bottom: pack(state.bottom),
-                            horizon: 0.5,
-                            // The reference marks a three-colour gradient by its
-                            // middle band's height.
-                            height: if state.three { 0.33 } else { 0.0 },
-                            rotation,
-                        }))
-                    }
-                    BgKind::Image => {
-                        if !crate::ui::window::pdf_dialogs::bg_image_exists(&state.image) {
-                            self.command_line
-                                .push_error("Invalid Background Image File!");
-                            return Task::none();
-                        }
-                        use crate::ui::window::pdf_dialogs::{BG_OFFSET_LIMIT, BG_SCALE_LIMIT};
-                        let number = |text: &String| {
-                            text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-                        };
-                        let (Some(ox), Some(oy), Some(sx), Some(sy)) = (
-                            number(&state.offset[0]),
-                            number(&state.offset[1]),
-                            number(&state.scale[0]),
-                            number(&state.scale[1]),
-                        ) else {
-                            self.command_line
-                                .push_rejection(crate::t!("Requires a number.").as_ref());
-                            return Task::none();
-                        };
-                        // Within the reference's slider ranges; a zero scale
-                        // is ignored there, so the image keeps its scale.
-                        let scale = |value: f64, base: f64| {
-                            if value.abs() < 1e-9 {
-                                base
-                            } else {
-                                value.clamp(-BG_SCALE_LIMIT, BG_SCALE_LIMIT)
-                            }
-                        };
-                        Some(D::ImageBackground(ImageBackground {
-                            class_version: 1,
-                            filename: state.image.trim().to_string(),
-                            fit_to_screen: state.position == BgPosition::Stretch,
-                            maintain_aspect_ratio: state.aspect,
-                            use_tiling: state.position == BgPosition::Tile,
-                            offset: document::types::Vector2::new(
-                                ox.clamp(-BG_OFFSET_LIMIT, BG_OFFSET_LIMIT),
-                                oy.clamp(-BG_OFFSET_LIMIT, BG_OFFSET_LIMIT),
-                            ),
-                            scale: document::types::Vector2::new(
-                                scale(sx, state.scale_base[0]),
-                                scale(sy, state.scale_base[1]),
-                            ),
-                        }))
-                    }
-                };
-                let name = state.view.clone();
-                self.dialogs.view_background = None;
-                self.close_active_modal();
-                if self.tabs[i].scene.session.document.views.get(&name).is_some() {
-                    self.push_undo_snapshot(i, "-VIEW");
-                    let document = &mut self.tabs[i].scene.session.document;
-                    let handle = data.map_or(Handle::NULL, |data| {
-                        crate::scene::add_background(document, data)
-                    });
-                    if let Some(view) = document.views.get_mut(&name) {
-                        let old = std::mem::replace(&mut view.background_handle, handle);
-                        crate::scene::erase_background(document, old);
-                    }
-                    self.tabs[i].dirty = true;
-                }
-                return self.run_dash_view("SETTINGS", i);
-            }
+            M::BgApply => return self.apply_view_background(),
             _ => {}
         }
         Task::none()
+    }
+
+    /// Stores the background of the window with its view.
+    fn apply_view_background(&mut self) -> Task<Message> {
+        use crate::ui::window::pdf_dialogs::{BgKind, BgPosition};
+        use document::objects::{
+            ClassObjectData as D, GradientBackground, ImageBackground, SolidBackground,
+        };
+        let i = self.active_tab;
+        let Some(state) = self.dialogs.view_background.as_ref() else {
+            return Task::none();
+        };
+        // Colours are stored as true colours (flag byte 0xC2), as the
+        // reference stores them.
+        let pack = |c: [u8; 3]| {
+            0xC200_0000 | (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32
+        };
+        let data = match state.kind {
+            BgKind::None => None,
+            BgKind::Solid => Some(D::SolidBackground(SolidBackground {
+                class_version: 1,
+                color: pack(state.solid),
+            })),
+            BgKind::Gradient => {
+                let Some(rotation) = state
+                    .rotation
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                else {
+                    self.command_line
+                        .push_rejection(crate::t!("Requires a number.").as_ref());
+                    return Task::none();
+                };
+                Some(D::GradientBackground(GradientBackground {
+                    class_version: 1,
+                    color_top: pack(state.top),
+                    color_middle: pack(state.middle),
+                    color_bottom: pack(state.bottom),
+                    horizon: 0.5,
+                    // The reference marks a three-colour gradient by its
+                    // middle band's height.
+                    height: if state.three { 0.33 } else { 0.0 },
+                    rotation,
+                }))
+            }
+            BgKind::Image => {
+                if !crate::ui::window::pdf_dialogs::bg_image_exists(&state.image) {
+                    self.command_line
+                        .push_error("Invalid Background Image File!");
+                    return Task::none();
+                }
+                use crate::ui::window::pdf_dialogs::{BG_OFFSET_LIMIT, BG_SCALE_LIMIT};
+                let number = |text: &String| {
+                    text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+                };
+                let (Some(ox), Some(oy), Some(sx), Some(sy)) = (
+                    number(&state.offset[0]),
+                    number(&state.offset[1]),
+                    number(&state.scale[0]),
+                    number(&state.scale[1]),
+                ) else {
+                    self.command_line
+                        .push_rejection(crate::t!("Requires a number.").as_ref());
+                    return Task::none();
+                };
+                // Within the reference's slider ranges; a zero scale
+                // is ignored there, so the image keeps its scale.
+                let scale = |value: f64, base: f64| {
+                    if value.abs() < 1e-9 {
+                        base
+                    } else {
+                        value.clamp(-BG_SCALE_LIMIT, BG_SCALE_LIMIT)
+                    }
+                };
+                Some(D::ImageBackground(ImageBackground {
+                    class_version: 1,
+                    filename: state.image.trim().to_string(),
+                    fit_to_screen: state.position == BgPosition::Stretch,
+                    maintain_aspect_ratio: state.aspect,
+                    use_tiling: state.position == BgPosition::Tile,
+                    offset: document::types::Vector2::new(
+                        ox.clamp(-BG_OFFSET_LIMIT, BG_OFFSET_LIMIT),
+                        oy.clamp(-BG_OFFSET_LIMIT, BG_OFFSET_LIMIT),
+                    ),
+                    scale: document::types::Vector2::new(
+                        scale(sx, state.scale_base[0]),
+                        scale(sy, state.scale_base[1]),
+                    ),
+                }))
+            }
+        };
+        let name = state.view.clone();
+        self.dialogs.view_background = None;
+        self.close_active_modal();
+        if self.tabs[i].scene.session.document.views.get(&name).is_some() {
+            self.push_undo_snapshot(i, "-VIEW");
+            let document = &mut self.tabs[i].scene.session.document;
+            let handle = data.map_or(Handle::NULL, |data| {
+                crate::scene::add_background(document, data)
+            });
+            if let Some(view) = document.views.get_mut(&name) {
+                let old = std::mem::replace(&mut view.background_handle, handle);
+                crate::scene::erase_background(document, old);
+            }
+            self.tabs[i].dirty = true;
+        }
+        self.run_dash_view("SETTINGS", i)
     }
 }
 

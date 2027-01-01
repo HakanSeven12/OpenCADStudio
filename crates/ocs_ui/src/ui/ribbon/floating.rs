@@ -185,46 +185,8 @@ impl Ribbon {
                     )
                 }
                 _ => {
-                    let title =
-                        draw_panel::group_title(group.title, &key, SlideLook::Closed, false);
-                    let hovered = self.float_ui.strip_hover.as_deref() == Some(key.as_str());
-                    // The centred title moves right just enough to clear
-                    // the buttons the hovered strip shows at its left.
-                    let title_row: Element<'a, Message> = match title_shift(
-                        hovered,
-                        group.title,
-                        extras.is_some(),
-                        crate::ui::wrap_bar::recent_bounds(&body_id(&key)).map(|b| b.width),
-                    ) {
-                        Some(shift) => {
-                            iced::widget::row![iced::widget::Space::new().width(shift), title.row]
-                                .into()
-                        }
-                        None => title.row,
-                    };
-                    let framed = panel_frame::PanelFrame::new(
-                        body.into(),
-                        metrics::TITLE_STRIP_H,
-                        title.launcher,
-                    )
-                    .title(Some(title_row));
-                    // Hovering the strip shows Return to ribbon and the
-                    // orientation toggle at its left end.
-                    let framed: Element<'a, Message> = if hovered {
-                        let buttons = container(self.place_buttons(floating))
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .align_left(Length::Fill)
-                            .align_bottom(Length::Fill)
-                            .padding(Padding {
-                                left: metrics::FLOAT_HOVER_INSET,
-                                bottom: (metrics::TITLE_STRIP_H - metrics::FLOAT_HOVER_HIT) / 2.0,
-                                ..Padding::ZERO
-                            });
-                        iced::widget::stack![framed, buttons].into()
-                    } else {
-                        framed.into()
-                    };
+                    let framed =
+                        self.titled_panel(group, &key, floating, body.into(), extras.is_some());
                     (
                         framed,
                         Edge::Bottom(metrics::TITLE_STRIP_H),
@@ -275,6 +237,58 @@ impl Ribbon {
             threshold: metrics::FLOAT_MOVE_THRESHOLD,
         };
         PosReport::owned(floating_id(&key), grip).into()
+    }
+
+    /// The panel over its title strip, which shows its buttons while the
+    /// pointer is on it.
+    fn titled_panel<'a>(
+        &'a self,
+        group: &'a RibbonGroup,
+        key: &str,
+        floating: &FloatingPanel,
+        body: Element<'a, Message>,
+        has_extras: bool,
+    ) -> Element<'a, Message> {
+        let title =
+            draw_panel::group_title(group.title, key, SlideLook::Closed, false);
+        let hovered = self.float_ui.strip_hover.as_deref() == Some(key);
+        // The centred title moves right just enough to clear
+        // the buttons the hovered strip shows at its left.
+        let title_row: Element<'a, Message> = match title_shift(
+            hovered,
+            group.title,
+            has_extras,
+            crate::ui::wrap_bar::recent_bounds(&body_id(key)).map(|b| b.width),
+        ) {
+            Some(shift) => {
+                iced::widget::row![iced::widget::Space::new().width(shift), title.row]
+                    .into()
+            }
+            None => title.row,
+        };
+        let framed = panel_frame::PanelFrame::new(
+            body,
+            metrics::TITLE_STRIP_H,
+            title.launcher,
+        )
+        .title(Some(title_row));
+        // Hovering the strip shows Return to ribbon and the
+        // orientation toggle at its left end.
+        if hovered {
+            let buttons = container(self.place_buttons(floating))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_left(Length::Fill)
+                .align_bottom(Length::Fill)
+                .padding(Padding {
+                    left: metrics::FLOAT_HOVER_INSET,
+                    bottom: (metrics::TITLE_STRIP_H - metrics::FLOAT_HOVER_HIT) / 2.0,
+                    ..Padding::ZERO
+                });
+            iced::widget::stack![framed, buttons].into()
+        } else {
+            framed.into()
+        }
     }
 
     /// The extra tools of `panel` as a band to the right of a panel whose
@@ -682,48 +696,7 @@ impl Ribbon {
                 false
             }
             FloatMsg::Move { at, free } => {
-                // A closed ribbon's last bounds are stale: nothing to dock on.
-                let over_ribbon = !self.closed
-                    && crate::ui::wrap_bar::recent_bounds(super::TOOL_AREA_ID)
-                        .is_some_and(|area| area.contains(at));
-                let Some(drag) = self.float_ui.drag.as_mut() else {
-                    return false;
-                };
-                drag.over_ribbon = over_ribbon;
-                drag.at = at;
-                let drag = drag.clone();
-                let corner = at - drag.grab;
-                // Alt moves it freely; otherwise its edges snap to the other
-                // floating panels, the window and the bottom of the ribbon.
-                let corner = if free {
-                    corner
-                } else {
-                    let size = Self::floating_size(&drag.key).unwrap_or_default();
-                    let others: Vec<Rectangle> = self
-                        .layout
-                        .floating
-                        .iter()
-                        .filter(|panel| panel.key != drag.key)
-                        .filter_map(|panel| {
-                            crate::ui::wrap_bar::recent_bounds(&floating_id(&panel.key))
-                        })
-                        .collect();
-                    let window = Rectangle::new(Point::ORIGIN, Size::new(self.win_w, self.win_h));
-                    let ribbon_bottom = crate::ui::wrap_bar::recent_bounds(super::RIBBON_ID)
-                        .filter(|_| !self.closed)
-                        .map(|ribbon| ribbon.y + ribbon.height);
-                    snap(
-                        Rectangle::new(corner, Size::new(size.0, size.1)),
-                        &others,
-                        window,
-                        ribbon_bottom,
-                        metrics::FLOAT_SNAP,
-                    )
-                };
-                if let Some(panel) = self.layout.floating.iter_mut().find(|p| p.key == drag.key) {
-                    panel.x = corner.x;
-                    panel.y = corner.y;
-                }
+                self.drag_float(at, free);
                 false
             }
             FloatMsg::Release { moved } => {
@@ -737,6 +710,52 @@ impl Ribbon {
                 };
                 changed | std::mem::take(&mut self.float_ui.unsaved)
             }
+        }
+    }
+
+    /// The pointer drags a panel to `at`; `free` leaves out the snapping.
+    fn drag_float(&mut self, at: Point, free: bool) {
+        // A closed ribbon's last bounds are stale: nothing to dock on.
+        let over_ribbon = !self.closed
+            && crate::ui::wrap_bar::recent_bounds(super::TOOL_AREA_ID)
+                .is_some_and(|area| area.contains(at));
+        let Some(drag) = self.float_ui.drag.as_mut() else {
+            return;
+        };
+        drag.over_ribbon = over_ribbon;
+        drag.at = at;
+        let drag = drag.clone();
+        let corner = at - drag.grab;
+        // Alt moves it freely; otherwise its edges snap to the other
+        // floating panels, the window and the bottom of the ribbon.
+        let corner = if free {
+            corner
+        } else {
+            let size = Self::floating_size(&drag.key).unwrap_or_default();
+            let others: Vec<Rectangle> = self
+                .layout
+                .floating
+                .iter()
+                .filter(|panel| panel.key != drag.key)
+                .filter_map(|panel| {
+                    crate::ui::wrap_bar::recent_bounds(&floating_id(&panel.key))
+                })
+                .collect();
+            let window = Rectangle::new(Point::ORIGIN, Size::new(self.win_w, self.win_h));
+            let ribbon_bottom = crate::ui::wrap_bar::recent_bounds(super::RIBBON_ID)
+                .filter(|_| !self.closed)
+                .map(|ribbon| ribbon.y + ribbon.height);
+            snap(
+                Rectangle::new(corner, Size::new(size.0, size.1)),
+                &others,
+                window,
+                ribbon_bottom,
+                metrics::FLOAT_SNAP,
+            )
+        };
+        if let Some(panel) = self.layout.floating.iter_mut().find(|p| p.key == drag.key) {
+            panel.x = corner.x;
+            panel.y = corner.y;
         }
     }
 
@@ -2018,7 +2037,7 @@ mod tests {
             .unwrap();
         ribbon.select(insert);
         ribbon.toggle_dropdown("CIRCLE");
-        let list = ribbon.dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[]);
+        let list = ribbon.dropdown_overlay(crate::ui::ribbon::DropdownData { win: (1400.0, 900.0), ..Default::default() });
         assert!(list.is_some());
     }
 }

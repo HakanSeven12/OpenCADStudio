@@ -6,6 +6,7 @@
 
 use crate::app::control::ref_status_name;
 use crate::app::{Message, OpenCADStudio};
+use crate::ifc_plan::semantics as ifc;
 use crate::io::xref_model::{Pathtype, RefKind, RefStatus, RefType, ReferenceEntry};
 use document::{Document, Handle};
 use iced::Task;
@@ -209,6 +210,113 @@ fn path_failure(error: crate::io::xref::ApplyPathtypeError) -> Value {
     }
 }
 
+/// What the rows of `ifc_semantics` read from the index of one file.
+struct IfcFacts<'a> {
+    index: &'a ifc::SemanticIndex,
+    properties: &'a std::collections::BTreeSet<(String, String)>,
+    /// Step id to GlobalId and IFC type, for the records links point at.
+    names: std::collections::HashMap<u32, (Option<&'a str>, &'a str)>,
+}
+
+impl<'a> IfcFacts<'a> {
+    fn of(
+        index: &'a ifc::SemanticIndex,
+        properties: &'a std::collections::BTreeSet<(String, String)>,
+    ) -> Self {
+        use ifc::StoreyScope;
+        let mut names = std::collections::HashMap::new();
+        for space in index.spaces(StoreyScope::All).unwrap_or_default() {
+            names.insert(space.identity.key.step_id(), (space.identity.unique_global_id(), "IFCSPACE"));
+        }
+        for element in index.elements(StoreyScope::All).unwrap_or_default() {
+            names.insert(
+                element.identity.key.step_id(),
+                (element.identity.unique_global_id(), element.ifc_type.as_str()),
+            );
+        }
+        Self {
+            index,
+            properties,
+            names,
+        }
+    }
+
+    fn link(&self, key: &ifc::RecordKey) -> Value {
+        let (global_id, ifc_type) = self.names.get(&key.step_id()).copied().unwrap_or((None, ""));
+        json!({"step_id": key.step_id(), "global_id": global_id, "type": (!ifc_type.is_empty()).then_some(ifc_type)})
+    }
+
+    /// The name of the storey a record belongs to.
+    fn storey_of(&self, membership: &ifc::Membership) -> Option<Value> {
+        match membership {
+            ifc::Membership::Storey(key) => self
+                .index
+                .storeys()
+                .iter()
+                .find(|s| &s.identity.key == key)
+                .map(|s| json!(s.name.as_deref().or(s.identity.unique_global_id()))),
+            _ => None,
+        }
+    }
+
+    fn boundary(&self, b: &ifc::BoundaryRecord) -> Value {
+        json!({
+            "space": self.link(&b.space),
+            "external_space": b.external_space,
+            "element": b.element.as_ref().map(|element| self.link(element)),
+            "physical": format!("{:?}", b.physical).to_lowercase(),
+            "side": format!("{:?}", b.side).to_lowercase(),
+            "level": format!("{:?}", b.level).to_lowercase(),
+            "connection_geometry_step_id": b.connection_geometry.as_ref().map(ifc::RecordKey::step_id),
+        })
+    }
+
+    /// The openings of a host with the doors and windows that fill them.
+    fn openings(&self, key: &ifc::RecordKey) -> Value {
+        match self.index.openings(key) {
+            Ok(rows) => rows
+                .iter()
+                .map(|o| json!({
+                    "opening": self.link(&o.opening),
+                    "ambiguous_host": o.ambiguous_host,
+                    "fillings": o.fillings.iter().map(|f| {
+                        let mut filling = self.link(&f.element);
+                        filling["type"] = json!(f.ifc_type);
+                        filling
+                    }).collect::<Vec<_>>(),
+                }))
+                .collect(),
+            Err(error) => json!(format!("{error:?}").to_lowercase()),
+        }
+    }
+
+    /// The property set values asked for that the record has.
+    fn properties_of(&self, key: &ifc::RecordKey) -> Value {
+        let mut sets = serde_json::Map::new();
+        for (set, name) in self.properties {
+            let Ok(found) = self.index.property(key, set, name) else {
+                continue;
+            };
+            let Some(value) = found.value() else {
+                continue;
+            };
+            let raw = match &value.raw {
+                ifc::Scalar::Text(s) => json!(s),
+                ifc::Scalar::Integer(n) => json!(n),
+                ifc::Scalar::Real(x) => json!(x),
+                ifc::Scalar::Boolean(b) => json!(b),
+                _ => Value::Null,
+            };
+            let entry = sets.entry(set.clone()).or_insert_with(|| json!({}));
+            entry[name.as_str()] = match &value.unit {
+                Some(unit) => json!({"value": raw, "unit": unit.symbol}),
+                None => raw,
+            };
+        }
+        Value::Object(sets)
+    }
+}
+
 impl OpenCADStudio {
     fn fresh_reference_entries(&mut self, i: usize) -> Vec<ReferenceEntry> {
         self.refresh_xref_report(i)
@@ -338,9 +446,9 @@ impl OpenCADStudio {
                     ));
                     entry.2 += 1;
                     for p in &points {
-                        for axis in 0..3 {
-                            entry.3[axis] = entry.3[axis].min(p[axis]);
-                            entry.3[axis + 3] = entry.3[axis + 3].max(p[axis]);
+                        for (axis, &at) in p.iter().enumerate() {
+                            entry.3[axis] = entry.3[axis].min(at);
+                            entry.3[axis + 3] = entry.3[axis + 3].max(at);
                         }
                     }
                 }
@@ -410,8 +518,8 @@ impl OpenCADStudio {
     /// it. `properties` is a list of `{"set","name"}`; `room_number` is one
     /// such pair read as the spaces' number (the space Name otherwise).
     pub(crate) fn control_ifc_semantics(&mut self, req: &Value) -> Value {
-        use crate::ifc_plan::semantics::{self as ifc, StoreyScope};
-        use std::collections::{BTreeSet, HashMap};
+        use ifc::StoreyScope;
+        use std::collections::BTreeSet;
 
         fn pair(value: &Value) -> Option<(String, String)> {
             Some((value["set"].as_str()?.to_owned(), value["name"].as_str()?.to_owned()))
@@ -456,30 +564,7 @@ impl OpenCADStudio {
                     continue;
                 }
             };
-            // Step id → (GlobalId, IFC type) for the records links point at.
-            let mut names: HashMap<u32, (Option<&str>, &str)> = HashMap::new();
-            for space in index.spaces(StoreyScope::All).unwrap_or_default() {
-                names.insert(space.identity.key.step_id(), (space.identity.unique_global_id(), "IFCSPACE"));
-            }
-            let elements = index.elements(StoreyScope::All).unwrap_or_default();
-            for element in &elements {
-                names.insert(
-                    element.identity.key.step_id(),
-                    (element.identity.unique_global_id(), element.ifc_type.as_str()),
-                );
-            }
-            let link = |key: &ifc::RecordKey| {
-                let (global_id, ifc_type) = names.get(&key.step_id()).copied().unwrap_or((None, ""));
-                json!({"step_id": key.step_id(), "global_id": global_id, "type": (!ifc_type.is_empty()).then_some(ifc_type)})
-            };
-            let storey_of = |membership: &ifc::Membership| match membership {
-                ifc::Membership::Storey(key) => index
-                    .storeys()
-                    .iter()
-                    .find(|s| &s.identity.key == key)
-                    .map(|s| json!(s.name.as_deref().or(s.identity.unique_global_id()))),
-                _ => None,
-            };
+            let facts = IfcFacts::of(&index, &properties);
             let scope = match storey {
                 None => StoreyScope::All,
                 Some(wanted) => match index.storeys().iter().find(|s| {
@@ -493,45 +578,9 @@ impl OpenCADStudio {
                     }
                 },
             };
-            let boundary_json = |b: &ifc::BoundaryRecord| {
-                json!({
-                    "space": link(&b.space),
-                    "external_space": b.external_space,
-                    "element": b.element.as_ref().map(link),
-                    "physical": format!("{:?}", b.physical).to_lowercase(),
-                    "side": format!("{:?}", b.side).to_lowercase(),
-                    "level": format!("{:?}", b.level).to_lowercase(),
-                    "connection_geometry_step_id": b.connection_geometry.as_ref().map(ifc::RecordKey::step_id),
-                })
-            };
             let area = |value: &ifc::Resolution<ifc::AreaValue>| {
                 value.value().map(|a| json!({"m2": a.square_metres, "raw": a.raw, "unit": a.unit.as_ref().map(|u| &u.symbol)}))
             };
-            let property_json = |key: &ifc::RecordKey| {
-                let mut sets = serde_json::Map::new();
-                for (set, name) in &properties {
-                    let Ok(found) = index.property(key, set, name) else {
-                        continue;
-                    };
-                    let Some(value) = found.value() else {
-                        continue;
-                    };
-                    let raw = match &value.raw {
-                        ifc::Scalar::Text(s) => json!(s),
-                        ifc::Scalar::Integer(n) => json!(n),
-                        ifc::Scalar::Real(x) => json!(x),
-                        ifc::Scalar::Boolean(b) => json!(b),
-                        _ => Value::Null,
-                    };
-                    let entry = sets.entry(set.clone()).or_insert_with(|| json!({}));
-                    entry[name.as_str()] = match &value.unit {
-                        Some(unit) => json!({"value": raw, "unit": unit.symbol}),
-                        None => raw,
-                    };
-                }
-                Value::Object(sets)
-            };
-
             let mut out = json!({
                 "reference": block.name,
                 "path": block.xref_path,
@@ -566,12 +615,12 @@ impl OpenCADStudio {
                             "number": values.as_ref().and_then(|v| v.number.clone()),
                             "net_area": values.as_ref().and_then(|v| area(&v.net)),
                             "gross_area": values.as_ref().and_then(|v| area(&v.gross)),
-                            "storey": storey_of(&space.membership),
-                            "properties": property_json(key),
+                            "storey": facts.storey_of(&space.membership),
+                            "properties": facts.properties_of(key),
                         });
                         if include("boundaries") {
                             row["boundaries"] = match index.boundaries(key) {
-                                Ok(rows) => rows.iter().map(boundary_json).collect(),
+                                Ok(rows) => rows.iter().map(|b| facts.boundary(b)).collect(),
                                 Err(error) => json!(format!("{error:?}").to_lowercase()),
                             };
                         }
@@ -593,29 +642,15 @@ impl OpenCADStudio {
                             "step_id": key.step_id(),
                             "type": element.ifc_type,
                             "name": element.name,
-                            "storey": storey_of(&element.membership),
-                            "properties": property_json(key),
+                            "storey": facts.storey_of(&element.membership),
+                            "properties": facts.properties_of(key),
                         });
                         if include("openings") {
-                            row["openings"] = match index.openings(key) {
-                                Ok(rows) => rows
-                                    .iter()
-                                    .map(|o| json!({
-                                        "opening": link(&o.opening),
-                                        "ambiguous_host": o.ambiguous_host,
-                                        "fillings": o.fillings.iter().map(|f| {
-                                            let mut filling = link(&f.element);
-                                            filling["type"] = json!(f.ifc_type);
-                                            filling
-                                        }).collect::<Vec<_>>(),
-                                    }))
-                                    .collect(),
-                                Err(error) => json!(format!("{error:?}").to_lowercase()),
-                            };
+                            row["openings"] = facts.openings(key);
                         }
                         if include("boundaries") {
                             if let Ok(rows) = index.boundaries_for_element(key) {
-                                row["boundaries"] = rows.iter().map(boundary_json).collect();
+                                row["boundaries"] = rows.iter().map(|b| facts.boundary(b)).collect();
                             }
                         }
                         row
@@ -1044,6 +1079,7 @@ impl OpenCADStudio {
             self.saved_host_dir(i)?;
         }
         self.push_undo_snapshot(i, "XREF-PATH");
+        let files = self.tabs[i].reference_files();
         let saved_path = if let Some(new_path) = new_path {
             match crate::io::xref::set_ref_path(&mut self.tabs[i].scene.session.document, id, &new_path) {
                 Ok(_) => new_path,
@@ -1051,8 +1087,7 @@ impl OpenCADStudio {
                     return Err(self.reject_pending_ref_edit(i, failure("xref_path_failed", error)))
                 }
             }
-        } else {
-            let path_type = requested_path_type.expect("exactly one path field");
+        } else if let Some(path_type) = requested_path_type {
             let host = host.flatten().unwrap_or_else(|| PathBuf::from("."));
             match crate::io::xref::apply_pathtype_typed(
                 &mut self.tabs[i].scene.session.document,
@@ -1065,6 +1100,9 @@ impl OpenCADStudio {
                     return Err(self.reject_pending_ref_edit(i, path_failure(error)));
                 }
             }
+        } else {
+            let error = failure("invalid_request", "Supply exactly one of path or path_type");
+            return Err(self.reject_pending_ref_edit(i, error));
         };
         if saved_path == old_path {
             self.drop_unchanged_pending_history(i);
@@ -1078,6 +1116,7 @@ impl OpenCADStudio {
             }));
             return Ok(Task::none());
         }
+        self.tabs[i].mark_moved_references(&files);
         if target.kind == RefKind::Image {
             self.post_image_ref_op(i);
         } else {
@@ -1802,5 +1841,95 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         assert_eq!(retained, original);
+    }
+
+    /// How long the line in the reference's block is: which file it shows.
+    fn shown_length(app: &OpenCADStudio, id: &str) -> f64 {
+        let block = Handle::new(u64::from_str_radix(id, 16).unwrap());
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let mut lines = document.entities().filter_map(|entity| match entity {
+            document::EntityType::Line(line) if line.common.owner_handle == block => Some(line.end.x),
+            _ => None,
+        });
+        lines.next().expect("the line of the reference")
+    }
+
+    fn status(app: &mut OpenCADStudio, id: &str) -> Value {
+        list(app).into_iter().find(|row| row["id"] == id).expect("the reference")["status"].clone()
+    }
+
+    /// Two drawings of the same age, so only the path tells them apart, and a
+    /// host that shows the first.
+    fn two_sources(scratch: &Scratch) -> (OpenCADStudio, String, PathBuf) {
+        let first = write_dwg(&scratch.0, "first.dwg", 10.0);
+        let second = write_dwg(&scratch.0, "second.dwg", 20.0);
+        let mut app = app_in(&scratch.0);
+        let (id, _) = placed_reference(&mut app, &first);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("loaded")));
+        (app, id, second)
+    }
+
+    #[test]
+    fn a_path_to_another_drawing_is_stale_until_a_reload() {
+        let scratch = scratch("other-file");
+        let (mut app, id, second) = two_sources(&scratch);
+
+        let set = call(&mut app, json!({"op":"xref_set_path", "id":id, "path":second}));
+        assert_eq!(set["result"]["reference"]["status"], "stale", "{set}");
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")));
+        // The same file written another way: what is shown is still the old one.
+        call(&mut app, json!({"op":"xref_set_path", "id":id, "path_type":"relative"}));
+        assert_eq!(status(&mut app, &id), "stale");
+
+        let reloaded = call(&mut app, json!({"op":"xref_reload", "id":id}));
+        assert_eq!(reloaded["ok"], true, "{reloaded}");
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (20.0, json!("loaded")));
+        call(&mut app, json!({"op":"xref_set_path", "id":id, "path_type":"full"}));
+        assert_eq!(status(&mut app, &id), "loaded");
+    }
+
+    #[test]
+    fn the_path_options_of_xref_leave_another_drawing_stale() {
+        for line in ["XREF Path first ./second.dwg", "XREF Path Find ./first.dwg ./second.dwg"] {
+            let scratch = scratch("path-command");
+            let (mut app, id, _) = two_sources(&scratch);
+            let _ = app.run_command_line(line);
+            let saved = list(&mut app)[0]["saved_path"].as_str().unwrap().to_owned();
+            assert!(saved.ends_with("second.dwg"), "{line}: {saved}");
+            assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")), "{line}");
+            app.undo_active_tab();
+            assert_eq!(status(&mut app, &id), "loaded", "{line}");
+        }
+    }
+
+    #[test]
+    fn select_new_path_shows_the_picked_drawing_in_one_undo_step() {
+        use crate::ui::window::xref_manager::XrefMsg;
+
+        let scratch = scratch("select-new-path");
+        let (mut app, id, second) = two_sources(&scratch);
+        let pick = |app: &mut OpenCADStudio, path: &Path| {
+            app.refresh_xref_manager();
+            app.xref_ui.xref_manager.anchor = Some(0);
+            let _ = app.update(Message::Xref(XrefMsg::PathPickResult(Ok(path.to_path_buf()))));
+        };
+        let depth = history_depth(&app);
+        pick(&mut app, &second);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (20.0, json!("loaded")));
+        assert_eq!(history_depth(&app), depth + 1);
+        app.undo_active_tab();
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("loaded")));
+
+        // A file that is no drawing leaves the old content, and says so.
+        let broken = scratch.0.join("broken.dwg");
+        std::fs::write(&broken, b"not a DWG").unwrap();
+        pick(&mut app, &broken);
+        assert_eq!((shown_length(&app, &id), status(&mut app, &id)), (10.0, json!("stale")));
+        app.undo_active_tab();
+
+        let unloaded = call(&mut app, json!({"op":"xref_unload", "id":id}));
+        assert_eq!(unloaded["ok"], true, "{unloaded}");
+        pick(&mut app, &second);
+        assert_eq!(status(&mut app, &id), "unloaded");
     }
 }

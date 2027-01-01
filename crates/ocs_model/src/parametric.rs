@@ -142,7 +142,7 @@ pub fn ramp_eval(ramp: &Ramp, xi: f64) -> f64 {
                 return values[0];
             }
             let t = xi * (count - 1) as f64;
-            let i0 = (t.floor() as usize).min(count - 2).max(0);
+            let i0 = (t.floor() as usize).min(count - 2);
             let frac = t - i0 as f64;
             values[i0] + (values[i0 + 1] - values[i0]) * frac
         }
@@ -1876,8 +1876,7 @@ mod tests {
         build_display_entities(&chain, MAX_DECLARED_TOLERANCE)
             .expect("the ceiling itself is a legal declaration");
         let err = build_display_entities(&chain, 1.0e-1)
-            .err()
-            .expect("a declaration past the ceiling refuses");
+            .expect_err("a declaration past the ceiling refuses");
         assert!(err.contains("exceeds the host ceiling"), "{err}");
     }
 
@@ -1891,8 +1890,7 @@ mod tests {
         let mut chain = demo_profile_chain();
         chain.segments[1].start_point[1] += 5.0e-4;
         let err = build_display_entities(&chain, 1.0e-6)
-            .err()
-            .expect("the tight tolerance refuses");
+            .expect_err("the tight tolerance refuses");
         assert!(err.contains("seam segment 0 to 1"), "{err}");
         assert!(err.contains("not continuous"), "{err}");
         let (entities, _) =
@@ -2102,7 +2100,7 @@ mod tests {
         };
         audit_chain(&chain, 1.0e-3).expect("the welded 50-segment chain audits");
         let result = build_display_entities(&chain, 1e-4);
-        let err = result.err().expect("the chain's footprint is over the cap");
+        let err = result.expect_err("the chain's footprint is over the cap");
         assert!(err.contains("MAX_PLUGIN_LIVE_ENTITIES"), "{err}");
         assert!(err.contains("nothing staged"), "{err}");
     }
@@ -2207,7 +2205,7 @@ mod tests {
             .cloned()
             .expect("record present");
         let original_kind_of =
-            |h: document::Handle| document.get_entity(h).map(|e| std::mem::discriminant(e));
+            |h: document::Handle| document.get_entity(h).map(std::mem::discriminant);
         let expected_kinds: Vec<_> = staged_handles
             .iter()
             .map(|h| original_kind_of(*h).expect("handle present"))

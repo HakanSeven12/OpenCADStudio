@@ -133,6 +133,22 @@ impl ModelSliceTool {
     }
 }
 
+/// The objects SLICE cuts.
+struct SliceOperands {
+    handles: Vec<Handle>,
+    bodies: rustc_hash::FxHashMap<Handle, Brep>,
+    /// The meshes that do not close a volume.
+    open_meshes: Vec<Handle>,
+}
+
+/// What SLICE makes of the selected bodies.
+struct SolidSlices {
+    prepared: Vec<PreparedSlice>,
+    /// Missed bodies on the side that is kept, and on the one that is not.
+    kept: Vec<Handle>,
+    erased: Vec<Handle>,
+}
+
 /// What SLICE leaves of the selected open meshes.
 #[derive(Default)]
 struct OpenMeshSlices {
@@ -151,19 +167,18 @@ struct IntersectGroup {
     handles: Vec<Handle>,
 }
 
-enum PreparedIntersectOutcome {
-    Replace {
-        retained: Handle,
-        entity: EntityType,
-        body: Brep,
-        display: PreparedSolidDisplay,
-    },
-    Consume,
+/// The object an INTERSECT group is kept in, with the common part.
+struct IntersectReplacement {
+    retained: Handle,
+    entity: EntityType,
+    body: Brep,
+    display: PreparedSolidDisplay,
 }
 
 struct PreparedIntersect {
     handles: Vec<Handle>,
-    outcome: PreparedIntersectOutcome,
+    /// `None` where the group has nothing in common: all of it goes.
+    replacement: Option<IntersectReplacement>,
 }
 
 fn inherited_common(source: &EntityCommon) -> EntityCommon {
@@ -741,8 +756,7 @@ impl super::OpenCADStudio {
         result: Brep,
         edges: &[u32],
         base_face: u32,
-        base_distance: f64,
-        other_distance: f64,
+        [base_distance, other_distance]: [f64; 2],
     ) -> bool {
         let i = self.active_tab;
         let Some(display) = self.tabs[i]
@@ -854,47 +868,36 @@ impl super::OpenCADStudio {
                 .push_error(crate::t!("The solid geometry could not be restored.").as_ref());
             return Task::none();
         };
-        let result = if fillet {
-            match model::fillet(&body, edges, value) {
-                Ok(result) => Some(result),
+        let label = if fillet { "FILLETEDGE" } else { "CHAMFEREDGE" };
+        let updated = if fillet {
+            let result = match model::fillet(&body, edges, value) {
+                Ok(result) => result,
                 Err(error) => {
-                    self.command_line.push_error(&format!("FILLETEDGE: {}", modelling_error(&error)));
+                    self.command_line.push_error(&format!("{label}: {}", modelling_error(&error)));
                     return Task::none();
                 }
-            }
+            };
+            self.replace_solid_body_with_fillet(handle, &body, result, edges, value)
         } else {
             let Some(base_face) = base_face else {
                 self.command_line
                     .push_error(crate::t!("CHAMFEREDGE: select a base face edge.").as_ref());
                 return Task::none();
             };
-            match model::chamfer(&body, edges, base_face, value, other_value) {
-                Ok(result) => Some(result),
+            let result = match model::chamfer(&body, edges, base_face, value, other_value) {
+                Ok(result) => result,
                 Err(error) => {
-                    self.command_line.push_error(&format!("CHAMFEREDGE: {}", modelling_error(&error)));
+                    self.command_line.push_error(&format!("{label}: {}", modelling_error(&error)));
                     return Task::none();
                 }
-            }
-        };
-        let Some(result) = result else {
-            self.command_line.push_error(
-                crate::t!("Edge operation failed. Use a convex planar solid and a smaller value.")
-                    .as_ref(),
-            );
-            return Task::none();
-        };
-        let label = if fillet { "FILLETEDGE" } else { "CHAMFEREDGE" };
-        let updated = if fillet {
-            self.replace_solid_body_with_fillet(handle, &body, result, edges, value)
-        } else {
+            };
             self.replace_edge_body_with_chamfer(
                 handle,
                 &body,
                 result,
                 edges,
-                base_face.expect("checked chamfer face"),
-                value,
-                other_value,
+                base_face,
+                [value, other_value],
             )
         };
         if updated {
@@ -1056,6 +1059,82 @@ impl super::OpenCADStudio {
         true
     }
 
+    /// `retained` with the common part `body`, ready to go into the drawing.
+    fn prepare_intersection(
+        &mut self,
+        i: usize,
+        retained: Handle,
+        body: Brep,
+    ) -> Option<IntersectReplacement> {
+        let source = self.tabs[i].scene.session.document.get_entity(retained).cloned()?;
+        let Some(entity) = entity_with_boolean_body(source, &body) else {
+            self.command_line.push_error(
+                crate::t!("The INTERSECT result could not be encoded as ACIS.")
+                    .as_ref(),
+            );
+            return None;
+        };
+        let Some(display) = self.tabs[i]
+            .scene
+            .prepare_solid_model_display(retained, &body)
+            .filter(|display| display.0.complete)
+        else {
+            self.command_line.push_error(
+                crate::t!("The INTERSECT result could not be displayed completely. The original objects were retained.")
+                    .as_ref(),
+            );
+            return None;
+        };
+        Some(IntersectReplacement {
+            retained,
+            entity,
+            body,
+            display,
+        })
+    }
+
+    /// Erase the operands a boolean operation used up and select its results.
+    fn finish_boolean(&mut self, i: usize, consumed: &[Handle], results: &[Handle]) {
+        self.tabs[i].scene.erase_entities(consumed);
+        self.tabs[i].scene.session.deselect_all();
+        for handle in results {
+            self.tabs[i].scene.select_entity(*handle, false);
+        }
+        self.tabs[i].dirty = true;
+        self.refresh_properties();
+    }
+
+    /// Put the result of a boolean operation in the drawing, in the place of
+    /// its first operand. False when the drawing refuses it.
+    fn keep_boolean_result(
+        &mut self,
+        i: usize,
+        retained: Handle,
+        (mut entity, body, display): (EntityType, Brep, PreparedSolidDisplay),
+        steps: &[(Handle, u8)],
+        bodies: &HashMap<Handle, Brep>,
+    ) -> bool {
+        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
+        let joined = self.join_boolean_history(retained, &mut entity, steps, bodies);
+        if !self.tabs[i].scene.update_entity(entity) {
+            return false;
+        }
+        if record_history
+            && !joined
+            && matches!(
+                self.tabs[i].scene.session.document.get_entity(retained),
+                Some(EntityType::Solid3D(_))
+            )
+        {
+            let history = solid_history::brep_op(&body);
+            self.tabs[i].scene.create_solid_history(retained, history);
+        }
+        self.tabs[i]
+            .scene
+            .register_prepared_solid_model(retained, body, display);
+        true
+    }
+
     pub(super) fn solid_intersect(&mut self) -> Task<Message> {
         let i = self.active_tab;
         let mut handles = self.selected_intersect_handles();
@@ -1100,37 +1179,10 @@ impl super::OpenCADStudio {
             match outcome {
                 IntersectBodyOutcome::Area(body) => {
                     let retained = group.handles[0];
-                    let Some(source) = self.tabs[i].scene.session.document.get_entity(retained).cloned()
-                    else {
+                    let Some(replacement) = self.prepare_intersection(i, retained, body) else {
                         return Task::none();
                     };
-                    let Some(entity) = entity_with_boolean_body(source, &body) else {
-                        self.command_line.push_error(
-                            crate::t!("The INTERSECT result could not be encoded as ACIS.")
-                                .as_ref(),
-                        );
-                        return Task::none();
-                    };
-                    let Some(display) = self.tabs[i]
-                        .scene
-                        .prepare_solid_model_display(retained, &body)
-                        .filter(|display| display.0.complete)
-                    else {
-                        self.command_line.push_error(
-                            crate::t!("The INTERSECT result could not be displayed completely. The original objects were retained.")
-                                .as_ref(),
-                        );
-                        return Task::none();
-                    };
-                    prepared.push(PreparedIntersect {
-                        handles: group.handles,
-                        outcome: PreparedIntersectOutcome::Replace {
-                            retained,
-                            entity,
-                            body,
-                            display,
-                        },
-                    });
+                    prepared.push(PreparedIntersect { handles: group.handles, replacement: Some(replacement) });
                 }
                 IntersectBodyOutcome::Touching
                     if group.kind == UnionEntityKind::Region
@@ -1138,13 +1190,13 @@ impl super::OpenCADStudio {
                 {
                     prepared.push(PreparedIntersect {
                         handles: group.handles,
-                        outcome: PreparedIntersectOutcome::Consume,
+                        replacement: None,
                     });
                 }
                 IntersectBodyOutcome::Disjoint if group.kind == UnionEntityKind::Region => {
                     prepared.push(PreparedIntersect {
                         handles: group.handles,
-                        outcome: PreparedIntersectOutcome::Consume,
+                        replacement: None,
                     });
                 }
                 IntersectBodyOutcome::Touching | IntersectBodyOutcome::Disjoint => {
@@ -1164,45 +1216,31 @@ impl super::OpenCADStudio {
             return Task::none();
         }
 
-        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         self.push_undo_snapshot(i, "INTERSECT");
         let mut results = Vec::new();
         let mut consumed = Vec::new();
         for group in prepared {
-            match group.outcome {
-                PreparedIntersectOutcome::Replace {
+            match group.replacement {
+                Some(IntersectReplacement {
                     retained,
-                    mut entity,
+                    entity,
                     body,
                     display,
-                } => {
+                }) => {
                     let steps = group
                         .handles
                         .iter()
                         .filter(|handle| **handle != retained)
                         .map(|handle| (*handle, SolidHistoryBoolean::INTERSECT))
                         .collect::<Vec<_>>();
-                    let joined = self.join_boolean_history(retained, &mut entity, &steps, &bodies);
-                    if !self.tabs[i].scene.update_entity(entity) {
+                    let result = (entity, body, display);
+                    if !self.keep_boolean_result(i, retained, result, &steps, &bodies) {
                         self.command_line.push_error(
                             crate::t!("INTERSECT: the retained object could not be updated.")
                                 .as_ref(),
                         );
                         return Task::none();
                     }
-                    if record_history
-                        && !joined
-                        && matches!(
-                            self.tabs[i].scene.session.document.get_entity(retained),
-                            Some(EntityType::Solid3D(_))
-                        )
-                    {
-                        let history = solid_history::brep_op(&body);
-                        self.tabs[i].scene.create_solid_history(retained, history);
-                    }
-                    self.tabs[i]
-                        .scene
-                        .register_prepared_solid_model(retained, body, display);
                     results.push(retained);
                     consumed.extend(
                         group
@@ -1211,16 +1249,10 @@ impl super::OpenCADStudio {
                             .filter(|handle| *handle != retained),
                     );
                 }
-                PreparedIntersectOutcome::Consume => consumed.extend(group.handles),
+                None => consumed.extend(group.handles),
             }
         }
-        self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.session.deselect_all();
-        for handle in &results {
-            self.tabs[i].scene.select_entity(*handle, false);
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_properties();
+        self.finish_boolean(i, &consumed, &results);
         self.command_line.push_output(
             crate::t!(
                 "INTERSECT: created %{count} result object(s).",
@@ -1253,7 +1285,9 @@ impl super::OpenCADStudio {
         let mut operands = handles
             .iter()
             .filter_map(|handle| self.tabs[i].scene.models.solid_models.get(handle).cloned());
-        let mut result = operands.next().expect("at least two restored solids");
+        let Some(mut result) = operands.next() else {
+            return Task::none();
+        };
         for operand in operands {
             let Some(combined) = solid_model::boolean(kind, &result, &operand) else {
                 self.command_line.push_error(
@@ -1408,13 +1442,7 @@ impl super::OpenCADStudio {
             created.push(handle);
         }
 
-        self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.session.deselect_all();
-        for handle in &created {
-            self.tabs[i].scene.select_entity(*handle, false);
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_properties();
+        self.finish_boolean(i, &consumed, &created);
         self.command_line.push_output(
             crate::t!(
                 "UNION: created %{count} result object(s).",
@@ -1425,31 +1453,16 @@ impl super::OpenCADStudio {
         Task::none()
     }
 
-    pub(super) fn solid_subtract(
+    /// The bodies of `operands`; with `convert_meshes` those of closed meshes
+    /// too. `None` when a mesh does not close, once the user is told.
+    fn subtract_bodies_of(
         &mut self,
-        bases: &[Handle],
-        cutters: &[Handle],
+        i: usize,
+        operands: &[Handle],
         convert_meshes: bool,
-    ) -> Task<Message> {
-        let i = self.active_tab;
-        let valid_operand = |handle: &Handle| {
-            !self.tabs[i].scene.is_layer_locked(*handle)
-                && self.tabs[i]
-                    .scene
-                    .session.document
-                    .get_entity(*handle)
-                    .and_then(|entity| subtract_entity_kind(entity, convert_meshes))
-                    .is_some()
-        };
-        let mut base_handles: Vec<_> = bases.iter().copied().filter(valid_operand).collect();
-        let mut cutter_handles: Vec<_> = cutters.iter().copied().filter(valid_operand).collect();
-        cutter_handles.retain(|handle| !base_handles.contains(handle));
-
-        let mut operands = base_handles.clone();
-        operands.extend(cutter_handles.iter().copied());
-        self.tabs[i].scene.restore_solid_models(&operands);
+    ) -> Option<HashMap<Handle, Brep>> {
         let mut operand_bodies = std::collections::HashMap::<Handle, Brep>::new();
-        for handle in &operands {
+        for handle in operands {
             if let Some(body) = self.tabs[i].scene.models.solid_models.get(handle).cloned() {
                 operand_bodies.insert(*handle, body);
                 continue;
@@ -1468,23 +1481,24 @@ impl super::OpenCADStudio {
                         crate::t!("SUBTRACT: a selected Mesh is not a supported closed single-shell mesh; no object was changed.")
                             .as_ref(),
                     );
-                    return Task::none();
+                    return None;
                 };
                 operand_bodies.insert(*handle, body);
             }
         }
-        base_handles.retain(|handle| operand_bodies.contains_key(handle));
-        cutter_handles.retain(|handle| operand_bodies.contains_key(handle));
-        if base_handles.is_empty() || cutter_handles.is_empty() {
-            self.command_line.push_error(
-                crate::t!(
-                    "SUBTRACT: select at least one base and one cutter Solid, Region, or Surface."
-                )
-                .as_ref(),
-            );
-            return Task::none();
-        }
+        Some(operand_bodies)
+    }
 
+    /// The operands that go together: all solids, and the regions and surfaces
+    /// of one plane, each with something to take away.
+    fn subtract_groups(
+        &self,
+        i: usize,
+        base_handles: &[Handle],
+        cutter_handles: &[Handle],
+        operand_bodies: &HashMap<Handle, Brep>,
+        convert_meshes: bool,
+    ) -> Vec<SubtractGroup> {
         let kind_for = |handle: Handle| {
             self.tabs[i]
                 .scene
@@ -1564,6 +1578,49 @@ impl super::OpenCADStudio {
             }
         }
         groups.retain(|group| !group.bases.is_empty() && !group.cutters.is_empty());
+        groups
+    }
+
+    pub(super) fn solid_subtract(
+        &mut self,
+        bases: &[Handle],
+        cutters: &[Handle],
+        convert_meshes: bool,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        let valid_operand = |handle: &Handle| {
+            !self.tabs[i].scene.is_layer_locked(*handle)
+                && self.tabs[i]
+                    .scene
+                    .session.document
+                    .get_entity(*handle)
+                    .and_then(|entity| subtract_entity_kind(entity, convert_meshes))
+                    .is_some()
+        };
+        let mut base_handles: Vec<_> = bases.iter().copied().filter(valid_operand).collect();
+        let mut cutter_handles: Vec<_> = cutters.iter().copied().filter(valid_operand).collect();
+        cutter_handles.retain(|handle| !base_handles.contains(handle));
+
+        let mut operands = base_handles.clone();
+        operands.extend(cutter_handles.iter().copied());
+        self.tabs[i].scene.restore_solid_models(&operands);
+        let Some(operand_bodies) = self.subtract_bodies_of(i, &operands, convert_meshes) else {
+            return Task::none();
+        };
+        base_handles.retain(|handle| operand_bodies.contains_key(handle));
+        cutter_handles.retain(|handle| operand_bodies.contains_key(handle));
+        if base_handles.is_empty() || cutter_handles.is_empty() {
+            self.command_line.push_error(
+                crate::t!(
+                    "SUBTRACT: select at least one base and one cutter Solid, Region, or Surface."
+                )
+                .as_ref(),
+            );
+            return Task::none();
+        }
+
+        let groups =
+            self.subtract_groups(i, &base_handles, &cutter_handles, &operand_bodies, convert_meshes);
         if groups.is_empty() {
             self.command_line.push_error(
                 crate::t!("SUBTRACT: no compatible base and cutter types or planes were selected.")
@@ -1625,12 +1682,11 @@ impl super::OpenCADStudio {
             });
         }
 
-        let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         self.push_undo_snapshot(i, "SUBTRACT");
         let mut retained = Vec::new();
         let mut consumed = Vec::new();
         for group in prepared {
-            if let Some((handle, mut entity, body, display)) = group.result {
+            if let Some((handle, entity, body, display)) = group.result {
                 let steps = group
                     .bases
                     .iter()
@@ -1643,28 +1699,19 @@ impl super::OpenCADStudio {
                             .map(|cutter| (*cutter, SolidHistoryBoolean::SUBTRACT)),
                     )
                     .collect::<Vec<_>>();
-                let joined =
-                    self.join_boolean_history(handle, &mut entity, &steps, &operand_bodies);
-                if !self.tabs[i].scene.update_entity(entity) {
+                if !self.keep_boolean_result(
+                    i,
+                    handle,
+                    (entity, body, display),
+                    &steps,
+                    &operand_bodies,
+                ) {
                     self.command_line.push_error(
                         crate::t!("SUBTRACT: the retained base object could not be updated.")
                             .as_ref(),
                     );
                     return Task::none();
                 }
-                if record_history
-                    && !joined
-                    && matches!(
-                        self.tabs[i].scene.session.document.get_entity(handle),
-                        Some(EntityType::Solid3D(_))
-                    )
-                {
-                    let history = solid_history::brep_op(&body);
-                    self.tabs[i].scene.create_solid_history(handle, history);
-                }
-                self.tabs[i]
-                    .scene
-                    .register_prepared_solid_model(handle, body, display);
                 retained.push(handle);
                 consumed.extend(group.bases.into_iter().skip(1));
             } else {
@@ -1672,13 +1719,7 @@ impl super::OpenCADStudio {
             }
             consumed.extend(group.cutters);
         }
-        self.tabs[i].scene.erase_entities(&consumed);
-        self.tabs[i].scene.session.deselect_all();
-        for handle in &retained {
-            self.tabs[i].scene.select_entity(*handle, false);
-        }
-        self.tabs[i].dirty = true;
-        self.refresh_properties();
+        self.finish_boolean(i, &consumed, &retained);
         self.command_line.push_output(
             crate::t!(
                 "SUBTRACT: created %{count} result object(s).",
@@ -1761,13 +1802,8 @@ impl super::OpenCADStudio {
         Some(slices)
     }
 
-    fn solid_slice_with_tool(
-        &mut self,
-        requested: &[Handle],
-        tool: ModelSliceTool,
-        keep_point: Option<glam::DVec3>,
-    ) -> Task<Message> {
-        let i = self.active_tab;
+    /// What SLICE cuts of `requested`, or a message when there is nothing.
+    fn slice_operands(&mut self, i: usize, requested: &[Handle]) -> Option<SliceOperands> {
         let mut handles = requested
             .iter()
             .copied()
@@ -1816,27 +1852,21 @@ impl super::OpenCADStudio {
         if handles.is_empty() && open_meshes.is_empty() {
             self.command_line
                 .push_error(crate::t!("SLICE: select at least one solid or surface.").as_ref());
-            return Task::none();
+            return None;
         }
+        Some(SliceOperands { handles, bodies, open_meshes })
+    }
 
-        let keep_positive = if let Some(point) = keep_point {
-            let tolerance = handles.iter().map(|handle| coplanar_tolerance(&bodies[handle])).fold(1e-9, f64::max);
-            let Some(distance) = tool.side(point.to_array()) else {
-                self.command_line
-                    .push_error(crate::t!("SLICE: the cutting plane is invalid.").as_ref());
-                return Task::none();
-            };
-            if distance.abs() <= tolerance {
-                self.command_line.push_error(
-                    crate::t!("SLICE: choose a point away from the cutting plane.").as_ref(),
-                );
-                return Task::none();
-            }
-            Some(distance > 0.0)
-        } else {
-            None
-        };
-
+    /// Cut the bodies of `operands`. Nothing is changed here; `None` when one
+    /// cannot be sliced, once the reason is on the command line.
+    fn prepare_solid_slices(
+        &mut self,
+        i: usize,
+        operands: &mut SliceOperands,
+        tool: &ModelSliceTool,
+        keep_positive: Option<bool>,
+    ) -> Option<SolidSlices> {
+        let SliceOperands { handles, bodies, open_meshes } = operands;
         // A closed mesh whose volume the kernel cannot cut is clipped face by
         // face instead, as an open one is, and stays a mesh.
         let is_mesh = |entity: Option<&EntityType>| {
@@ -1850,7 +1880,7 @@ impl super::OpenCADStudio {
         // go with the side that is cut away.
         let mut kept = Vec::new();
         let mut erased = Vec::new();
-        for handle in &handles {
+        for handle in handles.iter() {
             let mesh_source = is_mesh(self.tabs[i].scene.session.document.get_entity(*handle));
             let result = match tool.split(&bodies[handle]) {
                 Ok(Some(result)) => result,
@@ -1868,7 +1898,7 @@ impl super::OpenCADStudio {
                         crate::t!("SLICE: the cutting plane does not cross every selected object; no object was changed.")
                             .as_ref(),
                     );
-                    return Task::none();
+                    return None;
                 }
                 Err(_) if mesh_source => {
                     open_meshes.push(*handle);
@@ -1876,7 +1906,7 @@ impl super::OpenCADStudio {
                 }
                 Err(error) => {
                     self.command_line.push_error(&format!("SLICE: {}", modelling_error(&error)));
-                    return Task::none();
+                    return None;
                 }
             };
             let (body, extra_body) = match keep_positive {
@@ -1884,9 +1914,7 @@ impl super::OpenCADStudio {
                 Some(false) => (result.negative, None),
                 None => (result.negative, Some(result.positive)),
             };
-            let Some(source) = self.tabs[i].scene.session.document.get_entity(*handle).cloned() else {
-                return Task::none();
-            };
+            let source = self.tabs[i].scene.session.document.get_entity(*handle).cloned()?;
             let entity = entity_with_boolean_body(source.clone(), &body);
             let display = self.tabs[i]
                 .scene
@@ -1901,7 +1929,7 @@ impl super::OpenCADStudio {
                     crate::t!("SLICE: a result could not be encoded; no object was changed.")
                         .as_ref(),
                 );
-                return Task::none();
+                return None;
             };
             let Some(display) = display else {
                 self.command_line.push_error(
@@ -1910,7 +1938,7 @@ impl super::OpenCADStudio {
                     )
                     .as_ref(),
                 );
-                return Task::none();
+                return None;
             };
             let extra = match extra_body {
                 Some(extra_body) => {
@@ -1923,7 +1951,7 @@ impl super::OpenCADStudio {
                                 )
                                 .as_ref(),
                             );
-                            return Task::none();
+                            return None;
                         }
                     };
                     extra_entity.common_mut().handle = Handle::NULL;
@@ -1939,25 +1967,14 @@ impl super::OpenCADStudio {
                 extra,
             });
         }
-        let Some(meshes) = self.prepare_open_mesh_slices(&open_meshes, &tool, keep_positive)
-        else {
-            return Task::none();
-        };
-        kept.extend(meshes.kept);
-        erased.extend(meshes.erased);
-        let cut = prepared.len() + meshes.cut.len();
-        // A plane that crosses nothing is a mistake, not a wish to erase everything beyond it.
-        if cut == 0 {
-            self.command_line.push_error(
-                crate::t!("SLICE: the cutting plane does not cross any selected object; no object was changed.")
-                    .as_ref(),
-            );
-            return Task::none();
-        }
+        Some(SolidSlices { prepared, kept, erased })
+    }
 
-        self.push_undo_snapshot(i, "SLICE");
+    /// Add the second halves of a slice that keeps both sides. `None` when one
+    /// is refused: then none is left in the drawing.
+    fn add_slice_halves(&mut self, i: usize, prepared: &[PreparedSlice]) -> Option<Vec<Handle>> {
         let mut created = Vec::new();
-        for item in &prepared {
+        for item in prepared {
             let Some((entity, body)) = &item.extra else {
                 continue;
             };
@@ -1981,10 +1998,71 @@ impl super::OpenCADStudio {
                     )
                     .as_ref(),
                 );
-                return Task::none();
+                return None;
             }
             created.push(handle);
         }
+        Some(created)
+    }
+
+    fn solid_slice_with_tool(
+        &mut self,
+        requested: &[Handle],
+        tool: ModelSliceTool,
+        keep_point: Option<glam::DVec3>,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        let Some(mut operands) = self.slice_operands(i, requested) else {
+            return Task::none();
+        };
+
+        let keep_positive = if let Some(point) = keep_point {
+            let tolerance = operands
+                .handles
+                .iter()
+                .map(|handle| coplanar_tolerance(&operands.bodies[handle]))
+                .fold(1e-9, f64::max);
+            let Some(distance) = tool.side(point.to_array()) else {
+                self.command_line
+                    .push_error(crate::t!("SLICE: the cutting plane is invalid.").as_ref());
+                return Task::none();
+            };
+            if distance.abs() <= tolerance {
+                self.command_line.push_error(
+                    crate::t!("SLICE: choose a point away from the cutting plane.").as_ref(),
+                );
+                return Task::none();
+            }
+            Some(distance > 0.0)
+        } else {
+            None
+        };
+
+        let Some(SolidSlices { prepared, mut kept, mut erased }) =
+            self.prepare_solid_slices(i, &mut operands, &tool, keep_positive)
+        else {
+            return Task::none();
+        };
+        let Some(meshes) = self.prepare_open_mesh_slices(&operands.open_meshes, &tool, keep_positive)
+        else {
+            return Task::none();
+        };
+        kept.extend(meshes.kept);
+        erased.extend(meshes.erased);
+        let cut = prepared.len() + meshes.cut.len();
+        // A plane that crosses nothing is a mistake, not a wish to erase everything beyond it.
+        if cut == 0 {
+            self.command_line.push_error(
+                crate::t!("SLICE: the cutting plane does not cross any selected object; no object was changed.")
+                    .as_ref(),
+            );
+            return Task::none();
+        }
+
+        self.push_undo_snapshot(i, "SLICE");
+        let Some(created) = self.add_slice_halves(i, &prepared) else {
+            return Task::none();
+        };
 
         let record_history = self.tabs[i].scene.session.document.header.record_solid_history;
         let mut retained = Vec::with_capacity(prepared.len());
@@ -2622,13 +2700,16 @@ impl super::OpenCADStudio {
 }
 
 
+/// A curve and the part of it that is drawn, as its first and last parameter.
+type PlacedCurve = (ocs_solid::model::r::Curve, [f64; 2]);
+
 /// The straight pieces of a flat view joined end to end where exactly two meet,
 /// with the points a run passes straight through dropped; everything else (arcs,
 /// splines) is returned as it came. A run that comes back to its start repeats
 /// its first point last.
-fn flatshot_chains(
-    curves: Vec<(ocs_solid::model::r::Curve, [f64; 2])>,
-) -> (Vec<Vec<[f64; 2]>>, Vec<(ocs_solid::model::r::Curve, [f64; 2])>) {
+pub(super) fn flatshot_chains(
+    curves: Vec<PlacedCurve>,
+) -> (Vec<Vec<[f64; 2]>>, Vec<PlacedCurve>) {
     use ocs_solid::model::r::Curve;
     let mut segments: Vec<[[f64; 2]; 2]> = Vec::new();
     let mut others = Vec::new();

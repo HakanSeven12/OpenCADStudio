@@ -374,11 +374,7 @@ impl OpenCADStudio {
         state: crate::command::StretchSelectionState,
         action: Option<crate::command::StretchAction>,
     ) {
-        use crate::command::{
-            CompiledStretchAreas, StretchAction, StretchKeyword, StretchSelection,
-            StretchSelectionState,
-        };
-        use crate::entities::transform::{stretch_point_id_at, StretchExclusion};
+        use crate::command::{StretchAction, StretchSelectionState};
         let StretchSelectionState {
             mut handles,
             mut whole,
@@ -393,162 +389,12 @@ impl OpenCADStudio {
             None => (None, None),
         };
         let i = self.active_tab;
-        // One viewport-size guard for the whole handler. The Box branch used
-        // to fall back to a world-XY AABB that ignored both the working plane
-        // and the crossing direction; with no usable canvas we simply resolve
-        // nothing instead.
-        let canvas_usable = {
-            let (width, height) = self.tabs[i].scene.selection.borrow().view.vp_size;
-            width > 1.0 && height > 1.0
-        };
         if let Some(sub) = &subtract_area {
-            // Subtract only the vertex grips that STRETCH actually selected.
-            // Testing whole entities would remove all of their vertices,
-            // including points outside the subtraction area.
-            let compiled_sub = CompiledStretchAreas::new(std::slice::from_ref(sub));
-            for (&handle, grip) in self.tabs[i]
-                .selected_grip_handles
-                .iter()
-                .zip(self.tabs[i].selected_grips.iter())
-            {
-                let world = grip.world;
-                if !compiled_sub.contains(world) {
-                    continue;
-                }
-                let Some(point) = self.tabs[i]
-                    .scene.session.document.get_entity(handle)
-                    .and_then(|entity| stretch_point_id_at(entity, world))
-                else {
-                    continue;
-                };
-                let exclusion = StretchExclusion::new(handle, point);
-                if !excluded_points.contains(&exclusion) {
-                    excluded_points.push(exclusion);
-                }
-            }
+            self.exclude_stretch_points(i, sub, &mut excluded_points);
         }
 
         if let Some(selection) = pending_selection {
-            let (found, sel_whole, sel_removing) = match selection {
-                StretchSelection::Handles {
-                    handles: hs,
-                    whole: is_whole,
-                    removing: rem,
-                } => (hs, is_whole, rem),
-                StretchSelection::Box {
-                    a,
-                    b,
-                    plane,
-                    crossing,
-                    removing: rem,
-                } => {
-                    let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
-                    let hs = if !canvas_usable {
-                        // No screen projection available (headless / mini view).
-                        // Resolve against the plane-aware area geometrically
-                        // instead of the old world-XY AABB that ignored both
-                        // the plane and the crossing direction.
-                        use crate::entities::transform::stretchable_points;
-                        match crate::command::StretchArea::try_box_on_plane(a, b, plane) {
-                            Ok(area) => {
-                                let compiled =
-                                    CompiledStretchAreas::new(std::slice::from_ref(&area));
-                                self.tabs[i]
-                                    .scene.session.document.entities()
-                                    .filter(|entity| {
-                                        stretchable_points(entity)
-                                            .iter()
-                                            .any(|point| compiled.contains(point.world))
-                                    })
-                                    .map(|entity| entity.common().handle)
-                                    .collect()
-                            }
-                            Err(_) => Vec::new(),
-                        }
-                    } else if plane.is_identity() {
-                        let bounds = iced::Rectangle {
-                            x: 0.0,
-                            y: 0.0,
-                            width: canvas.0,
-                            height: canvas.1,
-                        };
-                        let edit_cam = self.tabs[i]
-                            .scene
-                            .viewport_edit_frame(canvas)
-                            .map(|(cam, _)| cam);
-                        let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
-                        let sa =
-                            crate::scene::pick::hit_test::world_to_screen(a, view_rot, eye, bounds);
-                        let sb =
-                            crate::scene::pick::hit_test::world_to_screen(b, view_rot, eye, bounds);
-                        self.box_selection_handles(i, &edit_cam, bounds, sa, sb, crossing)
-                            .0
-                    } else {
-                        let la = plane.to_local(a);
-                        let lb = plane.to_local(b);
-                        let min = la.min(lb);
-                        let max = la.max(lb);
-                        let corners = [
-                            plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
-                            plane.to_world(glam::DVec3::new(max.x, min.y, 0.0)),
-                            plane.to_world(glam::DVec3::new(max.x, max.y, 0.0)),
-                            plane.to_world(glam::DVec3::new(min.x, max.y, 0.0)),
-                            plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
-                        ];
-                        self.path_pick_handles_3d(i, &corners, true, crossing)
-                    };
-                    (hs, false, rem)
-                }
-                StretchSelection::Polygon {
-                    mut points,
-                    plane: _,
-                    crossing,
-                    removing: rem,
-                } => {
-                    let hs = if points.len() >= 3 {
-                        points.push(points[0]);
-                        self.path_pick_handles_3d(i, &points, true, crossing)
-                    } else {
-                        Vec::new()
-                    };
-                    (hs, false, rem)
-                }
-                StretchSelection::Fence {
-                    points,
-                    removing: rem,
-                } => {
-                    let hs = if points.len() >= 2 {
-                        self.path_pick_handles_3d(i, &points, false, true)
-                    } else {
-                        Vec::new()
-                    };
-                    (hs, true, rem)
-                }
-                StretchSelection::Keyword {
-                    keyword,
-                    removing: rem,
-                } => {
-                    let kw = match keyword {
-                        StretchKeyword::All => "ALL",
-                        StretchKeyword::Last => "L",
-                        StretchKeyword::Previous => "P",
-                    };
-                    let hs = self
-                        .resolve_selection_keyword_handles(i, kw)
-                        .unwrap_or_default();
-                    if hs.is_empty() {
-                        // Separate literals so translation extractors can see
-                        // each message (`t!(match …)` hides all three).
-                        let message = match keyword {
-                            StretchKeyword::Previous => crate::t!("No previous selection set."),
-                            StretchKeyword::All => crate::t!("Nothing to select."),
-                            StretchKeyword::Last => crate::t!("No last object."),
-                        };
-                        self.command_line.push_info(message.as_ref());
-                    }
-                    (hs, true, rem)
-                }
-            };
+            let (found, sel_whole, sel_removing) = self.stretch_selection_objects(i, selection);
 
             let filtered: Vec<Handle> = {
                 let scene = &self.tabs[i].scene;
@@ -605,68 +451,7 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(crate::t!("STRETCH: nothing crosses the window.").as_ref());
         } else {
-            // Visual feedback must only highlight entities that actually move:
-            // whole-selected entities or entities with at least one stretchable
-            // point inside one of the accumulated areas.
-            use crate::entities::transform::{plan_stretch, StretchPlan};
-            let compiled_areas = CompiledStretchAreas::new(&areas);
-            let whole_set: std::collections::HashSet<Handle> = whole.iter().copied().collect();
-
-            // One authoritative plan per handle. Highlights, grips and the
-            // commit all read it, so none of them can disagree about which
-            // points actually move. No per-handle wire_models_for call.
-            let plans: Vec<(Handle, StretchPlan)> = handles
-                .iter()
-                .copied()
-                .filter_map(|handle| {
-                    let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
-                    Some((
-                        handle,
-                        plan_stretch(
-                            entity,
-                            handle,
-                            &compiled_areas,
-                            &whole_set,
-                            &excluded_points,
-                        ),
-                    ))
-                })
-                .collect();
-
-            let plan_map: std::collections::HashMap<Handle, &StretchPlan> =
-                plans.iter().map(|(handle, plan)| (*handle, plan)).collect();
-
-            let visual_handles: Vec<Handle> = plans
-                .iter()
-                .filter(|(_, plan)| plan.moves_any())
-                .map(|(handle, _)| *handle)
-                .collect();
-
-            self.tabs[i].scene.session.deselect_all();
-            self.tabs[i].scene.select_entities(&visual_handles);
-            self.refresh_selected_grips();
-
-            // Mid-segment grips are deliberately excluded: STRETCH moves
-            // vertices, not midpoint affordances. Every other grip must be a
-            // point the plan really moves.
-            let mut stretch_grips = Vec::new();
-            let mut stretch_grip_handles = Vec::new();
-            for (handle, grip) in std::mem::take(&mut self.tabs[i].selected_grip_handles)
-                .into_iter()
-                .zip(std::mem::take(&mut self.tabs[i].selected_grips))
-            {
-                if !grip.is_midpoint
-                    && plan_map
-                        .get(&handle)
-                        .is_some_and(|plan| plan.moves_point(grip.world))
-                {
-                    stretch_grip_handles.push(handle);
-                    stretch_grips.push(grip);
-                }
-            }
-
-            self.tabs[i].selected_grip_handles = stretch_grip_handles;
-            self.tabs[i].selected_grips = stretch_grips;
+            self.show_stretch_plan(i, &handles, &whole, &areas, &excluded_points);
         }
 
         use crate::command::CadCommand;
@@ -679,7 +464,9 @@ impl OpenCADStudio {
             .with_removing(removing);
         // with_areas resets transient modifier state; re-push it so a second
         // Shift+click before any pointer event still runs in Remove mode.
-        cmd.modifier_keys_mut().map(|m| m.set_shift(self.keys.shift_down));
+        if let Some(m) = cmd.modifier_keys_mut() {
+            m.set_shift(self.keys.shift_down);
+        }
 
         self.command_line.push_info(&CadCommand::prompt(&cmd));
         self.command_line
@@ -687,6 +474,265 @@ impl OpenCADStudio {
         self.tabs[i].active_cmd = Some(Box::new(cmd));
         self.push_ucs_to_cmd(i);
         self.sync_dyn_fields();
+    }
+
+    /// Take the points of the selected grips inside `sub` out of the stretch.
+    fn exclude_stretch_points(
+        &self,
+        i: usize,
+        sub: &crate::command::StretchArea,
+        excluded_points: &mut Vec<crate::entities::transform::StretchExclusion>,
+    ) {
+        use crate::command::CompiledStretchAreas;
+        use crate::entities::transform::{stretch_point_id_at, StretchExclusion};
+        // Subtract only the vertex grips that STRETCH actually selected.
+        // Testing whole entities would remove all of their vertices,
+        // including points outside the subtraction area.
+        let compiled_sub = CompiledStretchAreas::new(std::slice::from_ref(sub));
+        for (&handle, grip) in self.tabs[i]
+            .selected_grip_handles
+            .iter()
+            .zip(self.tabs[i].selected_grips.iter())
+        {
+            let world = grip.world;
+            if !compiled_sub.contains(world) {
+                continue;
+            }
+            let Some(point) = self.tabs[i]
+                .scene.session.document.get_entity(handle)
+                .and_then(|entity| stretch_point_id_at(entity, world))
+            else {
+                continue;
+            };
+            let exclusion = StretchExclusion::new(handle, point);
+            if !excluded_points.contains(&exclusion) {
+                excluded_points.push(exclusion);
+            }
+        }
+    }
+
+    /// The objects a STRETCH selection step finds, whether they move whole,
+    /// and whether they leave the set instead.
+    fn stretch_selection_objects(
+        &mut self,
+        i: usize,
+        selection: crate::command::StretchSelection,
+    ) -> (Vec<Handle>, bool, bool) {
+        use crate::command::{StretchKeyword, StretchSelection};
+        match selection {
+            StretchSelection::Handles {
+                handles: hs,
+                whole: is_whole,
+                removing: rem,
+            } => (hs, is_whole, rem),
+            StretchSelection::Box {
+                a,
+                b,
+                plane,
+                crossing,
+                removing: rem,
+            } => {
+                let hs = self.stretch_box_objects(i, a, b, plane, crossing);
+                (hs, false, rem)
+            }
+            StretchSelection::Polygon {
+                mut points,
+                plane: _,
+                crossing,
+                removing: rem,
+            } => {
+                let hs = if points.len() >= 3 {
+                    points.push(points[0]);
+                    self.path_pick_handles_3d(i, &points, true, crossing)
+                } else {
+                    Vec::new()
+                };
+                (hs, false, rem)
+            }
+            StretchSelection::Fence {
+                points,
+                removing: rem,
+            } => {
+                let hs = if points.len() >= 2 {
+                    self.path_pick_handles_3d(i, &points, false, true)
+                } else {
+                    Vec::new()
+                };
+                (hs, true, rem)
+            }
+            StretchSelection::Keyword {
+                keyword,
+                removing: rem,
+            } => {
+                let kw = match keyword {
+                    StretchKeyword::All => "ALL",
+                    StretchKeyword::Last => "L",
+                    StretchKeyword::Previous => "P",
+                };
+                let hs = self
+                    .resolve_selection_keyword_handles(i, kw)
+                    .unwrap_or_default();
+                if hs.is_empty() {
+                    // Separate literals so translation extractors can see
+                    // each message (`t!(match …)` hides all three).
+                    let message = match keyword {
+                        StretchKeyword::Previous => crate::t!("No previous selection set."),
+                        StretchKeyword::All => crate::t!("Nothing to select."),
+                        StretchKeyword::Last => crate::t!("No last object."),
+                    };
+                    self.command_line.push_info(message.as_ref());
+                }
+                (hs, true, rem)
+            }
+        }
+    }
+
+    /// The objects a box from `a` to `b` on `plane` selects.
+    fn stretch_box_objects(
+        &mut self,
+        i: usize,
+        a: glam::DVec3,
+        b: glam::DVec3,
+        plane: crate::command::WorkingPlane,
+        crossing: bool,
+    ) -> Vec<Handle> {
+        use crate::command::CompiledStretchAreas;
+        // With no usable canvas the box is resolved on its plane below, never
+        // as a world-XY box that ignores the plane and the crossing direction.
+        let canvas_usable = {
+            let (width, height) = self.tabs[i].scene.selection.borrow().view.vp_size;
+            width > 1.0 && height > 1.0
+        };
+        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        if !canvas_usable {
+            // No screen projection available (headless / mini view).
+            // Resolve against the plane-aware area geometrically
+            // instead of the old world-XY AABB that ignored both
+            // the plane and the crossing direction.
+            use crate::entities::transform::stretchable_points;
+            match crate::command::StretchArea::try_box_on_plane(a, b, plane) {
+                Ok(area) => {
+                    let compiled =
+                        CompiledStretchAreas::new(std::slice::from_ref(&area));
+                    self.tabs[i]
+                        .scene.session.document.entities()
+                        .filter(|entity| {
+                            stretchable_points(entity)
+                                .iter()
+                                .any(|point| compiled.contains(point.world))
+                        })
+                        .map(|entity| entity.common().handle)
+                        .collect()
+                }
+                Err(_) => Vec::new(),
+            }
+        } else if plane.is_identity() {
+            let bounds = iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: canvas.0,
+                height: canvas.1,
+            };
+            let edit_cam = self.tabs[i]
+                .scene
+                .viewport_edit_frame(canvas)
+                .map(|(cam, _)| cam);
+            let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
+            let sa =
+                crate::scene::pick::hit_test::world_to_screen(a, view_rot, eye, bounds);
+            let sb =
+                crate::scene::pick::hit_test::world_to_screen(b, view_rot, eye, bounds);
+            self.box_selection_handles(i, &edit_cam, bounds, sa, sb, crossing)
+                .0
+        } else {
+            let la = plane.to_local(a);
+            let lb = plane.to_local(b);
+            let min = la.min(lb);
+            let max = la.max(lb);
+            let corners = [
+                plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
+                plane.to_world(glam::DVec3::new(max.x, min.y, 0.0)),
+                plane.to_world(glam::DVec3::new(max.x, max.y, 0.0)),
+                plane.to_world(glam::DVec3::new(min.x, max.y, 0.0)),
+                plane.to_world(glam::DVec3::new(min.x, min.y, 0.0)),
+            ];
+            self.path_pick_handles_3d(i, &corners, true, crossing)
+        }
+    }
+
+    /// Select the objects a stretch really moves and leave only the grips of
+    /// the points it moves.
+    fn show_stretch_plan(
+        &mut self,
+        i: usize,
+        handles: &[Handle],
+        whole: &[Handle],
+        areas: &[crate::command::StretchArea],
+        excluded_points: &[crate::entities::transform::StretchExclusion],
+    ) {
+        use crate::command::CompiledStretchAreas;
+        // Visual feedback must only highlight entities that actually move:
+        // whole-selected entities or entities with at least one stretchable
+        // point inside one of the accumulated areas.
+        use crate::entities::transform::{plan_stretch, StretchPlan};
+        let compiled_areas = CompiledStretchAreas::new(areas);
+        let whole_set: std::collections::HashSet<Handle> = whole.iter().copied().collect();
+
+        // One authoritative plan per handle. Highlights, grips and the
+        // commit all read it, so none of them can disagree about which
+        // points actually move. No per-handle wire_models_for call.
+        let plans: Vec<(Handle, StretchPlan)> = handles
+            .iter()
+            .copied()
+            .filter_map(|handle| {
+                let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
+                Some((
+                    handle,
+                    plan_stretch(
+                        entity,
+                        handle,
+                        &compiled_areas,
+                        &whole_set,
+                        excluded_points,
+                    ),
+                ))
+            })
+            .collect();
+
+        let plan_map: std::collections::HashMap<Handle, &StretchPlan> =
+            plans.iter().map(|(handle, plan)| (*handle, plan)).collect();
+
+        let visual_handles: Vec<Handle> = plans
+            .iter()
+            .filter(|(_, plan)| plan.moves_any())
+            .map(|(handle, _)| *handle)
+            .collect();
+
+        self.tabs[i].scene.session.deselect_all();
+        self.tabs[i].scene.select_entities(&visual_handles);
+        self.refresh_selected_grips();
+
+        // Mid-segment grips are deliberately excluded: STRETCH moves
+        // vertices, not midpoint affordances. Every other grip must be a
+        // point the plan really moves.
+        let mut stretch_grips = Vec::new();
+        let mut stretch_grip_handles = Vec::new();
+        for (handle, grip) in std::mem::take(&mut self.tabs[i].selected_grip_handles)
+            .into_iter()
+            .zip(std::mem::take(&mut self.tabs[i].selected_grips))
+        {
+            if !grip.is_midpoint
+                && plan_map
+                    .get(&handle)
+                    .is_some_and(|plan| plan.moves_point(grip.world))
+            {
+                stretch_grip_handles.push(handle);
+                stretch_grips.push(grip);
+            }
+        }
+
+        self.tabs[i].selected_grip_handles = stretch_grip_handles;
+        self.tabs[i].selected_grips = stretch_grips;
     }
 
     pub(super) fn handle_stretch_entities(
@@ -700,7 +746,6 @@ impl OpenCADStudio {
         use crate::command::{CompiledStretchAreas, EntityTransform};
         use crate::entities::transform::{plan_stretch, StretchPlan};
         use crate::modules::draw::modify::stretch::stretch_entity_with_predicate;
-        use crate::scene::parametric_constraints::ParametricRef;
 
         let i = self.active_tab;
         let cleanup = |this: &mut Self| {
@@ -771,35 +816,7 @@ impl OpenCADStudio {
         for (handle, plan) in &plans {
             let before = self.tabs[i].scene.session.document.get_entity_arc(*handle);
 
-            // The plan already says which points move, so the constraint
-            // references follow from it instead of a second containment test.
-            match plan {
-                StretchPlan::Translate => {
-                    driven_refs.push(ParametricRef::whole(*handle));
-                }
-                StretchPlan::Vertices(points) => match before.as_deref() {
-                    Some(document::EntityType::Circle(_))
-                    | Some(document::EntityType::Ellipse(_)) => {
-                        driven_refs.push(ParametricRef::center(*handle));
-                    }
-                    // An arc has no addressable endpoint markers; any moved
-                    // endpoint is a structural change to the whole arc.
-                    Some(document::EntityType::Arc(_)) => {
-                        driven_refs.push(ParametricRef::whole(*handle));
-                    }
-                    Some(document::EntityType::Line(_))
-                    | Some(document::EntityType::LwPolyline(_))
-                    | Some(document::EntityType::Polyline2D(_))
-                    | Some(document::EntityType::Polyline(_))
-                    | Some(document::EntityType::Polyline3D(_)) => {
-                        for point in points {
-                            driven_refs.push(ParametricRef::point(*handle, point.id));
-                        }
-                    }
-                    _ => {}
-                },
-                StretchPlan::Untouched => unreachable!("filtered out above"),
-            }
+            add_driven_refs(&mut driven_refs, *handle, plan, before.as_deref());
 
             let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(*handle) else {
                 continue;
@@ -877,10 +894,12 @@ mod stretch_window_feedback_tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let mut viewport = document::entities::Viewport::default();
-        viewport.center = document::types::Vector3::new(10.0, 5.0, 0.0);
-        viewport.width = 20.0;
-        viewport.height = 10.0;
+        let viewport = document::entities::Viewport {
+            center: document::types::Vector3::new(10.0, 5.0, 0.0),
+            width: 20.0,
+            height: 10.0,
+            ..Default::default()
+        };
         let handle = app.tabs[i]
             .scene
             .add_entity(EntityType::Viewport(Box::new(viewport)));
@@ -1287,5 +1306,45 @@ mod selectable_custom_tests {
             app.tabs[i].scene.session.document.get_entity(custom_polyline),
             Some(EntityType::LwPolyline(_))
         ));
+    }
+}
+
+/// Add the constraint references that drive `handle` when `plan` moves it.
+fn add_driven_refs(
+    driven_refs: &mut Vec<crate::scene::parametric_constraints::ParametricRef>,
+    handle: Handle,
+    plan: &crate::entities::transform::StretchPlan,
+    before: Option<&document::EntityType>,
+) {
+    use crate::entities::transform::StretchPlan;
+    use crate::scene::parametric_constraints::ParametricRef;
+    // The plan already says which points move, so the constraint
+    // references follow from it instead of a second containment test.
+    match plan {
+        StretchPlan::Translate => {
+            driven_refs.push(ParametricRef::whole(handle));
+        }
+        StretchPlan::Vertices(points) => match before {
+            Some(document::EntityType::Circle(_))
+            | Some(document::EntityType::Ellipse(_)) => {
+                driven_refs.push(ParametricRef::center(handle));
+            }
+            // An arc has no addressable endpoint markers; any moved
+            // endpoint is a structural change to the whole arc.
+            Some(document::EntityType::Arc(_)) => {
+                driven_refs.push(ParametricRef::whole(handle));
+            }
+            Some(document::EntityType::Line(_))
+            | Some(document::EntityType::LwPolyline(_))
+            | Some(document::EntityType::Polyline2D(_))
+            | Some(document::EntityType::Polyline(_))
+            | Some(document::EntityType::Polyline3D(_)) => {
+                for point in points {
+                    driven_refs.push(ParametricRef::point(handle, point.id));
+                }
+            }
+            _ => {}
+        },
+        StretchPlan::Untouched => {}
     }
 }

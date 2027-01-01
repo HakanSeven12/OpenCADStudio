@@ -59,7 +59,8 @@ impl Cell {
                     '(' => depth += 1,
                     ')' => depth -= 1,
                     ',' if depth == 0 => {
-                        if comma.replace(index).is_some() {
+                        let repeated = comma.replace(index).is_some();
+                        if repeated {
                             return Err("The Lookup table is invalid.");
                         }
                     }

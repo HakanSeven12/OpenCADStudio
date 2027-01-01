@@ -2,7 +2,7 @@
 //! embedded or fetched file), their decode under memory budgets, and the
 //! decoded-image caches the image display and the exporters share.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::pdf_source::BudgetedRasterCache;
@@ -201,6 +201,28 @@ pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
     registered_bytes(path).or_else(|| registered_bytes_by_name(path))
 }
 
+/// The bytes of the file that [`decode_reference`] draws `path` from, under the
+/// same rules about servers.
+pub fn reference_bytes(path: &str) -> Option<Vec<u8>> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let allowed = crate::servers::allowed(path);
+        if is_http_reference(path) {
+            return allowed.then(|| fetch_remote(path)).flatten();
+        }
+        if registered_bytes(path).is_none() && allowed {
+            if let Ok(bytes) = std::fs::read(path) {
+                return Some(bytes);
+            }
+        }
+    }
+    registered_source_bytes(path).map(std::sync::Arc::unwrap_or_clone)
+}
+
 /// Drop every memoised image so the next resolve re-reads / re-fetches. Called
 /// when a new document is opened — a fresh drawing shouldn't inherit a prior
 /// one's stale successes or offline failures.
@@ -261,6 +283,75 @@ pub fn brightness_contrast_lut(brightness: u8, contrast: u8) -> [u8; 256] {
     lut
 }
 
+/// Per-entity pixel adjustments, applied to both overview and full-resolution reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RasterAdjust {
+    pub brightness: u8,
+    pub contrast: u8,
+    pub white_background: bool,
+}
+
+pub const WHITE_BACKGROUND_APP: &str = "OCS_IMAGE_WHITE_BACKGROUND";
+
+impl RasterAdjust {
+    pub fn of(image: &document::entities::RasterImage) -> Self {
+        let white_background = image
+            .common
+            .extended_data
+            .get_record(WHITE_BACKGROUND_APP)
+            .is_some_and(|record| {
+                matches!(
+                    record.values.as_slice(),
+                    [document::xdata::XDataValue::Integer16(1)]
+                )
+            });
+        Self {
+            brightness: image.brightness,
+            contrast: image.contrast,
+            white_background,
+        }
+    }
+
+    pub fn is_identity(self) -> bool {
+        self.brightness == 50 && self.contrast == 50 && !self.white_background
+    }
+
+    pub fn apply(self, rgba: &mut [u8]) {
+        if self.is_identity() {
+            return;
+        }
+        let lut = (self.brightness != 50 || self.contrast != 50)
+            .then(|| brightness_contrast_lut(self.brightness, self.contrast));
+        for px in rgba.as_chunks_mut::<4>().0 {
+            // Classify the original colours before adjusting display brightness.
+            if self.white_background && px[..3].iter().all(|&c| c >= 250) {
+                px[3] = 0;
+            }
+            if let Some(lut) = &lut {
+                for channel in &mut px[..3] {
+                    *channel = lut[*channel as usize];
+                }
+            }
+        }
+    }
+}
+
+/// Set the opt-in colour key on a drawing raster, preserving other XDATA.
+pub fn set_white_background(doc: &mut document::Document, handle: document::Handle, white: bool) {
+    use document::entities::ImageDisplayFlags;
+    use document::{EntityType, xdata::XDataValue};
+    let Some(EntityType::RasterImage(image)) = doc.get_entity_mut(handle) else {
+        return;
+    };
+    image.flags.insert(ImageDisplayFlags::TRANSPARENCY_ON);
+    crate::entities::dispatch::set_entity_xdata(
+        doc,
+        handle,
+        WHITE_BACKGROUND_APP,
+        white.then(|| vec![XDataValue::Integer16(1)]),
+    );
+}
+
 /// The decoded raster with the entity's brightness and contrast applied,
 /// memoised per source and setting (the GPU keeps textures per pixel buffer).
 /// An entry holds its source buffer, so the address in its key cannot be
@@ -268,32 +359,21 @@ pub fn brightness_contrast_lut(brightness: u8, contrast: u8) -> [u8; 256] {
 pub fn adjusted_image_pixels(
     path: &str,
     pixels: &Arc<Vec<u8>>,
-    brightness: u8,
-    contrast: u8,
+    adjust: RasterAdjust,
 ) -> Arc<Vec<u8>> {
-    if brightness == 50 && contrast == 50 {
+    if adjust.is_identity() {
         return Arc::clone(pixels);
     }
-    type Key = (String, usize, u8, u8);
+    type Key = (String, usize, RasterAdjust);
     type Entry = (Arc<Vec<u8>>, Arc<Vec<u8>>);
     static CACHE: OnceLock<Mutex<BudgetedRasterCache<Key, Entry>>> = OnceLock::new();
-    let key = (
-        path.to_string(),
-        Arc::as_ptr(pixels) as usize,
-        brightness,
-        contrast,
-    );
+    let key = (path.to_string(), Arc::as_ptr(pixels) as usize, adjust);
     let cache = CACHE.get_or_init(|| Mutex::new(BudgetedRasterCache::new()));
     if let Some((_, hit)) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
         return hit;
     }
-    let lut = brightness_contrast_lut(brightness, contrast);
     let mut out = pixels.as_ref().clone();
-    for px in out.chunks_exact_mut(4) {
-        for c in &mut px[..3] {
-            *c = lut[*c as usize];
-        }
-    }
+    adjust.apply(&mut out);
     let out = Arc::new(out);
     // The entry pins both buffers, so the budget is charged for both.
     let cost = size_of::<Key>() + pixels.capacity() + out.capacity();
@@ -1216,3 +1296,149 @@ pub use web_fetch::{
 // fetch (`io::web_link`) so both doors enforce the same 64 MB / 8 s bounds.
 #[cfg(target_arch = "wasm32")]
 pub use web_fetch::fetch_once as fetch_url_bytes;
+
+#[cfg(test)]
+mod white_background_tests {
+    use super::*;
+    use document::{entities::RasterImage, types::Vector3};
+
+    fn add_image(
+        doc: &mut document::Document,
+        path: &str,
+        width: u32,
+        height: u32,
+    ) -> document::Handle {
+        let image = RasterImage::new(
+            path,
+            Vector3::default(),
+            f64::from(width),
+            f64::from(height),
+        );
+        doc.add_entity(document::EntityType::RasterImage(Box::new(image)))
+            .unwrap()
+    }
+
+    fn image(doc: &document::Document, handle: document::Handle) -> &RasterImage {
+        let Some(document::EntityType::RasterImage(image)) = doc.get_entity(handle) else {
+            panic!("expected a raster image");
+        };
+        image
+    }
+
+    #[test]
+    fn white_key_can_be_removed_after_dwg_roundtrip() {
+        use document::{
+            io::dwg::{DwgReader, DwgWriter},
+            xdata::XDataValue,
+        };
+        let roundtrip = |doc: &document::Document| {
+            let bytes = DwgWriter::write_to_vec(doc).unwrap();
+            document::Document::from(
+                DwgReader::from_stream(std::io::Cursor::new(bytes))
+                    .read()
+                    .unwrap(),
+            )
+        };
+        let mut doc = document::Document::new();
+        let handle = add_image(&mut doc, "test.ecw", 4, 1);
+        crate::entities::dispatch::set_entity_xdata(
+            &mut doc,
+            handle,
+            "OTHER",
+            Some(vec![XDataValue::Integer16(8)]),
+        );
+        set_white_background(&mut doc, handle, true);
+        let mut doc = roundtrip(&doc);
+        assert!(RasterAdjust::of(image(&doc, handle)).white_background);
+        set_white_background(&mut doc, handle, false);
+        let doc = roundtrip(&doc);
+        let raster = image(&doc, handle);
+        assert!(!RasterAdjust::of(raster).white_background);
+        assert!(raster.common.extended_data.get_record("OTHER").is_some());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "set OCS_MOSAIC_TEST_ECW to an ECW with a near-white no-data margin"]
+    fn mosaic_key_on_local_ecw() {
+        use super::super::region_decoder::{decode_region, region_decoder};
+        let path = std::env::var("OCS_MOSAIC_TEST_ECW").expect("local ECW path");
+        let (decoder, info) = region_decoder(&path).expect("native ECW reader");
+        assert_eq!(decoder.name(), "ECW");
+        let w = 256.min(info.width);
+        let h = 256.min(info.height);
+        let rects = [
+            ([0, 0, info.width, info.height], (w, h)),
+            ([0, 0, w, h], (w, h)),
+            ([info.width - w, 0, w, h], (w, h)),
+            ([0, info.height - h, w, h], (w, h)),
+            ([info.width - w, info.height - h, w, h], (w, h)),
+        ];
+        let mut doc = document::Document::new();
+        let handle = add_image(&mut doc, &path, info.width, info.height);
+        set_white_background(&mut doc, handle, true);
+        let adjust = RasterAdjust::of(image(&doc, handle));
+        let (mut transparent, mut unchanged) = (0, 0);
+        for (rect, out) in rects {
+            let decoded = decode_region(&path, rect, out).expect("decode sampled window");
+            let masked = adjusted_image_pixels(&path, &decoded.pixels, adjust);
+            for (source, result) in decoded
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(masked.as_chunks::<4>().0)
+            {
+                assert_eq!(source[..3], result[..3]);
+                if source[..3].iter().all(|&c| c >= 250) {
+                    assert_eq!(result[3], 0);
+                    transparent += usize::from(source[3] != 0);
+                } else {
+                    assert_eq!(result[3], source[3]);
+                    unchanged += 1;
+                }
+            }
+        }
+        assert!(
+            transparent > 0 && unchanged > 0,
+            "no-data margin and photo required"
+        );
+        println!(
+            "{} × {} native ECW; {transparent} newly transparent pixels, {unchanged} photo samples unchanged",
+            info.width, info.height
+        );
+    }
+
+    #[test]
+    fn white_key_is_opt_in_and_preserves_other_alpha() {
+        let mut doc = document::Document::new();
+        let handle = add_image(&mut doc, "test.ecw", 4, 1);
+        let original = Arc::new(vec![
+            255, 254, 250, 255, 249, 255, 255, 255, 9, 30, 80, 100, 60, 80, 90, 0,
+        ]);
+        let plain =
+            adjusted_image_pixels("test.ecw", &original, RasterAdjust::of(image(&doc, handle)));
+        assert!(Arc::ptr_eq(&plain, &original));
+        set_white_background(&mut doc, handle, true);
+        let masked =
+            adjusted_image_pixels("test.ecw", &original, RasterAdjust::of(image(&doc, handle)));
+        assert_eq!(
+            masked.as_slice(),
+            &[
+                255, 254, 250, 0, 249, 255, 255, 255, 9, 30, 80, 100, 60, 80, 90, 0
+            ]
+        );
+        assert_eq!(original[3], 255);
+        if let Some(document::EntityType::RasterImage(image)) = doc.get_entity_mut(handle) {
+            image.brightness = 100;
+        }
+        let adjusted =
+            adjusted_image_pixels("test.ecw", &original, RasterAdjust::of(image(&doc, handle)));
+        assert_eq!(
+            [adjusted[3], adjusted[7], adjusted[11], adjusted[15]],
+            [0, 255, 100, 0]
+        );
+        set_white_background(&mut doc, handle, false);
+        assert!(!RasterAdjust::of(image(&doc, handle)).white_background);
+    }
+}

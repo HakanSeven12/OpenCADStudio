@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn mirror_at_survey_coordinates_tracks_and_locks_a_short_axis() {
-        let base = DVec3::new(6_517_636.9466, 6_568_363.2197, 0.0);
+        let base = DVec3::new(6_517_636.946_6, 6_568_363.219_7, 0.0);
         let end = base + DVec3::new(0.16, 0.12, 0.0);
         let start = base + DVec3::X;
         let wire = WireModel::solid_f64(

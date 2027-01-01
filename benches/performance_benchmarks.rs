@@ -13,7 +13,7 @@
 //! 10. UI Ribbon View Widget Tree Construction
 //! 11. UI Viewport Grid Geometry Projection & Overlay Cache Key Evaluation
 //! 12. UI Themed SVG Icon Lookup Caching vs Uncached Parse
-//! 12b. Plot Style Layer-Usage Table Rebuild (256-bucket ACI table)
+//!     12b. Plot Style Layer-Usage Table Rebuild (256-bucket ACI table)
 //! 13. Wide & Tapered Arc + Donut Tessellation (7.5k offset polyline curves)
 //! 14. Model Space Extents & Bounding Box Calculation (ZOOM EXTENTS)
 //! 15. Batch Entity Transformation & Incremental Dirty-Tracking
@@ -48,7 +48,7 @@ use iced::{Color, Point, Rectangle};
 use OpenCADStudio::scene::parametric_constraints::{
     ConstraintKind, ParametricRef, ParametricScope,
 };
-use OpenCADStudio::scene::pick::hit_test::{box_hit, click_hit};
+use OpenCADStudio::scene::pick::hit_test::{box_hit, click_hit, PaneView};
 use OpenCADStudio::scene::pick::interaction_index::InteractionIndex;
 use OpenCADStudio::scene::pick::selection_state::{
     SelectionGesture, SelectionState, SelectionView,
@@ -56,14 +56,15 @@ use OpenCADStudio::scene::pick::selection_state::{
 use OpenCADStudio::scene::pipeline::wire_arena::partition_wires;
 use OpenCADStudio::scene::view::camera::Camera;
 use OpenCADStudio::scene::{ChangeKind, Scene};
-use OpenCADStudio::snap::Snapper;
+use OpenCADStudio::snap::{SnapView, Snapper};
 use OpenCADStudio::ui::icons::{self, CHECK};
 use OpenCADStudio::ui::overlay::{
     grid_segments, selection_overlay, CrosshairOptions, GridCanvasState, GridKey, GridParams,
-    GridStyle, GripMarker, NavCursor, OstTrackPoint, SelectionVisualOptions, UcsIconParams,
+    GridStyle, GripMarker, NavCursor, OstTrackPoint, SelectionCanvas, SelectionVisualOptions,
+    UcsIconParams,
 };
 use OpenCADStudio::ui::properties::LinetypeItem;
-use OpenCADStudio::ui::ribbon::{LayerInfo, Ribbon};
+use OpenCADStudio::ui::ribbon::{LayerInfo, Ribbon, StyleChoice};
 use OpenCADStudio::ui::style::plotstyle::build_layer_usage;
 #[path = "support/harness.rs"]
 mod harness;
@@ -403,9 +404,7 @@ fn bench_hit_test_picking(runner: &mut BenchmarkRunner) {
             let hit = click_hit(
                 Point::new(cx, cy),
                 wires.wires.as_slice(),
-                view_rot,
-                eye,
-                bounds,
+                PaneView { bounds, view_rot, eye },
                 false,
                 8.0,
                 &draw_depth,
@@ -526,12 +525,8 @@ fn bench_osnap_evaluation(runner: &mut BenchmarkRunner) {
             let cursor_screen = Point::new(((q * 23) % 1920) as f32, ((q * 31) % 1080) as f32);
 
             let hit = snapper.snap(
-                cursor_world,
-                cursor_screen,
+                SnapView { cursor_world, cursor_screen, view_rot, eye, bounds },
                 wires.wires.as_slice(),
-                view_rot,
-                eye,
-                bounds,
                 grid_origin,
                 grid_axes,
                 None,
@@ -777,19 +772,15 @@ fn bench_ui_ribbon_view_construction(runner: &mut BenchmarkRunner) {
     }
 
     let mut ribbon = Ribbon::new();
+    let standard = |names: &[&str]| StyleChoice {
+        names: names.iter().map(|name| name.to_string()).collect(),
+        active: "Standard".into(),
+    };
     ribbon.set_styles(
-        vec![
-            "Standard".to_string(),
-            "Title".to_string(),
-            "Annotative".to_string(),
-        ],
-        "Standard",
-        vec!["Standard".to_string()],
-        "Standard",
-        vec!["Standard".to_string()],
-        "Standard",
-        vec!["Standard".to_string()],
-        "Standard",
+        standard(&["Standard", "Title", "Annotative"]),
+        standard(&["Standard"]),
+        standard(&["Standard"]),
+        standard(&["Standard"]),
     );
     ribbon.set_layers(
         vec![
@@ -1013,7 +1004,7 @@ fn bench_ui_grid_geometry(runner: &mut BenchmarkRunner) {
             axes: axes2,
             limits: limits2,
         };
-        let grids = vec![params1, params2];
+        let grids = [params1, params2];
         // Pane clip rects, as `GridCanvas::draw` derives them from each pane's
         // bounds intersected with the canvas bounds.
         let clips = [
@@ -1172,7 +1163,7 @@ fn bench_ui_plotstyle_layer_usage(runner: &mut BenchmarkRunner) {
 
     let mut doc = Document::new();
     for i in 0..200 {
-        let mut layer = document::tables::Layer::new(&format!("LAYER_{i:03}"));
+        let mut layer = document::tables::Layer::new(format!("LAYER_{i:03}"));
         layer.handle = doc.allocate_handle();
         layer.color = document::types::Color::Index((i % 8 + 1) as u8);
         let _ = doc.layers.add(layer);
@@ -1564,7 +1555,7 @@ fn build_selection_overlay_element(
     use OpenCADStudio::scene::parametric_constraints::GlyphEntry;
     use OpenCADStudio::snap::SnapType;
 
-    let selection = Arc::new(std::cell::RefCell::new(SelectionState::default()));
+    let selection = std::rc::Rc::new(std::cell::RefCell::new(SelectionState::default()));
     let grips: Vec<GripMarker> = (0..n_grips)
         .map(|i| GripMarker {
             pos: Point::new(100.0 + i as f32 * 5.0, 200.0),
@@ -1594,37 +1585,37 @@ fn build_selection_overlay_element(
     }];
     let empty_glyphs: Arc<[GlyphEntry]> = Arc::from([]);
     let empty_selected: Arc<[bool]> = Arc::from([]);
-    selection_overlay(
+    selection_overlay(SelectionCanvas {
         selection,
-        Some((Point::new(400.0, 300.0), SnapType::Endpoint)),
-        None,
-        None,
-        None,
+        snap: Some((Point::new(400.0, 300.0), SnapType::Endpoint)),
+        snap_ext_base: None,
+        snap_ext_base2: None,
+        snap_ext_dir: None,
         grips,
-        vec![],
-        None,
-        vec![],
-        None,
+        control_polygons: vec![],
+        grip_rubber: None,
+        group_boxes: vec![],
+        grip_clip: None,
         ucs_icons,
-        vec![OstTrackPoint {
+        ost_points: vec![OstTrackPoint {
             screen: Point::new(500.0, 500.0),
             temporary: false,
             evicted: false,
         }],
-        vec![(Point::new(0.0, 0.0), Point::new(100.0, 100.0))],
-        None,
-        None,
-        vec![],
-        true,
-        vec![],
-        None,
-        None,
-        None,
-        NavCursor::None,
-        false,
-        false,
-        [0.1, 0.1, 0.1, 1.0],
-        CrosshairOptions {
+        otrack_lines: vec![(Point::new(0.0, 0.0), Point::new(100.0, 100.0))],
+        parallel_ref_marker: None,
+        centre_cue: None,
+        cleanup_markers: vec![],
+        show_viewcube: true,
+        dividers: vec![],
+        pane_move_rect: None,
+        pane_drop_rect: None,
+        pane_hover: None,
+        nav: NavCursor::None,
+        suppressed: false,
+        hover_locked: false,
+        crosshair_bg: [0.1, 0.1, 0.1, 1.0],
+        crosshair: CrosshairOptions {
             viewport: None,
             size_percent: 5,
             pick_box: 3,
@@ -1645,16 +1636,16 @@ fn build_selection_overlay_element(
             magnet: true,
             aperture: 25.0,
         },
-        false,
-        SelectionVisualOptions::default(),
-        empty_glyphs,
-        empty_selected,
-        None,
-        None,
-        None,
-        vec![],
-        vec![],
-        OpenCADStudio::ui::overlay::authoring::AuthoringVisualOptions {
+        show_match_brush: false,
+        selection_visual: SelectionVisualOptions::default(),
+        constraint_glyphs: empty_glyphs,
+        constraint_glyph_selected: empty_selected,
+        constraint_glyph_tooltip: None,
+        constraint_cursor_badge: None,
+        authoring_visibility: None,
+        authoring_points: vec![],
+        authoring_dimensions: vec![],
+        authoring_visual: OpenCADStudio::ui::overlay::authoring::AuthoringVisualOptions {
             action: iced::Color::WHITE,
             parameter: iced::Color::WHITE,
             grip: iced::Color::WHITE,
@@ -1663,8 +1654,8 @@ fn build_selection_overlay_element(
             font: String::new(),
             horizontal: true,
         },
-        Default::default(),
-    )
+        authoring_feedback: Default::default(),
+    })
 }
 
 // ── 13. Wide & Tapered Arc + Donut Tessellation ─────────────────────────────

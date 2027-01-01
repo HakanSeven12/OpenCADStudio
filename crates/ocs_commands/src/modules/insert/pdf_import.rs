@@ -25,7 +25,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::pdf_vector::{
-    bezier, circle_of as as_circle, PageVectors, PdfPath, Segment, SubClose, SubPath,
+    bezier, circle_of as as_circle, PageVectors, PdfImage, PdfPath, PdfText, Segment, SubClose, SubPath,
 };
 use crate::scene::model::wire_model::WireModel;
 pub use crate::command::requests::{
@@ -319,6 +319,12 @@ pub struct PdfImportCommand {
     pages: usize,
     /// The file read off the UI thread, and the text typed for it.
     reading: Option<(String, String)>,
+}
+
+impl Default for PdfImportCommand {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PdfImportCommand {
@@ -720,6 +726,16 @@ impl CadCommand for PdfImportCommand {
 
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PdfImportCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::Opposite)
     }
 }
 
@@ -1151,8 +1167,9 @@ impl Conic {
             for row in 0..5 {
                 if row != col {
                     let f = m[row][col] / m[col][col];
-                    for k in col..6 {
-                        m[row][k] -= f * m[col][k];
+                    let pivot_row = m[col];
+                    for (value, of_pivot) in m[row].iter_mut().zip(pivot_row).skip(col) {
+                        *value -= f * of_pivot;
                     }
                 }
             }
@@ -1252,6 +1269,92 @@ const ELLIPSE_MAX_GAP: f64 = std::f64::consts::FRAC_PI_3;
 /// to a nearly straight run is thousands of times larger than the run.
 const ELLIPSE_MAX_REACH: f64 = 10.0;
 
+/// The arc of the circle `c`, `r` between two points on it.
+fn arc_between(c: [f64; 2], r: f64, ends: [[f64; 2]; 2], ccw: bool, z: f64) -> EntityType {
+    use std::f64::consts::TAU;
+    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]).rem_euclid(TAU);
+    let (start, end) = if ccw {
+        (angle(ends[0]), angle(ends[1]))
+    } else {
+        (angle(ends[1]), angle(ends[0]))
+    };
+    EntityType::Arc(Arc::from_center_radius_angles(
+        Vector3::new(c[0], c[1], z),
+        r,
+        start,
+        end,
+    ))
+}
+
+/// Arcs of one circle, all turning the same way, as one arc or circle.
+fn curve_of_arcs(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option<EntityType> {
+    let n = points.len();
+    let turn = bulges[0].signum();
+    let arcs: Vec<_> = (0..bulges.len())
+        .map(|i| {
+            crate::entities::common::BulgeArc::from_bulge(
+                points[i],
+                points[(i + 1) % n],
+                bulges[i],
+            )
+        })
+        .collect::<Option<_>>()?;
+    let first = &arcs[0];
+    let same = arcs.iter().zip(bulges).all(|(a, b)| {
+        b.signum() == turn
+            && (a.radius - first.radius).abs() <= first.radius * 1e-4
+            && (a.center[0] - first.center[0]).hypot(a.center[1] - first.center[1])
+                <= first.radius * 1e-4
+    });
+    if !same || bulges.len() < 2 {
+        return None;
+    }
+    Some(if closed {
+        EntityType::Circle(Circle::from_center_radius(
+            Vector3::new(first.center[0], first.center[1], z),
+            first.radius,
+        ))
+    } else {
+        arc_between(
+            first.center,
+            first.radius,
+            [points[0], points[n - 1]],
+            turn > 0.0,
+            z,
+        )
+    })
+}
+
+/// The circular arc an open straight polyline traces.
+fn arc_through(points: &[[f64; 2]], z: f64) -> Option<EntityType> {
+    use std::f64::consts::{PI, TAU};
+    let n = points.len();
+    let (c, r) = circle_through(points[0], points[n / 2], points[n - 1])?;
+    let on = points
+        .iter()
+        .all(|p| ((p[0] - c[0]).hypot(p[1] - c[1]) - r).abs() <= ARC_TOLERANCE * r);
+    let ccw = sweep_sign(points, c) > 0.0;
+    let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
+    // The turn the vertices make about the centre, in the arc's
+    // direction: the sum of the steps, each taken the short way
+    // round. A run that goes out and back, or that runs the wrong
+    // way, turns nothing (the end-to-end angle taken modulo a whole
+    // turn would count a hair's breadth backwards as nearly 360 degrees).
+    let turn: f64 = points
+        .windows(2)
+        .map(|w| {
+            let step = angle(w[1]) - angle(w[0]);
+            (step + PI).rem_euclid(TAU) - PI
+        })
+        .sum::<f64>()
+        * if ccw { 1.0 } else { -1.0 };
+    // A circle far larger than the run it was fitted to (a loose
+    // radial tolerance of 2% of a huge radius admits almost any run).
+    let reach = run_diagonal(points) * ARC_MAX_REACH;
+    (on && turn >= ARC_MIN_SWEEP && r <= reach)
+        .then(|| arc_between(c, r, [points[0], points[n - 1]], ccw, z))
+}
+
 /// A joined stroke read as a curve, in drawing coordinates (`points`):
 /// a run of arcs on one circle is an ARC (a CIRCLE when it closes); a
 /// straight polyline of nine or more segments whose vertices lie on a
@@ -1261,93 +1364,22 @@ const ELLIPSE_MAX_REACH: f64 = 10.0;
 // and exact polygons); an ellipse allows 15% of its vertices off it, an arc
 // none.
 fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option<EntityType> {
-    use std::f64::consts::{PI, TAU};
+    use std::f64::consts::TAU;
     let n = points.len();
     let segs = if closed { n } else { n.saturating_sub(1) };
     if segs == 0 {
         return None;
     }
-    let arc = |c: [f64; 2], r: f64, first: [f64; 2], last: [f64; 2], ccw: bool| {
-        let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]).rem_euclid(TAU);
-        let (start, end) = if ccw {
-            (angle(first), angle(last))
-        } else {
-            (angle(last), angle(first))
-        };
-        EntityType::Arc(Arc::from_center_radius_angles(
-            Vector3::new(c[0], c[1], z),
-            r,
-            start,
-            end,
-        ))
-    };
-    // Arcs of one circle, all turning the same way.
     if bulges[..segs].iter().all(|b| *b != 0.0) {
-        let turn = bulges[0].signum();
-        let arcs: Vec<_> = (0..segs)
-            .map(|i| {
-                crate::entities::common::BulgeArc::from_bulge(
-                    points[i],
-                    points[(i + 1) % n],
-                    bulges[i],
-                )
-            })
-            .collect::<Option<_>>()?;
-        let first = &arcs[0];
-        let same = arcs.iter().zip(&bulges[..segs]).all(|(a, b)| {
-            b.signum() == turn
-                && (a.radius - first.radius).abs() <= first.radius * 1e-4
-                && (a.center[0] - first.center[0]).hypot(a.center[1] - first.center[1])
-                    <= first.radius * 1e-4
-        });
-        if !same || segs < 2 {
-            return None;
-        }
-        return Some(if closed {
-            EntityType::Circle(Circle::from_center_radius(
-                Vector3::new(first.center[0], first.center[1], z),
-                first.radius,
-            ))
-        } else {
-            arc(
-                first.center,
-                first.radius,
-                points[0],
-                points[n - 1],
-                turn > 0.0,
-            )
-        });
+        return curve_of_arcs(points, &bulges[..segs], closed, z);
     }
     if bulges.iter().any(|b| *b != 0.0) || segs < CURVE_MIN_SEGMENTS {
         return None;
     }
     let enough = |inliers: usize| inliers as f64 >= CURVE_INLIERS * n as f64;
     if !closed {
-        if let Some((c, r)) = circle_through(points[0], points[n / 2], points[n - 1]) {
-            let on = points
-                .iter()
-                .all(|p| ((p[0] - c[0]).hypot(p[1] - c[1]) - r).abs() <= ARC_TOLERANCE * r);
-            let ccw = sweep_sign(points, c) > 0.0;
-            let angle = |p: [f64; 2]| (p[1] - c[1]).atan2(p[0] - c[0]);
-            // The turn the vertices make about the centre, in the arc's
-            // direction: the sum of the steps, each taken the short way
-            // round. A run that goes out and back, or that runs the wrong
-            // way, turns nothing (the end-to-end angle taken modulo a whole
-            // turn would count a hair's breadth backwards as nearly 360 degrees).
-            let turn: f64 = points
-                .windows(2)
-                .map(|w| {
-                    let step = angle(w[1]) - angle(w[0]);
-                    (step + PI).rem_euclid(TAU) - PI
-                })
-                .sum::<f64>()
-                * if ccw { 1.0 } else { -1.0 };
-            // A circle far larger than the run it was fitted to (a loose
-            // radial tolerance of 2% of a huge radius admits almost any run).
-            let reach = run_diagonal(points) * ARC_MAX_REACH;
-            if on && turn >= ARC_MIN_SWEEP && r <= reach {
-                return Some(arc(c, r, points[0], points[n - 1], ccw));
-            }
+        if let Some(arc) = arc_through(points, z) {
+            return Some(arc);
         }
     }
     // Five vertices spread along the run: a fifth of a closed loop apart,
@@ -1378,7 +1410,9 @@ fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option
     if !enough(inliers) {
         return None;
     }
-    if !(e.a <= ELLIPSE_MAX_REACH * run_diagonal(points)) {
+    // A radius that is no number is none either.
+    let reach = ELLIPSE_MAX_REACH * run_diagonal(points);
+    if e.a.partial_cmp(&reach).is_none_or(|order| order.is_gt()) {
         return None;
     }
     if closed && e.b / e.a >= CIRCLE_RATIO {
@@ -1453,11 +1487,8 @@ fn join_strokes(strokes: Vec<Stroke>, join: bool) -> Vec<Stroke> {
     let cell = |p: [f64; 2]| ((p[0] / 1e-7).floor() as i64, (p[1] / 1e-7).floor() as i64);
     let mut ends: rustc_hash::FxHashMap<(i64, i64), Vec<usize>> = Default::default();
     for (index, stroke) in open.iter().enumerate() {
-        for p in [
-            stroke.points[0],
-            *stroke.points.last().expect("strokes have points"),
-        ] {
-            ends.entry(cell(p)).or_default().push(index);
+        for p in stroke.points.first().into_iter().chain(stroke.points.last()) {
+            ends.entry(cell(*p)).or_default().push(index);
         }
     }
     let mut open: Vec<Option<Stroke>> = open.into_iter().map(Some).collect();
@@ -1476,7 +1507,7 @@ fn join_strokes(strokes: Vec<Stroke>, join: bool) -> Vec<Stroke> {
                     o.layer == chain.layer
                         && o.color == chain.color
                         && o.weight == chain.weight
-                        && (same_point(o.points[0], p) || same_point(*o.points.last().unwrap(), p))
+                        && (same_point(o.points[0], p) || o.points.last().is_some_and(|q| same_point(*q, p)))
                 })
             })
             .min()
@@ -1486,20 +1517,16 @@ fn join_strokes(strokes: Vec<Stroke>, join: bool) -> Vec<Stroke> {
         let Some(mut chain) = open[first].take() else {
             continue;
         };
-        loop {
-            let end = *chain.points.last().expect("strokes have points");
-            let start = chain.points[0];
-            if let Some(i) = find(&open, &chain, end) {
-                let mut next = open[i].take().expect("found strokes are unused");
+        while let (Some(&start), Some(&end)) = (chain.points.first(), chain.points.last()) {
+            if let Some(mut next) = find(&open, &chain, end).and_then(|i| open[i].take()) {
                 if !same_point(next.points[0], end) {
                     next.reverse();
                 }
                 chain.points.extend(next.points.into_iter().skip(1));
                 chain.bulges.pop();
                 chain.bulges.extend(next.bulges);
-            } else if let Some(i) = find(&open, &chain, start) {
-                let mut prev = open[i].take().expect("found strokes are unused");
-                if !same_point(*prev.points.last().unwrap(), start) {
+            } else if let Some(mut prev) = find(&open, &chain, start).and_then(|i| open[i].take()) {
+                if !prev.points.last().is_some_and(|p| same_point(*p, start)) {
                     prev.reverse();
                 }
                 prev.points.pop();
@@ -1512,7 +1539,7 @@ fn join_strokes(strokes: Vec<Stroke>, join: bool) -> Vec<Stroke> {
                 break;
             }
         }
-        if chain.points.len() > 3 && same_point(chain.points[0], *chain.points.last().unwrap()) {
+        if matches!(chain.points[..], [first, _, _, .., last] if same_point(first, last)) {
             chain.points.pop();
             chain.bulges.pop();
             chain.closed = true;
@@ -1571,11 +1598,10 @@ fn infer_dashes(strokes: Vec<Stroke>) -> Vec<(Stroke, Option<f64>)> {
     let mut out: Vec<(Stroke, Option<f64>)> = Vec::new();
     let mut run: Vec<Stroke> = Vec::new();
     let flush = |run: &mut Vec<Stroke>, out: &mut Vec<(Stroke, Option<f64>)>| {
-        if run.len() >= 3 {
-            let dash = len(&run[0]);
-            let mut line = run.remove(0);
-            let last = run.pop().expect("three or more");
-            line.points[1] = last.points[1];
+        if let [first, _, .., last] = run.as_slice() {
+            let (dash, end) = (len(first), last.points[1]);
+            let mut line = run.swap_remove(0);
+            line.points[1] = end;
             run.clear();
             out.push((line, Some(dash)));
         } else {
@@ -1621,269 +1647,260 @@ fn infer_dashes(strokes: Vec<Stroke>) -> Vec<(Stroke, Option<f64>)> {
     out
 }
 
-/// The objects an import creates from a page's content split by PDF layer
-/// (see `page_content_by_layer`), placed as `underlay` places the page.
-pub fn convert(
-    content: &[(Option<String>, PageVectors)],
-    underlay: &Underlay,
-    area: &ImportArea,
-    naming: &LayerNaming,
-) -> ImportResult {
-    let settings = &naming.settings;
-    let world = |p: [f64; 2]| crate::entities::underlay::local_to_world(underlay, p);
-    let world2 = |p: [f64; 2]| {
-        let w = world(p);
-        Vector2::new(w[0], w[1])
-    };
-    let world3 = |p: [f64; 2]| {
-        let w = world(p);
-        Vector3::new(w[0], w[1], w[2])
-    };
-    let z = underlay.insertion_point.z;
-    let scale = underlay.x_scale.abs();
-    // The area is tested in page space, where the page content lives.
-    let area_local: Option<Vec<[f64; 2]>> = match area {
-        ImportArea::All => None,
-        ImportArea::Polygon(points) => Some(
-            points
-                .iter()
-                .map(|p| {
-                    let (c, s) = (underlay.rotation.cos(), underlay.rotation.sin());
-                    let dx = p.x - underlay.insertion_point.x;
-                    let dy = p.y - underlay.insertion_point.y;
-                    [
-                        (dx * c + dy * s) / underlay.x_scale,
-                        (-dx * s + dy * c) / underlay.y_scale,
-                    ]
-                })
-                .collect(),
-        ),
-    };
-    let in_area = |p: [f64; 2]| area_local.as_deref().is_none_or(|a| inside(a, p));
+/// Where a page's content goes in the drawing.
+struct Placement<'a> {
+    underlay: &'a Underlay,
+    naming: &'a LayerNaming,
+    /// The area to import, in page space; `None` for the whole page.
+    area: Option<Vec<[f64; 2]>>,
+}
 
-    let mut result = ImportResult::default();
-    // Layers in the order their first object comes; the colours are settled
-    // once every object is made (see `layer_colours_by_majority`).
-    let mut layer_colors: Vec<(String, Color)> = Vec::new();
-    let mut color_on = |layer: &str, color: Color| -> Color {
-        if !layer_colors.iter().any(|(n, _)| n == layer) {
-            layer_colors.push((layer.to_string(), color));
+impl Placement<'_> {
+    fn world2(&self, p: [f64; 2]) -> Vector2 {
+        let w = crate::entities::underlay::local_to_world(self.underlay, p);
+        Vector2::new(w[0], w[1])
+    }
+
+    fn world3(&self, p: [f64; 2]) -> Vector3 {
+        let w = crate::entities::underlay::local_to_world(self.underlay, p);
+        Vector3::new(w[0], w[1], w[2])
+    }
+
+    fn scale(&self) -> f64 {
+        self.underlay.x_scale.abs()
+    }
+
+    /// A mirrored placement turns arcs the other way.
+    fn turn(&self) -> f64 {
+        (self.underlay.x_scale * self.underlay.y_scale).signum()
+    }
+
+    fn in_area(&self, p: [f64; 2]) -> bool {
+        self.area.as_deref().is_none_or(|a| inside(a, p))
+    }
+}
+
+/// An import while its objects are being made.
+struct PageImport<'a> {
+    place: Placement<'a>,
+    result: ImportResult,
+    /// Layers in the order their first object comes; the colours are settled
+    /// once every object is made (see `layer_colours_by_majority`).
+    layer_colors: Vec<(String, Color)>,
+    strokes: Vec<Stroke>,
+    /// Circles and splines, by drawing position like the strokes.
+    curves: Vec<(usize, EntityType)>,
+}
+
+impl PageImport<'_> {
+    fn color_on(&mut self, layer: &str, color: Color) -> Color {
+        if !self.layer_colors.iter().any(|(n, _)| n == layer) {
+            self.layer_colors.push((layer.to_string(), color));
         }
         color
-    };
-    let fill_transparency = document::types::Transparency::from_alpha_value(0x0200_007F);
-    // A mirrored placement turns arcs the other way.
-    let turn = (underlay.x_scale * underlay.y_scale).signum();
-    let mut strokes: Vec<Stroke> = Vec::new();
-    // Circles and splines, by drawing position like the strokes.
-    let mut curves: Vec<(usize, EntityType)> = Vec::new();
+    }
 
-    for (pdf_layer, page) in content {
-        let pdf_layer = pdf_layer.as_deref();
-        if settings.vector {
-            for path in &page.paths {
-                if !path_in_area(path, area_local.as_deref()) {
-                    continue;
+    /// A filled (and maybe stroked by the same operator) path: the areas in
+    /// the fill colour (a four-cornered SOLID at the stroke width current
+    /// when painted), the lines and curves bounding no area in that stroke
+    /// colour and width.
+    fn add_fill(&mut self, pdf_layer: Option<&str>, path: &PdfPath, rgb: [u8; 3]) {
+        let fill_transparency = document::types::Transparency::from_alpha_value(0x0200_007F);
+        let (pen_rgb, pen_width) = path.pen.or(path.stroke).unwrap_or((rgb, -1.0));
+        let pen_weight = if self.place.naming.settings.lineweights && pen_width >= 0.0 {
+            lineweight_of(pen_width)
+        } else {
+            LineWeight::ByLayer
+        };
+        let out = fill_entities(
+            path,
+            self.place.naming.settings.hatches,
+            self.place.turn(),
+            &|p| self.place.world2(p),
+            &|p| self.place.world3(p),
+            self.place.underlay.insertion_point.z,
+        );
+        let layer = self.place.naming.layer(pdf_layer, Kind::Fill);
+        let color = self.color_on(&layer, color_of(rgb));
+        for (mut entity, four) in out.fills {
+            let common = entity.common_mut();
+            (common.layer, common.color, common.transparency) =
+                (layer.clone(), color, fill_transparency);
+            if four {
+                common.line_weight = pen_weight;
+            }
+            self.result.entities.push(entity);
+        }
+        let layer = self.place.naming.layer(pdf_layer, Kind::Geometry);
+        let color = self.color_on(&layer, color_of(pen_rgb));
+        for mut entity in out.lines {
+            let common = entity.common_mut();
+            (common.layer, common.color, common.line_weight) =
+                (layer.clone(), color, pen_weight);
+            self.curves.push((self.strokes.len() + self.curves.len(), entity));
+        }
+    }
+
+    /// A stroked path: circles at once, the rest as strokes that may still
+    /// join, and splines.
+    fn add_strokes(&mut self, pdf_layer: Option<&str>, path: &PdfPath, rgb: [u8; 3], width: f64) {
+        let layer = self.place.naming.layer(pdf_layer, Kind::Geometry);
+        let color = self.color_on(&layer, color_of(rgb));
+        let weight = if self.place.naming.settings.lineweights {
+            lineweight_of(width)
+        } else {
+            LineWeight::ByLayer
+        };
+        for (k, sp) in path.subpaths.iter().enumerate() {
+            let order = self.strokes.len() + self.curves.len();
+            let close = path.closes.get(k).copied();
+            if let Some((c, r)) = as_circle(sp).filter(|_| path.clip.is_none()) {
+                let w = self.place.world3(c);
+                let mut circle = EntityType::Circle(Circle::from_center_radius(
+                    Vector3::new(w.x, w.y, self.place.underlay.insertion_point.z),
+                    r * self.place.scale(),
+                ));
+                let common = circle.common_mut();
+                (common.layer, common.color, common.line_weight) =
+                    (layer.clone(), color, weight);
+                self.curves.push((order, circle));
+            } else {
+                // Straight and circular runs become polylines;
+                // each other curve its own one-span SPLINE.
+                let mut all_runs = run_strokes(sp, close);
+                if let Some(clip) = &path.clip {
+                    all_runs = clip_runs(all_runs, clip);
                 }
-                match (path.stroke, path.fill) {
-                    // Filled (and maybe stroked by the same operator): the
-                    // areas in the fill colour (a four-cornered SOLID at the
-                    // stroke width current when painted), the lines and
-                    // curves bounding no area in that stroke colour and width.
-                    (stroke, Some(rgb)) if settings.fills => {
-                        let (pen_rgb, pen_width) = path.pen.or(stroke).unwrap_or((rgb, -1.0));
-                        let pen_weight = if settings.lineweights && pen_width >= 0.0 {
-                            lineweight_of(pen_width)
-                        } else {
-                            LineWeight::ByLayer
-                        };
-                        let out = fill_entities(path, settings.hatches, turn, &world2, &world3, z);
-                        let layer = naming.layer(pdf_layer, Kind::Fill);
-                        let color = color_on(&layer, color_of(rgb));
-                        for (mut entity, four) in out.fills {
-                            let common = entity.common_mut();
-                            (common.layer, common.color, common.transparency) =
-                                (layer.clone(), color, fill_transparency);
-                            if four {
-                                common.line_weight = pen_weight;
-                            }
-                            result.entities.push(entity);
-                        }
-                        let layer = naming.layer(pdf_layer, Kind::Geometry);
-                        let color = color_on(&layer, color_of(pen_rgb));
-                        for mut entity in out.lines {
-                            let common = entity.common_mut();
-                            (common.layer, common.color, common.line_weight) =
-                                (layer.clone(), color, pen_weight);
-                            curves.push((strokes.len() + curves.len(), entity));
-                        }
-                    }
-                    (Some((rgb, width)), _) => {
-                        let layer = naming.layer(pdf_layer, Kind::Geometry);
-                        let color = color_on(&layer, color_of(rgb));
-                        let weight = if settings.lineweights {
-                            lineweight_of(width)
-                        } else {
-                            LineWeight::ByLayer
-                        };
-                        for (k, sp) in path.subpaths.iter().enumerate() {
-                            let order = strokes.len() + curves.len();
-                            let close = path.closes.get(k).copied();
-                            if let Some((c, r)) = as_circle(sp).filter(|_| path.clip.is_none()) {
-                                let w = world(c);
-                                let mut circle = EntityType::Circle(Circle::from_center_radius(
-                                    Vector3::new(w[0], w[1], z),
-                                    r * scale,
-                                ));
-                                let common = circle.common_mut();
-                                (common.layer, common.color, common.line_weight) =
-                                    (layer.clone(), color, weight);
-                                curves.push((order, circle));
+                for piece in all_runs {
+                    match piece {
+                        Piece::Run(points, bulges, closed) => {
+                            let stroke = Stroke {
+                                order,
+                                layer: layer.clone(),
+                                color,
+                                weight,
+                                points,
+                                bulges,
+                                closed,
+                            };
+                            if self.place.naming.settings.join
+                                || stroke.straight()
+                                || stroke.closed
+                                || stroke.zero()
+                            {
+                                self.strokes.push(stroke);
                             } else {
-                                // Straight and circular runs become polylines;
-                                // each other curve its own one-span SPLINE.
-                                let mut all_runs = run_strokes(sp, close);
-                                if let Some(clip) = &path.clip {
-                                    all_runs = clip_runs(all_runs, clip);
-                                }
-                                for piece in all_runs {
-                                    match piece {
-                                        Piece::Run(points, bulges, closed) => {
-                                            let stroke = Stroke {
-                                                order,
-                                                layer: layer.clone(),
-                                                color,
-                                                weight,
-                                                points,
-                                                bulges,
-                                                closed,
-                                            };
-                                            if settings.join
-                                                || stroke.straight()
-                                                || stroke.closed
-                                                || stroke.zero()
-                                            {
-                                                strokes.push(stroke);
-                                            } else {
-                                                // Join off: each arc apart, straight runs
-                                                // between them.
-                                                strokes.extend(split_at_arcs(stroke));
-                                            }
-                                        }
-                                        Piece::Curve(seg) => {
-                                            let one = SubPath {
-                                                segments: vec![seg],
-                                                closed: false,
-                                            };
-                                            let mut spline =
-                                                EntityType::Spline(Box::new(spline_of(&one, &world3)));
-                                            let common = spline.common_mut();
-                                            (common.layer, common.color, common.line_weight) =
-                                                (layer.clone(), color, weight);
-                                            curves.push((order, spline));
-                                        }
-                                    }
-                                }
+                                // Join off: each arc apart, straight runs
+                                // between them.
+                                self.strokes.extend(split_at_arcs(stroke));
                             }
                         }
+                        Piece::Curve(seg) => {
+                            let one = SubPath {
+                                segments: vec![seg],
+                                closed: false,
+                            };
+                            let spline = spline_of(&one, &|p| self.place.world3(p));
+                            let mut spline = EntityType::Spline(Box::new(spline));
+                            let common = spline.common_mut();
+                            (common.layer, common.color, common.line_weight) =
+                                (layer.clone(), color, weight);
+                            self.curves.push((order, spline));
+                        }
                     }
-                    _ => {}
                 }
-            }
-        }
-
-        if settings.text {
-            for text in &page.texts {
-                let style = format!("PDF {}", text.font);
-                // Arial stands in for a font no installed family answers
-                // to; once a style of its name maps to Arial, its runs are
-                // 0.72 of their size.
-                let arial_style =
-                    result
-                        .text_styles
-                        .iter()
-                        .chain(&naming.styles)
-                        .any(|(name, file)| {
-                            name.eq_ignore_ascii_case(&style)
-                                && file.eq_ignore_ascii_case("arial.ttf")
-                        });
-                let ratio = match capital_a_height(&text.font) {
-                    Some(ratio) => ratio,
-                    None if arial_style => 0.72,
-                    None => capital_a_height("Arial").unwrap_or(0.72),
-                };
-                let cap = ratio * text.em;
-                let probe = [
-                    text.origin[0] + text.width / 2.0,
-                    text.origin[1] + cap / 2.0,
-                ];
-                if !in_area(probe) && !in_area(text.origin) {
-                    continue;
-                }
-                if !result.text_styles.iter().any(|(name, _)| *name == style) {
-                    result
-                        .text_styles
-                        .push((style.clone(), font_file_for(&text.font)));
-                }
-                let (dx, dy) = (-text.rotation.sin(), text.rotation.cos());
-                let mid = [
-                    text.origin[0] + dx * cap / 2.0,
-                    text.origin[1] + dy * cap / 2.0,
-                ];
-                let mut mtext = MText::new();
-                mtext.value = text.text.trim_end().to_string();
-                mtext.insertion_point = world3(mid);
-                mtext.height = cap * scale;
-                mtext.rectangle_width = 0.0;
-                mtext.rotation = text.rotation + underlay.rotation;
-                mtext.style = style;
-                mtext.attachment_point = AttachmentPoint::MiddleLeft;
-                // Text goes to the text layer whatever PDF layer holds it.
-                let layer = naming.layer(None, Kind::Text);
-                mtext.common.color = color_on(&layer, color_of(text.color));
-                mtext.common.layer = layer;
-                result.entities.push(EntityType::MText(Box::new(mtext)));
-            }
-        }
-
-        if settings.raster {
-            let (c, s) = (underlay.rotation.cos(), underlay.rotation.sin());
-            let turn = |d: [f64; 2]| {
-                Vector3::new(
-                    (d[0] * c - d[1] * s) * underlay.x_scale,
-                    (d[0] * s + d[1] * c) * underlay.y_scale,
-                    0.0,
-                )
-            };
-            for image in &page.images {
-                let mid = [
-                    image.origin[0]
-                        + (image.u[0] * image.width as f64 + image.v[0] * image.height as f64)
-                            / 2.0,
-                    image.origin[1]
-                        + (image.u[1] * image.width as f64 + image.v[1] * image.height as f64)
-                            / 2.0,
-                ];
-                if !in_area(mid) {
-                    continue;
-                }
-                result.images.push(ImageImport {
-                    rgba: image.rgba.clone(),
-                    width: image.width,
-                    height: image.height,
-                    insertion: world3(image.origin),
-                    u: turn(image.u),
-                    v: turn(image.v),
-                    layer: naming.layer(pdf_layer, Kind::Image),
-                });
             }
         }
     }
 
-    // Strokes that trace circles, arcs and ellipses become those: each
-    // stroke first, then the strokes the rest join into; then (when asked)
-    // dashes read as one dashed line.
-    let mut fit = |strokes: Vec<Stroke>| -> Vec<Stroke> {
+    fn add_text(&mut self, text: &PdfText) {
+        let style = format!("PDF {}", text.font);
+        // Arial stands in for a font no installed family answers
+        // to; once a style of its name maps to Arial, its runs are
+        // 0.72 of their size.
+        let arial_style =
+            self.result
+                .text_styles
+                .iter()
+                .chain(&self.place.naming.styles)
+                .any(|(name, file)| {
+                    name.eq_ignore_ascii_case(&style)
+                        && file.eq_ignore_ascii_case("arial.ttf")
+                });
+        let ratio = match capital_a_height(&text.font) {
+            Some(ratio) => ratio,
+            None if arial_style => 0.72,
+            None => capital_a_height("Arial").unwrap_or(0.72),
+        };
+        let cap = ratio * text.em;
+        let probe = [
+            text.origin[0] + text.width / 2.0,
+            text.origin[1] + cap / 2.0,
+        ];
+        if !self.place.in_area(probe) && !self.place.in_area(text.origin) {
+            return;
+        }
+        if !self.result.text_styles.iter().any(|(name, _)| *name == style) {
+            self.result
+                .text_styles
+                .push((style.clone(), font_file_for(&text.font)));
+        }
+        let (dx, dy) = (-text.rotation.sin(), text.rotation.cos());
+        let mid = [
+            text.origin[0] + dx * cap / 2.0,
+            text.origin[1] + dy * cap / 2.0,
+        ];
+        let mut mtext = MText::new();
+        mtext.value = text.text.trim_end().to_string();
+        mtext.insertion_point = self.place.world3(mid);
+        mtext.height = cap * self.place.scale();
+        mtext.rectangle_width = 0.0;
+        mtext.rotation = text.rotation + self.place.underlay.rotation;
+        mtext.style = style;
+        mtext.attachment_point = AttachmentPoint::MiddleLeft;
+        // Text goes to the text layer whatever PDF layer holds it.
+        let layer = self.place.naming.layer(None, Kind::Text);
+        mtext.common.color = self.color_on(&layer, color_of(text.color));
+        mtext.common.layer = layer;
+        self.result.entities.push(EntityType::MText(Box::new(mtext)));
+    }
+
+    fn add_image(&mut self, pdf_layer: Option<&str>, image: &PdfImage) {
+        let underlay = self.place.underlay;
+        let (c, s) = (underlay.rotation.cos(), underlay.rotation.sin());
+        let turn = |d: [f64; 2]| {
+            Vector3::new(
+                (d[0] * c - d[1] * s) * underlay.x_scale,
+                (d[0] * s + d[1] * c) * underlay.y_scale,
+                0.0,
+            )
+        };
+        let mid = [
+            image.origin[0]
+                + (image.u[0] * image.width as f64 + image.v[0] * image.height as f64)
+                    / 2.0,
+            image.origin[1]
+                + (image.u[1] * image.width as f64 + image.v[1] * image.height as f64)
+                    / 2.0,
+        ];
+        if !self.place.in_area(mid) {
+            return;
+        }
+        self.result.images.push(ImageImport {
+            rgba: image.rgba.clone(),
+            width: image.width,
+            height: image.height,
+            insertion: self.place.world3(image.origin),
+            u: turn(image.u),
+            v: turn(image.v),
+            layer: self.place.naming.layer(pdf_layer, Kind::Image),
+        });
+    }
+
+    /// Strokes that trace circles, arcs and ellipses become those; the
+    /// others are returned.
+    fn fit(&mut self, strokes: Vec<Stroke>) -> Vec<Stroke> {
+        let (turn, z) = (self.place.turn(), self.place.underlay.insertion_point.z);
         strokes
             .into_iter()
             .filter_map(|stroke| {
@@ -1891,7 +1908,7 @@ pub fn convert(
                     .points
                     .iter()
                     .map(|p| {
-                        let w = world2(*p);
+                        let w = self.place.world2(*p);
                         [w.x, w.y]
                     })
                     .collect();
@@ -1901,25 +1918,22 @@ pub fn convert(
                         let common = curve.common_mut();
                         (common.layer, common.color, common.line_weight) =
                             (stroke.layer, stroke.color, stroke.weight);
-                        curves.push((stroke.order, curve));
+                        self.curves.push((stroke.order, curve));
                         None
                     }
                     None => Some(stroke),
                 }
             })
             .collect()
-    };
-    let strokes = fit(strokes);
-    let strokes = fit(join_strokes(strokes, settings.join));
-    let strokes: Vec<(Stroke, Option<f64>)> = if settings.linetypes {
-        infer_dashes(strokes)
-    } else {
-        strokes.into_iter().map(|s| (s, None)).collect()
-    };
-    for (stroke, dash) in strokes {
+    }
+
+    /// A stroke left as it is: an ARC or a polyline.
+    fn add_stroke_object(&mut self, stroke: Stroke, dash: Option<f64>) {
+        let (turn, z) = (self.place.turn(), self.place.underlay.insertion_point.z);
         // A lone arc is an ARC.
         if !stroke.closed && stroke.points.len() == 2 && stroke.bulges[0] != 0.0 {
-            let (a, b) = (world2(stroke.points[0]), world2(stroke.points[1]));
+            let a = self.place.world2(stroke.points[0]);
+            let b = self.place.world2(stroke.points[1]);
             let bulge = stroke.bulges[0] * turn;
             if let Some(ba) =
                 crate::entities::common::BulgeArc::from_bulge([a.x, a.y], [b.x, b.y], bulge)
@@ -1938,11 +1952,12 @@ pub fn convert(
                 );
                 (arc.common.layer, arc.common.color, arc.common.line_weight) =
                     (stroke.layer, stroke.color, stroke.weight);
-                curves.push((stroke.order, EntityType::Arc(arc)));
-                continue;
+                self.curves.push((stroke.order, EntityType::Arc(arc)));
+                return;
             }
         }
-        let mut pl = LwPolyline::from_points(stroke.points.iter().map(|p| world2(*p)).collect());
+        let points = stroke.points.iter().map(|p| self.place.world2(*p));
+        let mut pl = LwPolyline::from_points(points.collect());
         for (vertex, bulge) in pl.vertices.iter_mut().zip(&stroke.bulges) {
             vertex.bulge = bulge * turn;
         }
@@ -1952,12 +1967,98 @@ pub fn convert(
             (stroke.layer, stroke.color, stroke.weight);
         if let Some(dash) = dash {
             pl.common.linetype = DASH_LINETYPE.to_string();
-            pl.common.linetype_scale = dash * scale;
-            result.dashed = true;
+            pl.common.linetype_scale = dash * self.place.scale();
+            self.result.dashed = true;
         }
-        curves.push((stroke.order, EntityType::LwPolyline(pl)));
+        self.curves.push((stroke.order, EntityType::LwPolyline(pl)));
+    }
+}
+
+/// The objects an import creates from a page's content split by PDF layer
+/// (see `page_content_by_layer`), placed as `underlay` places the page.
+pub fn convert(
+    content: &[(Option<String>, PageVectors)],
+    underlay: &Underlay,
+    area: &ImportArea,
+    naming: &LayerNaming,
+) -> ImportResult {
+    // The area is tested in page space, where the page content lives.
+    let area = match area {
+        ImportArea::All => None,
+        ImportArea::Polygon(points) => Some(
+            points
+                .iter()
+                .map(|p| {
+                    let (c, s) = (underlay.rotation.cos(), underlay.rotation.sin());
+                    let dx = p.x - underlay.insertion_point.x;
+                    let dy = p.y - underlay.insertion_point.y;
+                    [
+                        (dx * c + dy * s) / underlay.x_scale,
+                        (-dx * s + dy * c) / underlay.y_scale,
+                    ]
+                })
+                .collect(),
+        ),
+    };
+    let mut page = PageImport {
+        place: Placement {
+            underlay,
+            naming,
+            area,
+        },
+        result: ImportResult::default(),
+        layer_colors: Vec::new(),
+        strokes: Vec::new(),
+        curves: Vec::new(),
+    };
+    let settings = &naming.settings;
+    for (pdf_layer, content) in content {
+        let pdf_layer = pdf_layer.as_deref();
+        if settings.vector {
+            for path in &content.paths {
+                if !path_in_area(path, page.place.area.as_deref()) {
+                    continue;
+                }
+                match (path.stroke, path.fill) {
+                    (_, Some(rgb)) if settings.fills => page.add_fill(pdf_layer, path, rgb),
+                    (Some((rgb, width)), _) => page.add_strokes(pdf_layer, path, rgb, width),
+                    _ => {}
+                }
+            }
+        }
+        if settings.text {
+            for text in &content.texts {
+                page.add_text(text);
+            }
+        }
+        if settings.raster {
+            for image in &content.images {
+                page.add_image(pdf_layer, image);
+            }
+        }
+    }
+
+    // Strokes that trace circles, arcs and ellipses become those: each
+    // stroke first, then the strokes the rest join into; then (when asked)
+    // dashes read as one dashed line.
+    let strokes = std::mem::take(&mut page.strokes);
+    let strokes = page.fit(strokes);
+    let strokes = page.fit(join_strokes(strokes, settings.join));
+    let strokes: Vec<(Stroke, Option<f64>)> = if settings.linetypes {
+        infer_dashes(strokes)
+    } else {
+        strokes.into_iter().map(|s| (s, None)).collect()
+    };
+    for (stroke, dash) in strokes {
+        page.add_stroke_object(stroke, dash);
     }
     // In drawing order (the sort is stable: a subpath's pieces keep theirs).
+    let PageImport {
+        mut result,
+        layer_colors,
+        mut curves,
+        ..
+    } = page;
     curves.sort_by_key(|(order, _)| *order);
     result
         .entities
@@ -2074,7 +2175,7 @@ impl FillPiece {
         self.bulges.iter().all(|b| *b == 0.0)
     }
     /// The loop it bounds: its points without a last one back on the first.
-    fn ring(&self) -> (Vec<[f64; 2]>, Vec<f64>) {
+    fn ring(&self) -> Ring {
         let (mut points, mut bulges) = (self.points.clone(), self.bulges.clone());
         if points.len() > 2 && same_point(points[0], points[points.len() - 1]) {
             points.pop();
@@ -2084,30 +2185,12 @@ impl FillPiece {
     }
 }
 
-/// A fill path read as the reference reads it. Each subpath is cut at its
-/// curves that are no circular arcs (each such curve its own spline) and at
-/// its circular arcs (each its own stretch); a close operator that draws a
-/// line back to the start closes the last stretch on itself instead. A lone
-/// subpath without such curves that ends on its start is one loop through
-/// all its stretches. Otherwise the stretches of each subpath with such
-/// curves, and those of all subpaths without them, are read together: a
-/// closed last stretch of three straight corners is a triangle SOLID alone;
-/// one stretch is a line (two points: closed when closed, or when it is a
-/// whole subpath), a SOLID (three or four straight corners) or a hatch;
-/// more stretches are one hatch when one of them has three or more points
-/// or an arc (SOLIDs each when every one is a straight three- or
-/// four-cornered subpath), or when there are three or more; two two-point
-/// stretches stay lines. A SOLID of four corners, or of three not closed by
-/// the operator, takes the stroke width; a straight loop on one line is a
-/// closed line. A fill reaching out of its clip is cut to it as a hatch.
-fn fill_entities(
-    path: &PdfPath,
-    hatches: bool,
-    turn: f64,
-    world2: &dyn Fn([f64; 2]) -> Vector2,
-    world3: &dyn Fn([f64; 2]) -> Vector3,
-    z: f64,
-) -> FillOut {
+/// A loop: its points and bulges.
+type Ring = (Vec<[f64; 2]>, Vec<f64>);
+
+/// The stretches of a fill path, its curves that are no circular arcs, and
+/// whether it is a lone subpath without such curves that ends on its start.
+fn fill_pieces(path: &PdfPath) -> (Vec<FillPiece>, Vec<Segment>, bool) {
     let mut pieces: Vec<FillPiece> = Vec::new();
     let mut curves: Vec<Segment> = Vec::new();
     let mut lone = path.subpaths.len() == 1;
@@ -2164,16 +2247,153 @@ fn fill_entities(
             }
         }
     }
-    let line = |points: &[[f64; 2]], bulges: &[f64], closed: bool| {
-        let mut pl = LwPolyline::from_points(points.iter().map(|p| world2(*p)).collect());
+    (pieces, curves, lone)
+}
+
+/// Whether a loop bounds no area (its points on one line).
+fn flat_loop(points: &[[f64; 2]]) -> bool {
+    let d = |p: &[f64; 2]| (p[0] - points[0][0]).hypot(p[1] - points[0][1]);
+    let far = points.iter().copied().max_by(|a, b| d(a).total_cmp(&d(b)));
+    let far = far.unwrap_or(points[0]);
+    let (dx, dy) = (far[0] - points[0][0], far[1] - points[0][1]);
+    let span = dx.hypot(dy).max(1e-9);
+    points
+        .iter()
+        .all(|p| ((p[0] - points[0][0]) * dy - (p[1] - points[0][1]) * dx).abs() <= 1e-9 * span)
+}
+
+/// A fill path's objects while they are being made.
+struct FillShapes<'a> {
+    path: &'a PdfPath,
+    hatches: bool,
+    turn: f64,
+    world2: &'a dyn Fn([f64; 2]) -> Vector2,
+    world3: &'a dyn Fn([f64; 2]) -> Vector3,
+    z: f64,
+    out: FillOut,
+}
+
+impl FillShapes<'_> {
+    fn line(&self, points: &[[f64; 2]], bulges: &[f64], closed: bool) -> EntityType {
+        let mut pl = LwPolyline::from_points(points.iter().map(|p| (self.world2)(*p)).collect());
         for (vertex, bulge) in pl.vertices.iter_mut().zip(bulges) {
-            vertex.bulge = bulge * turn;
+            vertex.bulge = bulge * self.turn;
         }
         pl.is_closed = closed;
-        pl.elevation = z;
+        pl.elevation = self.z;
         EntityType::LwPolyline(pl)
-    };
-    let mut lines: Vec<EntityType> = curves
+    }
+
+    /// A straight loop of three or four corners as a SOLID, with whether it
+    /// takes the stroke width.
+    fn solid(&self, points: &[[f64; 2]], closed: bool) -> Option<(EntityType, bool)> {
+        match points.len() {
+            3 => Some((
+                EntityType::Solid(Box::new(Solid::triangle(
+                    (self.world3)(points[0]),
+                    (self.world3)(points[1]),
+                    (self.world3)(points[2]),
+                ))),
+                !closed,
+            )),
+            // SOLID corners run 1-2-4-3 (the second edge crosses).
+            4 if !self.hatches => Some((
+                EntityType::Solid(Box::new(Solid::new(
+                    (self.world3)(points[0]),
+                    (self.world3)(points[1]),
+                    (self.world3)(points[3]),
+                    (self.world3)(points[2]),
+                ))),
+                true,
+            )),
+            _ => None,
+        }
+    }
+
+    fn hatch(&self, rings: &[Ring]) -> Option<EntityType> {
+        let mut hatch = Hatch::solid();
+        for (points, bulges) in rings {
+            if points.len() < 2 {
+                continue;
+            }
+            let mut edge = PolylineEdge::new(Vec::new(), true);
+            for (p, bulge) in points.iter().zip(bulges) {
+                edge.add_vertex((self.world2)(*p), bulge * self.turn);
+            }
+            let mut boundary = BoundaryPath::external();
+            boundary.flags.set_polyline(true);
+            boundary.edges.push(BoundaryEdge::Polyline(edge));
+            hatch.add_path(boundary);
+        }
+        hatch.elevation = self.z;
+        (!hatch.paths.is_empty()).then(|| EntityType::Hatch(Box::new(hatch)))
+    }
+
+    /// Straight loops cut to a clip they reach out of make a hatch.
+    fn clipped(&self, rings: &[Ring]) -> Option<Vec<(EntityType, bool)>> {
+        let clip = self.path.clip.as_ref()?;
+        if rings.iter().any(|(_, b)| b.iter().any(|b| *b != 0.0)) {
+            return None;
+        }
+        let cut: Vec<Ring> = rings
+            .iter()
+            .map(|(points, _)| crate::scene::model::pdf_vector::clip_to_convex(points, clip))
+            .filter(|points| points.len() > 2)
+            .map(|points| {
+                let n = points.len();
+                (points, vec![0.0; n])
+            })
+            .collect();
+        Some(self.hatch(&cut).into_iter().map(|h| (h, false)).collect())
+    }
+
+    /// One loop: a line, a SOLID or a hatch. A two-point loop is a closed
+    /// line when `shut`.
+    fn single(&mut self, (points, bulges): Ring, closed: bool, shut: bool) {
+        if let Some(out) = self.clipped(std::slice::from_ref(&(points.clone(), bulges.clone()))) {
+            self.out.fills.extend(out);
+            return;
+        }
+        let straight = bulges.iter().all(|b| *b == 0.0);
+        if points.len() == 2 && straight {
+            self.out.lines.push(self.line(&points, &bulges, shut));
+        } else if straight && flat_loop(&points) {
+            self.out.lines.push(self.line(&points, &bulges, true));
+        } else if let Some(s) = straight.then(|| self.solid(&points, closed)).flatten() {
+            self.out.fills.push(s);
+        } else {
+            let hatch = self.hatch(&[(points, bulges)]);
+            self.out.fills.extend(hatch.map(|h| (h, false)));
+        }
+    }
+}
+
+/// A fill path read as the reference reads it. Each subpath is cut at its
+/// curves that are no circular arcs (each such curve its own spline) and at
+/// its circular arcs (each its own stretch); a close operator that draws a
+/// line back to the start closes the last stretch on itself instead. A lone
+/// subpath without such curves that ends on its start is one loop through
+/// all its stretches. Otherwise the stretches of each subpath with such
+/// curves, and those of all subpaths without them, are read together: a
+/// closed last stretch of three straight corners is a triangle SOLID alone;
+/// one stretch is a line (two points: closed when closed, or when it is a
+/// whole subpath), a SOLID (three or four straight corners) or a hatch;
+/// more stretches are one hatch when one of them has three or more points
+/// or an arc (SOLIDs each when every one is a straight three- or
+/// four-cornered subpath), or when there are three or more; two two-point
+/// stretches stay lines. A SOLID of four corners, or of three not closed by
+/// the operator, takes the stroke width; a straight loop on one line is a
+/// closed line. A fill reaching out of its clip is cut to it as a hatch.
+fn fill_entities(
+    path: &PdfPath,
+    hatches: bool,
+    turn: f64,
+    world2: &dyn Fn([f64; 2]) -> Vector2,
+    world3: &dyn Fn([f64; 2]) -> Vector3,
+    z: f64,
+) -> FillOut {
+    let (pieces, curves, lone) = fill_pieces(path);
+    let lines: Vec<EntityType> = curves
         .iter()
         .map(|seg| {
             let one = SubPath {
@@ -2183,99 +2403,17 @@ fn fill_entities(
             EntityType::Spline(Box::new(spline_of(&one, world3)))
         })
         .collect();
-    // A loop bounding no area (its points on one line).
-    let flat = |points: &[[f64; 2]]| {
-        let d = |p: &[f64; 2]| (p[0] - points[0][0]).hypot(p[1] - points[0][1]);
-        let far = points.iter().copied().max_by(|a, b| d(a).total_cmp(&d(b)));
-        let far = far.unwrap_or(points[0]);
-        let (dx, dy) = (far[0] - points[0][0], far[1] - points[0][1]);
-        let span = dx.hypot(dy).max(1e-9);
-        points
-            .iter()
-            .all(|p| ((p[0] - points[0][0]) * dy - (p[1] - points[0][1]) * dx).abs() <= 1e-9 * span)
-    };
-    // A straight loop of three or four corners as a SOLID, with whether it
-    // takes the stroke width.
-    let solid = |points: &[[f64; 2]], closed: bool| -> Option<(EntityType, bool)> {
-        match points.len() {
-            3 => Some((
-                EntityType::Solid(Box::new(Solid::triangle(
-                    world3(points[0]),
-                    world3(points[1]),
-                    world3(points[2]),
-                ))),
-                !closed,
-            )),
-            // SOLID corners run 1-2-4-3 (the second edge crosses).
-            4 if !hatches => Some((
-                EntityType::Solid(Box::new(Solid::new(
-                    world3(points[0]),
-                    world3(points[1]),
-                    world3(points[3]),
-                    world3(points[2]),
-                ))),
-                true,
-            )),
-            _ => None,
-        }
-    };
-    let hatch = |rings: &[(Vec<[f64; 2]>, Vec<f64>)]| -> Option<EntityType> {
-        let mut hatch = Hatch::solid();
-        for (points, bulges) in rings {
-            if points.len() < 2 {
-                continue;
-            }
-            let mut edge = PolylineEdge::new(Vec::new(), true);
-            for (p, bulge) in points.iter().zip(bulges) {
-                edge.add_vertex(world2(*p), bulge * turn);
-            }
-            let mut boundary = BoundaryPath::external();
-            boundary.flags.set_polyline(true);
-            boundary.edges.push(BoundaryEdge::Polyline(edge));
-            hatch.add_path(boundary);
-        }
-        hatch.elevation = z;
-        (!hatch.paths.is_empty()).then(|| EntityType::Hatch(Box::new(hatch)))
-    };
-    // Straight loops cut to a clip they reach out of make a hatch.
-    let clipped = |rings: &[(Vec<[f64; 2]>, Vec<f64>)]| -> Option<Vec<(EntityType, bool)>> {
-        let clip = path.clip.as_ref()?;
-        if rings.iter().any(|(_, b)| b.iter().any(|b| *b != 0.0)) {
-            return None;
-        }
-        let cut: Vec<(Vec<[f64; 2]>, Vec<f64>)> = rings
-            .iter()
-            .map(|(points, _)| crate::scene::model::pdf_vector::clip_to_convex(points, clip))
-            .filter(|points| points.len() > 2)
-            .map(|points| {
-                let n = points.len();
-                (points, vec![0.0; n])
-            })
-            .collect();
-        Some(hatch(&cut).into_iter().map(|h| (h, false)).collect())
-    };
-    let mut fills: Vec<(EntityType, bool)> = Vec::new();
-    // One loop: a line, a SOLID or a hatch. A two-point loop is a closed
-    // line when `shut`.
-    let single = |(points, bulges): (Vec<[f64; 2]>, Vec<f64>),
-                  closed: bool,
-                  shut: bool,
-                  fills: &mut Vec<(EntityType, bool)>,
-                  lines: &mut Vec<EntityType>| {
-        if let Some(out) = clipped(std::slice::from_ref(&(points.clone(), bulges.clone()))) {
-            fills.extend(out);
-            return;
-        }
-        let straight = bulges.iter().all(|b| *b == 0.0);
-        if points.len() == 2 && straight {
-            lines.push(line(&points, &bulges, shut));
-        } else if straight && flat(&points) {
-            lines.push(line(&points, &bulges, true));
-        } else if let Some(s) = straight.then(|| solid(&points, closed)).flatten() {
-            fills.push(s);
-        } else {
-            fills.extend(hatch(&[(points, bulges)]).map(|h| (h, false)));
-        }
+    let mut shapes = FillShapes {
+        path,
+        hatches,
+        turn,
+        world2,
+        world3,
+        z,
+        out: FillOut {
+            fills: Vec::new(),
+            lines,
+        },
     };
     if lone && !pieces.is_empty() {
         let mut points: Vec<[f64; 2]> = Vec::new();
@@ -2292,8 +2430,8 @@ fn fill_entities(
             group: 0,
         }
         .ring();
-        single(ring, closed, closed, &mut fills, &mut lines);
-        return FillOut { fills, lines };
+        shapes.single(ring, closed, closed);
+        return shapes.out;
     }
     let mut groups: Vec<usize> = Vec::new();
     for piece in &pieces {
@@ -2309,7 +2447,7 @@ fn fill_entities(
             group != usize::MAX && p.closed && p.straight() && p.ring().0.len() == 3
         };
         for p in all.iter().filter(|p| alone(p)) {
-            single(p.ring(), p.closed, p.closed, &mut fills, &mut lines);
+            shapes.single(p.ring(), p.closed, p.closed);
         }
         let set: Vec<&FillPiece> = all.into_iter().filter(|p| !alone(p)).collect();
         match set.as_slice() {
@@ -2317,37 +2455,39 @@ fn fill_entities(
             // A whole subpath of two points closes.
             [p] => {
                 let shut = p.closed || group == usize::MAX;
-                single(p.ring(), p.closed, shut, &mut fills, &mut lines)
+                shapes.single(p.ring(), p.closed, shut)
             }
             set => {
                 let wide = set.iter().any(|p| p.points.len() > 2 || !p.straight());
                 if !wide && set.len() < 3 {
                     for p in set {
-                        lines.push(line(&p.points, &p.bulges, p.closed));
+                        let line = shapes.line(&p.points, &p.bulges, p.closed);
+                        shapes.out.lines.push(line);
                     }
                     continue;
                 }
-                let rings: Vec<(Vec<[f64; 2]>, Vec<f64>)> = set.iter().map(|p| p.ring()).collect();
+                let rings: Vec<Ring> = set.iter().map(|p| p.ring()).collect();
                 let solids: Option<Vec<(EntityType, bool)>> = set
                     .iter()
                     .zip(&rings)
                     .map(|(p, (points, _))| {
                         (group == usize::MAX && four(p))
-                            .then(|| solid(points, p.closed))
+                            .then(|| shapes.solid(points, p.closed))
                             .flatten()
                     })
                     .collect();
-                if let Some(out) = clipped(&rings) {
-                    fills.extend(out);
+                if let Some(out) = shapes.clipped(&rings) {
+                    shapes.out.fills.extend(out);
                 } else if let Some(solids) = solids {
-                    fills.extend(solids);
+                    shapes.out.fills.extend(solids);
                 } else {
-                    fills.extend(hatch(&rings).map(|h| (h, false)));
+                    let hatch = shapes.hatch(&rings);
+                    shapes.out.fills.extend(hatch.map(|h| (h, false)));
                 }
             }
         }
     }
-    FillOut { fills, lines }
+    shapes.out
 }
 
 inventory::submit!(crate::command::CommandRegistration {

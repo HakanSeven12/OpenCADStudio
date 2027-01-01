@@ -46,7 +46,7 @@ fn arrows(wires: &[WireModel]) -> Vec<Arrow> {
     for wire in wires {
         let tris = &wire.fill_tris;
         let low = &wire.fill_tris_low;
-        for (t, tri) in tris.chunks_exact(3).enumerate() {
+        for (t, tri) in tris.as_chunks::<3>().0.iter().enumerate() {
             let corner = |k: usize| join(tri[k], low.get(t * 3 + k).copied());
             if let Some(arrow) = arrow_of([corner(0), corner(1), corner(2)]) {
                 found.push(arrow);
@@ -390,10 +390,12 @@ mod angular_arc_tests {
         let (s, c) = sweep.to_radians().sin_cos();
         let (hs, hc) = (sweep / 2.0).to_radians().sin_cos();
         if two_lines {
-            let mut d = DimensionAngular2Ln::default();
-            d.second_point = Vector3::new(2.0 * r, 0.0, 0.0);
-            d.definition_point = Vector3::new(2.0 * r * c, 2.0 * r * s, 0.0);
-            d.dimension_arc = Vector3::new(r * hc, r * hs, 0.0);
+            let mut d = DimensionAngular2Ln {
+                second_point: Vector3::new(2.0 * r, 0.0, 0.0),
+                definition_point: Vector3::new(2.0 * r * c, 2.0 * r * s, 0.0),
+                dimension_arc: Vector3::new(r * hc, r * hs, 0.0),
+                ..Default::default()
+            };
             d.base.definition_point = d.definition_point;
             d.base.text_middle_point = d.dimension_arc;
             Dimension::Angular2Ln(d)

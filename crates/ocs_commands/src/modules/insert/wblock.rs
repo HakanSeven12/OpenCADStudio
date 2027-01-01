@@ -6,7 +6,7 @@
 
 use crate::t;
 use document::{Document, EntityType};
-
+use std::collections::HashMap;
 
 /// Build a standalone `Document` containing the named block's entities
 /// extracted into model space, written in `units` insertion units.
@@ -41,7 +41,13 @@ pub fn extract_block_into(
         return Err(t!("Block \"%{name}\" has no entities.", name = block_name).into_owned());
     }
 
-    copy_with_dependencies(src, &handles, out, None, units);
+    let definition = br.handle;
+    let copies = copy_with_dependencies(src, &handles, out, None, units);
+    // An evaluated copy (`*U`) has no parameters of its own, only the name of
+    // the definition it was made from.
+    if !block_name.starts_with('*') {
+        carry_dynamic_data(src, definition, out, &copies);
+    }
 
     if out.entities().count() == 0 {
         return Err(t!(
@@ -52,8 +58,123 @@ pub fn extract_block_into(
     }
 
     out.header.insertion_units = units;
+    // The geometry keeps the block's coordinates, so its base point is the
+    // file's insertion base.
+    out.header.model_space_insertion_base =
+        crate::entities::block_ref::block_base_point(src, block_name);
     inherit_source_header(src, out);
     Ok(())
+}
+
+/// The parameters, actions and grips of the block `definition`, on the model
+/// space of the file written from it (#6508): that is where a drawing that is
+/// inserted as a dynamic block keeps them. `copies` maps the source objects and
+/// records to the ones in `out`.
+fn carry_dynamic_data(
+    src: &Document,
+    definition: document::Handle,
+    out: &mut Document,
+    copies: &HashMap<document::Handle, document::Handle>,
+) {
+    use crate::scene::block_authoring as authoring;
+    let model_space = out.header.model_space_block_handle;
+    let graph = authoring::carries_data(src, definition)
+        .then(|| authoring::export_graph(src, definition))
+        .flatten();
+    if let Some(graph) = graph {
+        // A template's model space may hold data of its own: it stays beside
+        // the block's.
+        authoring::detach_graph(out, model_space);
+        let own = out.extension_dictionary_handle(model_space);
+        out.import_block_graph(&graph, model_space, copies);
+        authoring::retag_members(out, model_space);
+        let carried = out.extension_dictionary_handle(model_space);
+        // The copies arrived in the order they are drawn: a table would only
+        // take the place of the template's own.
+        if let Some(carried) = carried.filter(|carried| Some(*carried) != own) {
+            drop_entry(out, carried, document::objects::SortEntitiesTable::DICTIONARY_KEY);
+        }
+        if let (Some(own), Some(carried)) = (own, carried.filter(|carried| Some(*carried) != own)) {
+            merge_dictionaries(out, model_space, carried, own);
+        }
+        let root = out.extension_dictionary_handle(model_space);
+        // What names a definition belongs to a block, not to a file.
+        for app in [authoring::TRUE_NAME, authoring::GUID] {
+            out.remove_object_xdata_record(model_space, app);
+        }
+        if let Some(root) = root {
+            drop_entry(out, root, authoring::PURGE_PREVENTER);
+        }
+    }
+    if !crate::scene::bricscad_parameters::visibility_parameters(src, definition).is_empty() {
+        adopt_visibility(src, out, &[(definition, model_space)]);
+    }
+}
+
+/// Take the entry `name` out of `dictionary`, with the object it holds.
+fn drop_entry(out: &mut Document, dictionary: document::Handle, name: &str) {
+    use document::objects::ObjectType;
+    let Some(ObjectType::Dictionary(held)) = out.objects.get_mut(&dictionary) else {
+        return;
+    };
+    if let Some(at) = held.entries.iter().position(|(key, _)| key.eq_ignore_ascii_case(name)) {
+        let object = held.entries.remove(at).1;
+        out.objects.remove(&object);
+    }
+}
+
+/// The BricsCAD visibility parameters of the definitions `blocks`, pairs of
+/// the record in `src` and the one in `out`.
+fn adopt_visibility(
+    src: &Document,
+    out: &mut Document,
+    blocks: &[(document::Handle, document::Handle)],
+) {
+    with_scene(out, |scene| {
+        if let Err(error) = scene.adopt_bricscad_blocks(src, blocks) {
+            log::warn!("WBLOCK: visibility parameters stay behind: {error}");
+        }
+    });
+}
+
+/// Move the entries of the block's dictionary `from` into `to`, the one the
+/// model space of a template had already, and make that the only one.
+fn merge_dictionaries(
+    out: &mut Document,
+    model_space: document::Handle,
+    from: document::Handle,
+    to: document::Handle,
+) {
+    use document::objects::ObjectType;
+    let Some(ObjectType::Dictionary(block)) = out.objects.remove(&from) else {
+        return;
+    };
+    for (key, handle) in block.entries {
+        let Some(ObjectType::Dictionary(own)) = out.objects.get_mut(&to) else {
+            return;
+        };
+        let replaced = own
+            .entries
+            .iter()
+            .position(|(own_key, _)| *own_key == key)
+            .map(|at| own.entries.remove(at).1);
+        own.add_entry(key, handle);
+        if let Some(replaced) = replaced {
+            out.objects.remove(&replaced);
+        }
+        // The kinds of object a block's graph can be exported with.
+        let (owner, reactors) = match out.objects.get_mut(&handle) {
+            Some(ObjectType::DynamicBlock(object)) => (&mut object.owner, &mut object.reactors),
+            Some(ObjectType::Dictionary(object)) => (&mut object.owner, &mut object.reactors),
+            Some(ObjectType::XRecord(object)) => (&mut object.owner, &mut object.reactors),
+            _ => continue,
+        };
+        *owner = to;
+        for reactor in reactors.iter_mut().filter(|reactor| **reactor == from) {
+            *reactor = to;
+        }
+    }
+    out.set_extension_dictionary(model_space, to);
 }
 
 /// A WBLOCK output inherits the source drawing's measurement system and save
@@ -134,14 +255,15 @@ pub fn extract_entities_into(
 /// plus the layers, linetypes, styles, block definitions and baked dimension
 /// blocks they use — without those an exported INSERT points at nothing and
 /// the file opens empty or needs recovery. (#1111) `units` are the insertion
-/// units `out` is written in.
+/// units `out` is written in. Returns the objects and block records of `src`
+/// with what they became in `out`.
 fn copy_with_dependencies(
     src: &Document,
     handles: &[document::Handle],
     out: &mut Document,
     translate: Option<&crate::command::EntityTransform>,
     units: i16,
-) {
+) -> HashMap<document::Handle, document::Handle> {
     let handles: Vec<document::Handle> = handles
         .iter()
         .copied()
@@ -160,7 +282,17 @@ fn copy_with_dependencies(
     if deps.keeps_annotation_scales() {
         give_standard_scales(out, units);
     }
-    let (copies, _) = crate::scene::clipboard::kernel::paste_entities_kernel(
+    let coming: Vec<_> = deps
+        .blocks
+        .iter()
+        .filter(|def| {
+            !out.block_records.contains(&def.name)
+                && !crate::scene::bricscad_parameters::visibility_parameters(src, def.source)
+                    .is_empty()
+        })
+        .map(|def| def.source)
+        .collect();
+    let (copies, by_source) = crate::scene::clipboard::kernel::paste_entities_kernel(
         out,
         &entities,
         &deps,
@@ -168,6 +300,14 @@ fn copy_with_dependencies(
         crate::scene::clipboard::kernel::PasteSpace::Model,
     );
     ocs_session::view_templates::unlink_all(out, copies);
+    let mut map = crate::scene::clipboard::kernel::block_record_map(out, &deps.blocks);
+    let nested: Vec<_> =
+        coming.iter().filter_map(|source| Some((*source, *map.get(source)?))).collect();
+    if !nested.is_empty() {
+        adopt_visibility(src, out, &nested);
+    }
+    map.extend(by_source);
+    map
 }
 
 /// `handles` in the order the source draws them: by its draw-order table
@@ -176,7 +316,6 @@ fn copy_with_dependencies(
 /// entities arrive, so a wipeout sent to the back stays at the back (#4891).
 fn in_draw_order(src: &Document, handles: &[document::Handle]) -> Vec<document::Handle> {
     use document::objects::ObjectType;
-    use std::collections::HashMap;
     let sorted = src.header.sort_entities & (4 | 16) != 0;
     let mut positions: HashMap<document::Handle, HashMap<document::Handle, usize>> = HashMap::new();
     let mut keyed: Vec<(u64, usize, document::Handle)> = handles
@@ -209,19 +348,26 @@ fn in_draw_order(src: &Document, handles: &[document::Handle]) -> Vec<document::
             (key, index, handle)
         })
         .collect();
-    keyed.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    keyed.sort_by_key(|a| (a.0, a.1));
     keyed.into_iter().map(|(_, _, handle)| handle).collect()
 }
 
 /// The standard scale set of a drawing in `units`, given to `out` when it
 /// owns no scales of its own.
 fn give_standard_scales(out: &mut Document, units: i16) {
+    with_scene(out, |scene| {
+        let kept = scene.session.document.header.insertion_units;
+        scene.session.document.header.insertion_units = units;
+        scene.ensure_real_scale_list();
+        scene.session.document.header.insertion_units = kept;
+    });
+}
+
+/// Run `edit` on a scene that holds `out`.
+fn with_scene(out: &mut Document, edit: impl FnOnce(&mut crate::scene::Scene)) {
     let mut scene = crate::scene::Scene::new();
     scene.session.document = std::mem::replace(out, Document::new());
-    let kept = scene.session.document.header.insertion_units;
-    scene.session.document.header.insertion_units = units;
-    scene.ensure_real_scale_list();
-    scene.session.document.header.insertion_units = kept;
+    edit(&mut scene);
     *out = std::mem::replace(&mut scene.session.document, Document::new());
 }
 
@@ -240,10 +386,10 @@ pub fn normalize_to_origin(out: &mut Document) {
     if !(min.x.is_finite() && min.y.is_finite() && min.z.is_finite()) {
         return;
     }
-    let shift =
-        crate::command::EntityTransform::Affine(document::types::Transform::from_translation(
-            document::types::Vector3::new(-min.x, -min.y, -min.z),
-        ));
+    let to_origin = document::types::Transform::from_translation(
+        document::types::Vector3::new(-min.x, -min.y, -min.z),
+    );
+    let shift = crate::command::EntityTransform::Affine(to_origin);
     // Only what sits in model space moves; a definition's own entities keep
     // their coordinates and the reference carries them.
     for entity in out.entities_mut() {
@@ -253,6 +399,18 @@ pub fn normalize_to_origin(out: &mut Document) {
         }
         crate::scene::view::dispatch::apply_transform(entity, &shift);
     }
+    // A dynamic block's parameters go with its geometry.
+    crate::scene::block_basepoint::reframe(out, model_space, &to_origin);
+    // That also moves the origin of a block, which model space has not.
+    crate::scene::block_basepoint::set_block_origin(
+        out,
+        model_space,
+        document::types::Vector3::ZERO,
+    );
+    crate::scene::modify::reframe_parameters(out, model_space, &to_origin);
+    out.header.model_space_insertion_base =
+        crate::entities::insert::block_base_point_parameter(out, model_space)
+            .map_or(document::types::Vector3::ZERO, |(_, parameter)| parameter.point);
     recompute_model_space_extents(out);
 }
 

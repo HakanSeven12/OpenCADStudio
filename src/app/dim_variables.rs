@@ -384,6 +384,87 @@ fn parse_line_weight(raw: &str) -> Result<i16, String> {
     }
 }
 
+/// Set the variable `upper`, a number of `kind`.
+fn set_number(style: &mut DimStyle, kind: Kind, upper: &str, raw: &str) -> Result<(), String> {
+    let value = parse_float(upper, raw)?;
+    match kind {
+        Kind::Positive if value <= 0.0 => {
+            return Err(format!("{value} must be greater than 0 for {upper}"))
+        }
+        Kind::NonNegative if value < 0.0 => {
+            return Err(format!("{value} must not be negative for {upper}"))
+        }
+        Kind::NonZero if value == 0.0 => {
+            return Err(format!("{upper} must not be 0"))
+        }
+        _ => {}
+    }
+    match upper {
+        "DIMDLE" => style.dimdle = value,
+        "DIMDLI" => style.dimdli = value,
+        "DIMGAP" => style.dimgap = value,
+        "DIMEXE" => style.dimexe = value,
+        "DIMEXO" => style.dimexo = value,
+        "DIMFXL" => style.dimfxl = value,
+        "DIMASZ" => style.dimasz = value,
+        "DIMCEN" => style.dimcen = value,
+        "DIMTSZ" => style.dimtsz = value,
+        "DIMTXT" => style.dimtxt = value,
+        "DIMTVP" => style.dimtvp = value,
+        "DIMTFAC" => style.dimtfac = value,
+        "DIMSCALE" => style.dimscale = value,
+        "DIMLFAC" => style.dimlfac = value,
+        "DIMRND" => style.dimrnd = value,
+        "DIMJOGANG" => style.dimjogang = value,
+        "DIMALTF" => style.dimaltf = value,
+        "DIMALTRND" => style.dimaltrnd = value,
+        "DIMALTMZF" => style.dimaltmzf = value,
+        "DIMMZF" => style.dimmzf = value,
+        "DIMTP" => style.dimtp = value,
+        "DIMTM" => style.dimtm = value,
+        _ => return Err(format!("{upper} is not writable as a number")),
+    }
+    Ok(())
+}
+
+/// Set the variable `upper`, a whole number in `range`.
+fn set_integer(
+    style: &mut DimStyle,
+    upper: &str,
+    raw: &str,
+    range: std::ops::RangeInclusive<i16>,
+) -> Result<(), String> {
+    let value = parse_int(raw, *range.start(), *range.end())?;
+    match upper {
+        "DIMJUST" => style.dimjust = value,
+        "DIMTAD" => style.dimtad = value,
+        "DIMTFILL" => style.dimtfill = value,
+        "DIMTMOVE" => style.dimtmove = value,
+        "DIMLUNIT" => style.dimlunit = value,
+        "DIMDEC" => style.dimdec = value,
+        "DIMDSEP" => style.dimdsep = value,
+        "DIMZIN" => style.dimzin = value,
+        "DIMAUNIT" => style.dimaunit = value,
+        "DIMADEC" => style.dimadec = value,
+        "DIMAZIN" => style.dimazin = value,
+        "DIMALTD" => style.dimaltd = value,
+        "DIMALTU" => style.dimaltu = value,
+        "DIMALTTD" => style.dimalttd = value,
+        "DIMALTZ" => style.dimaltz = value,
+        "DIMALTTZ" => style.dimalttz = value,
+        "DIMTDEC" => style.dimtdec = value,
+        "DIMTOLJ" => style.dimtolj = value,
+        "DIMTZIN" => style.dimtzin = value,
+        "DIMATFIT" => style.dimatfit = value,
+        "DIMFIT" => style.dimfit = value,
+        "DIMFRAC" => style.dimfrac = value,
+        "DIMARCSYM" => style.dimarcsym = value,
+        "DIMUNIT" => style.dimunit = value,
+        _ => return Err(format!("{upper} is not writable as an integer")),
+    }
+    Ok(())
+}
+
 /// Set one variable on `style`, with the variable's validation. Block and
 /// text-style names resolve through the caller's tables (the caller holds
 /// the document's borrows).
@@ -402,74 +483,10 @@ pub(crate) fn set(
     let upper = variable.name;
     match variable.kind {
         Kind::Float | Kind::Positive | Kind::NonNegative | Kind::NonZero => {
-            let value = parse_float(upper, raw)?;
-            match variable.kind {
-                Kind::Positive if value <= 0.0 => {
-                    return Err(format!("{value} must be greater than 0 for {upper}"))
-                }
-                Kind::NonNegative if value < 0.0 => {
-                    return Err(format!("{value} must not be negative for {upper}"))
-                }
-                Kind::NonZero if value == 0.0 => {
-                    return Err(format!("{upper} must not be 0"))
-                }
-                _ => {}
-            }
-            match upper {
-                "DIMDLE" => style.dimdle = value,
-                "DIMDLI" => style.dimdli = value,
-                "DIMGAP" => style.dimgap = value,
-                "DIMEXE" => style.dimexe = value,
-                "DIMEXO" => style.dimexo = value,
-                "DIMFXL" => style.dimfxl = value,
-                "DIMASZ" => style.dimasz = value,
-                "DIMCEN" => style.dimcen = value,
-                "DIMTSZ" => style.dimtsz = value,
-                "DIMTXT" => style.dimtxt = value,
-                "DIMTVP" => style.dimtvp = value,
-                "DIMTFAC" => style.dimtfac = value,
-                "DIMSCALE" => style.dimscale = value,
-                "DIMLFAC" => style.dimlfac = value,
-                "DIMRND" => style.dimrnd = value,
-                "DIMJOGANG" => style.dimjogang = value,
-                "DIMALTF" => style.dimaltf = value,
-                "DIMALTRND" => style.dimaltrnd = value,
-                "DIMALTMZF" => style.dimaltmzf = value,
-                "DIMMZF" => style.dimmzf = value,
-                "DIMTP" => style.dimtp = value,
-                "DIMTM" => style.dimtm = value,
-                _ => return Err(format!("{upper} is not writable as a number")),
-            }
+            set_number(style, variable.kind, upper, raw)?;
         }
         Kind::Int { min, max } => {
-            let value = parse_int(raw, min, max)?;
-            match upper {
-                "DIMJUST" => style.dimjust = value,
-                "DIMTAD" => style.dimtad = value,
-                "DIMTFILL" => style.dimtfill = value,
-                "DIMTMOVE" => style.dimtmove = value,
-                "DIMLUNIT" => style.dimlunit = value,
-                "DIMDEC" => style.dimdec = value,
-                "DIMDSEP" => style.dimdsep = value,
-                "DIMZIN" => style.dimzin = value,
-                "DIMAUNIT" => style.dimaunit = value,
-                "DIMADEC" => style.dimadec = value,
-                "DIMAZIN" => style.dimazin = value,
-                "DIMALTD" => style.dimaltd = value,
-                "DIMALTU" => style.dimaltu = value,
-                "DIMALTTD" => style.dimalttd = value,
-                "DIMALTZ" => style.dimaltz = value,
-                "DIMALTTZ" => style.dimalttz = value,
-                "DIMTDEC" => style.dimtdec = value,
-                "DIMTOLJ" => style.dimtolj = value,
-                "DIMTZIN" => style.dimtzin = value,
-                "DIMATFIT" => style.dimatfit = value,
-                "DIMFIT" => style.dimfit = value,
-                "DIMFRAC" => style.dimfrac = value,
-                "DIMARCSYM" => style.dimarcsym = value,
-                "DIMUNIT" => style.dimunit = value,
-                _ => return Err(format!("{upper} is not writable as an integer")),
-            }
+            set_integer(style, upper, raw, min..=max)?;
         }
         Kind::Aci => {
             let value = parse_color(raw)?;
@@ -640,7 +657,7 @@ mod tests {
         assert!(set(&mut style, "DIMLWE", "99", &no_blocks, &no_styles).is_err());
         // Booleans accept the keyword forms.
         assert!(set(&mut style, "DIMTOL", "on", &no_blocks, &no_styles).is_ok());
-        assert_eq!(style.dimtol, true);
+        assert!(style.dimtol);
         assert!(set(&mut style, "DIMTOL", "banana", &no_blocks, &no_styles).is_err());
         // Strings are free-form.
         assert!(set(&mut style, "DIMPOST", "mm", &no_blocks, &no_styles).is_ok());

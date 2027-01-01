@@ -390,16 +390,17 @@ fn damaged_spline_sat_files_never_panic() {
 
 /// The steps after the draw, on each sixteenth damaged copy that still
 /// reads: the mass properties, and a save to DXF and to DWG with a
-/// reload and a draw of what comes back. None can panic.
-#[test]
-fn damaged_sat_bodies_survive_mass_properties_and_a_save() {
+/// reload and a draw of what comes back. None can panic. In parts, which
+/// run at the same time.
+#[rstest::rstest]
+fn damaged_sat_bodies_survive_mass_properties_and_a_save(#[values(0, 1, 2, 3)] part: usize) {
     use crate::entities::traits::EntityTypeOps;
-    ends_in(120, "the steps after the draw of the damaged files", || {
+    ends_in(120, "the steps after the draw of the damaged files", move || {
         let (mut cases, mut saved) = (0, 0);
         for text in sat_fixtures().into_iter().chain(spline_sat_fixtures()) {
             for damaged in damaged_copies(&text) {
                 cases += 1;
-                if cases % 16 != 0 {
+                if cases % 16 != 0 || cases / 16 % 4 != part {
                     continue;
                 }
                 let Some(imported) = read(ModelFormat::Sat, damaged.as_bytes(), None, "x")
@@ -425,7 +426,7 @@ fn damaged_sat_bodies_survive_mass_properties_and_a_save() {
             }
         }
         assert!(
-            saved > 500,
+            saved > 100,
             "{saved} saves of a damaged body were read back"
         );
     });

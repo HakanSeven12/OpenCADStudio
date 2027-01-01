@@ -49,8 +49,9 @@ fn hash_points(hash: &mut Sha256, points: Endpoints) {
 }
 
 fn handle(hash: Sha256, kind: u64) -> Handle {
-    let digest = hash.finalize();
-    let n = u64::from_le_bytes(digest[..8].try_into().unwrap());
+    let digest: [u8; 32] = hash.finalize().into();
+    let [a, b, c, d, e, f, g, h, ..] = digest;
+    let n = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
     Handle::new((kind << 52) | (n & ((1 << 52) - 1)))
 }
 
@@ -185,7 +186,7 @@ pub fn generate(
             .common
             .extended_data
             .get_record(ifc_plan::source::APPLICATION)
-            .expect("IFC source was checked")
+            .ok_or("IFC source is missing.")?
             .clone();
         tag.add_value(XDataValue::String(format!(
             "{LINE_KEY_PREFIX}{:X}",

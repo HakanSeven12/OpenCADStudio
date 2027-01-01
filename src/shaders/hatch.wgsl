@@ -50,18 +50,15 @@ struct HatchInstance {
     aabb:            vec4<f32>,   // (xmin, ymin, xmax, ymax) — local space
     world_origin:    vec2<f32>,     // anchor high half
     world_origin_low: vec2<f32>,    // anchor low residual (double-single)
+    gradient:        vec4<f32>,   // shape in gradient.wgsl
     angle_offset:    f32,
     scale:           f32,
-    grad_cos:        f32,
-    grad_sin:        f32,
-    grad_min:        f32,
-    grad_range:      f32,
-    mode:            u32,         // 0=pattern, 1=solid, 2=gradient
+    mode:            u32,         // 0=pattern, 1=solid, 2-5=gradient (gradient.wgsl)
     visible:         u32,         // 0 = skip (CPU writes via compute_hatch_lod)
     family_offset:   u32,
     family_count:    u32,
     draw_depth:      f32,          // signed (-1,1) draw-order bias; 0 = neutral
-    grad_kind:       u32,         // shape (0=linear,1=cyl,2=sph,3=hemi,4=curved), bit4=invert
+    gradient_across: f32,         // across in gradient.wgsl
 }
 
 const MODEL_LINEWEIGHT_BOOST: f32 = 2.0;
@@ -426,36 +423,9 @@ fn shown(color: vec4<f32>) -> vec4<f32> {
     // Mode dispatch.
     if inst.mode == 1u {
         return shown(inst.color);
-    } else if inst.mode == 2u {
-        let proj = v.xz.x * inst.grad_cos + v.xz.y * inst.grad_sin;
-        let grad_range = select(inst.grad_range, 1.0, abs(inst.grad_range) <= 1e-12);
-        var t = clamp((proj - inst.grad_min) / grad_range, 0.0, 1.0);
-        // Shape profile: cylinder mirrors around the middle, curved eases in.
-        let k = inst.grad_kind & 15u;
-        if k == 1u {
-            t = 1.0 - abs(2.0 * t - 1.0);
-        } else if k == 4u {
-            t = t * t;
-        }
-        if (inst.grad_kind & 16u) != 0u {
-            t = 1.0 - t;
-        }
+    } else if inst.mode != 0u {
+        let t = gradient_blend(inst.mode, inst.gradient, inst.gradient_across, v.xz);
         return shown(mix(inst.color, inst.color2, t));
-    } else if inst.mode == 3u {
-        // Radial gradient: centre is (grad_cos, grad_sin), radius is grad_range.
-        let d = length(v.xz - vec2<f32>(inst.grad_cos, inst.grad_sin));
-        let grad_range = select(inst.grad_range, 1.0, abs(inst.grad_range) <= 1e-12);
-        var t = clamp(d / grad_range, 0.0, 1.0);
-        // Hemispherical shades faster near the centre (dome profile).
-        if (inst.grad_kind & 15u) == 3u {
-            t = sqrt(t);
-        }
-        if (inst.grad_kind & 16u) != 0u {
-            t = 1.0 - t;
-        }
-        // Radial stops run OUTSIDE-IN: colour 1 at the rim, colour 2 at the
-        // centre; the INV bit above swaps them back.
-        return shown(mix(inst.color2, inst.color, t));
     }
 
     // A pattern hatch's dot: the tone its lines give the area, at least

@@ -17,6 +17,10 @@ impl OpenCADStudio {
     /// the background task that decodes its thumbnail.
     pub(super) fn push_recent(&mut self, path: PathBuf) -> iced::Task<crate::app::Message> {
         self.recent_thumbs.remove(&path);
+        // A drawing opened without a dialog (Start page, command line, drop)
+        // also decides where the next dialog starts (discussion #6517).
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::config::remember_dialog_dir(&path);
         // A pinned file keeps its place; any other goes to the top of the
         // unpinned ones.
         if !self.recent.recent_files[..self.recent.recent_pinned].contains(&path) {

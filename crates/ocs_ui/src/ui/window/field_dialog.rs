@@ -781,10 +781,7 @@ impl FieldDialogState {
 
     /// The field code (without the `%<…>%` wrapper) and the objects it refers to.
     pub fn code(&self) -> (String, Vec<document::Handle>) {
-        let case = |base: String| match self.text_case {
-            0 => base,
-            n => format!("{base} \\f \"%tc{n}\""),
-        };
+        let case = |base: String| self.cased(base);
         match kind_of(self.name) {
             FieldKind::Date => (
                 format!("\\AcVar {} \\f \"{}\"", self.name, self.date_format),
@@ -856,34 +853,7 @@ impl FieldDialogState {
                 (case(sheet_set_code(self.name, &self.ss_custom)), vec![])
             }
             FieldKind::SheetSetNavigation => (self.navigation_code(), vec![]),
-            FieldKind::SheetSetPlaceholder => {
-                let (label, target, version) =
-                    PLACEHOLDER_TYPES[self.ss_placeholder.min(PLACEHOLDER_TYPES.len() - 1)];
-                let target = if label == "Custom" {
-                    format!("{target}{}", self.ss_custom)
-                } else {
-                    target.to_string()
-                };
-                if label == "ViewportScale" {
-                    // The version follows the format, as for PlotScale.
-                    let version = document::fields::PLOT_SCALE_FORMATS
-                        .get(self.ss_scale_format)
-                        .map_or("", |(_, code)| {
-                            if code.starts_with("\\AcVar.16.2") {
-                                ".16.2"
-                            } else {
-                                ""
-                            }
-                        });
-                    let base = format!("\\AcSm{version} {target}");
-                    match viewport_scale_picture(self.ss_scale_format) {
-                        f if f.is_empty() => (base, vec![]),
-                        f => (format!("{base} {f}"), vec![]),
-                    }
-                } else {
-                    (case(format!("\\AcSm{version} {target}")), vec![])
-                }
-            }
+            FieldKind::SheetSetPlaceholder => self.placeholder_code(),
             FieldKind::BlockPlaceholder => {
                 let (_, property, format) = self.placeholder_entry(self.placeholder_property);
                 // Text properties take the chosen case; the others keep their own format.
@@ -930,6 +900,44 @@ impl FieldDialogState {
                 }
                 _ => ("\\AcObjProp".into(), vec![]),
             },
+        }
+    }
+
+    /// The code of a sheet set placeholder.
+    fn placeholder_code(&self) -> (String, Vec<document::Handle>) {
+        let (label, target, version) =
+            PLACEHOLDER_TYPES[self.ss_placeholder.min(PLACEHOLDER_TYPES.len() - 1)];
+        let target = if label == "Custom" {
+            format!("{target}{}", self.ss_custom)
+        } else {
+            target.to_string()
+        };
+        if label == "ViewportScale" {
+            // The version follows the format, as for PlotScale.
+            let version = document::fields::PLOT_SCALE_FORMATS
+                .get(self.ss_scale_format)
+                .map_or("", |(_, code)| {
+                    if code.starts_with("\\AcVar.16.2") {
+                        ".16.2"
+                    } else {
+                        ""
+                    }
+                });
+            let base = format!("\\AcSm{version} {target}");
+            match viewport_scale_picture(self.ss_scale_format) {
+                f if f.is_empty() => (base, vec![]),
+                f => (format!("{base} {f}"), vec![]),
+            }
+        } else {
+            (self.cased(format!("\\AcSm{version} {target}")), vec![])
+        }
+    }
+
+    /// `base` with the chosen text case.
+    fn cased(&self, base: String) -> String {
+        match self.text_case {
+            0 => base,
+            n => format!("{base} \\f \"%tc{n}\""),
         }
     }
 
@@ -1362,66 +1370,14 @@ fn case_list<'a>(state: &FieldDialogState) -> Element<'a, Message> {
 }
 
 fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
-    let examples = &state.examples;
     match kind_of(state.name) {
-        FieldKind::Date => column![
-            row![
-                text(t!("Date format")).size(12).width(Length::Fixed(96.0)),
-                text_input("", &state.date_format)
-                    .size(12)
-                    .padding([5, 8])
-                    .style(field_style)
-                    .on_input(|v| msg(FieldDialogMsg::DateFormat(v))),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            text(t!("Examples")).size(12),
-            list(
-                examples
-                    .iter()
-                    .enumerate()
-                    .map(|(i, e)| (
-                        e.clone(),
-                        DATE_FORMATS.get(i) == Some(&state.date_format.as_str()),
-                        FieldDialogMsg::DateExample(i)
-                    ))
-                    .collect(),
-                220.0,
-            ),
-        ]
-        .spacing(8)
-        .into(),
+        FieldKind::Date => date_format(state),
         FieldKind::Text | FieldKind::CustomProperty => {
             column![text(t!("Format")).size(12), case_list(state)]
                 .spacing(8)
                 .into()
         }
-        FieldKind::Filename => {
-            let part = |label: &str, bits: u8| {
-                checkbox(state.file_parts == bits)
-                    .label(t!(label).into_owned())
-                    .text_size(12)
-                    .size(14)
-                    .on_toggle(move |_| msg(FieldDialogMsg::FileParts(bits)))
-            };
-            let mut ext = checkbox(state.file_extension)
-                .label(t!("Display file extension").into_owned())
-                .text_size(12)
-                .size(14);
-            if state.file_parts & 2 != 0 {
-                ext = ext.on_toggle(|v| msg(FieldDialogMsg::FileExtension(v)));
-            }
-            column![
-                part("Filename only", 2),
-                part("Path only", 1),
-                part("Path and filename", 3),
-                ext,
-                text(t!("Format")).size(12),
-                case_list(state),
-            ]
-            .spacing(8)
-            .into()
-        }
+        FieldKind::Filename => file_name_format(state),
         FieldKind::Filesize => column![
             text(t!("Format")).size(12),
             list(
@@ -1465,81 +1421,9 @@ fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
         ]
         .spacing(8)
         .into(),
-        FieldKind::NamedObject => column![
-            row![
-                text(t!("Named object type"))
-                    .size(12)
-                    .width(Length::Fixed(120.0)),
-                pick_list(
-                    Some(Pick(
-                        state.named_type,
-                        t!(NAMED_TYPES[state.named_type]).into_owned()
-                    )),
-                    NAMED_TYPES
-                        .iter()
-                        .enumerate()
-                        .map(|(i, n)| Pick(i, t!(*n).into_owned()))
-                        .collect::<Vec<_>>(),
-                    |p: &Pick| p.1.clone(),
-                )
-                .on_select(|p| msg(FieldDialogMsg::NamedType(p.0)))
-                .text_size(12)
-                .padding([5, 8])
-                .width(Fill),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            text(t!("Name")).size(12),
-            list(
-                state
-                    .named_names
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (n, _))| (
-                        n.clone(),
-                        state.named == Some(i),
-                        FieldDialogMsg::Named(i)
-                    ))
-                    .collect(),
-                150.0,
-            ),
-            text(t!("Format")).size(12),
-            case_list(state),
-        ]
-        .spacing(8)
-        .into(),
+        FieldKind::NamedObject => named_object_format(state),
         FieldKind::Formula => number_format_rows(state),
-        FieldKind::Hyperlink => column![
-            row![
-                text(t!("Text to display"))
-                    .size(12)
-                    .width(Length::Fixed(120.0)),
-                text_input("", &state.hyperlink_text)
-                    .size(12)
-                    .padding([5, 8])
-                    .style(field_style)
-                    .on_input(|v| msg(FieldDialogMsg::HyperlinkText(v))),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            row![
-                text(t!("Address")).size(12).width(Length::Fixed(120.0)),
-                text_input("https://", &state.hyperlink_url)
-                    .size(12)
-                    .padding([5, 8])
-                    .font(iced::Font::MONOSPACE)
-                    .style(field_style)
-                    .on_input(|v| msg(FieldDialogMsg::HyperlinkUrl(v))),
-                button(text("...").size(12))
-                    .on_press(msg(FieldDialogMsg::BrowseHyperlink))
-                    .style(button_style(false))
-                    .padding([5, 10]),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-        ]
-        .spacing(8)
-        .into(),
+        FieldKind::Hyperlink => hyperlink_format(state),
         FieldKind::BlockPlaceholder => match &state.placeholder_block {
             None => column![
                 text(t!("Only accessible in the block editor"))
@@ -1547,48 +1431,7 @@ fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
                     .style(muted_style)
             ]
             .into(),
-            Some(block) => {
-                let (_, _, format) = state.placeholder_entry(state.placeholder_property);
-                let mut panel = column![
-                    row![
-                        text(t!("Block name")).size(12).width(Length::Fixed(110.0)),
-                        container(text(block.clone()).size(12).style(muted_style))
-                            .padding([5, 8])
-                            .width(Fill),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                    text(t!("Block reference property")).size(12),
-                    list(
-                        document::fields::BLOCK_PLACEHOLDER_PROPERTIES
-                            .iter()
-                            .map(|(label, _, _)| t!(*label).into_owned())
-                            .chain(
-                                state
-                                    .placeholder_parameters
-                                    .iter()
-                                    .map(|(label, _, _)| label.clone()),
-                            )
-                            .enumerate()
-                            .map(|(i, label)| {
-                                (
-                                    label,
-                                    state.placeholder_property == i,
-                                    FieldDialogMsg::PlaceholderProperty(i),
-                                )
-                            })
-                            .collect(),
-                        150.0,
-                    ),
-                ]
-                .spacing(8);
-                if format == "%tc4" {
-                    panel = panel
-                        .push(text(t!("Format")).size(12))
-                        .push(case_list(state));
-                }
-                panel.into()
-            }
+            Some(block) => block_placeholder_format(state, block),
         },
         FieldKind::PlotScale => column![
             text(t!("Format")).size(12),
@@ -1634,204 +1477,393 @@ fn format_panel<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
             .spacing(8)
             .into()
         }
-        FieldKind::SheetSetPlaceholder => {
-            let kind = PLACEHOLDER_TYPES[state.ss_placeholder.min(PLACEHOLDER_TYPES.len() - 1)].0;
-            let types = list(
-                PLACEHOLDER_TYPES
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (n, _, _))| {
-                        (
-                            n.to_string(),
-                            state.ss_placeholder == i,
-                            FieldDialogMsg::SsPlaceholder(i),
-                        )
-                    })
-                    .collect(),
-                200.0,
-            );
-            let format: Element<'a, Message> = if kind == "ViewportScale" {
-                list(
-                    document::fields::PLOT_SCALE_FORMATS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (n, _))| {
-                            (
-                                t!(*n).into_owned(),
-                                state.ss_scale_format == i,
-                                FieldDialogMsg::SsScaleFormat(i),
-                            )
-                        })
-                        .collect(),
-                    170.0,
-                )
-            } else {
-                case_list(state)
-            };
-            let mut col = column![
-                text(t!("Placeholder type")).size(12),
-                types,
-                text(t!("Format")).size(12),
-                format
-            ]
-            .spacing(8);
-            if kind == "Custom" {
-                col = col.push(text(t!("Custom property name")).size(12)).push(
-                    pick_list(
-                        (!state.ss_custom.is_empty()).then(|| state.ss_custom.clone()),
-                        state.ss_sheet_custom.clone(),
-                        |s: &String| s.clone(),
-                    )
-                    .on_select(|s| msg(FieldDialogMsg::SsCustom(s)))
-                    .text_size(12)
-                    .padding([5, 8])
-                    .width(Fill),
-                );
-            }
-            col.into()
-        }
-        FieldKind::SheetSetNavigation => {
-            let picks: Vec<Pick> = state
-                .ss_sets
-                .iter()
-                .enumerate()
-                .map(|(i, d)| Pick(i, d.name().to_string()))
-                .collect();
-            let current = picks.get(state.ss_set).cloned();
-            let set_row = row![
-                pick_list(current, picks, |p: &Pick| p.1.clone())
-                    .on_select(|p: Pick| msg(FieldDialogMsg::SsSet(p.0)))
-                    .text_size(12)
-                    .padding([5, 8])
-                    .width(Fill),
-                button(text("...").size(12))
-                    .on_press(msg(FieldDialogMsg::SsBrowse))
-                    .style(button_style(false))
-                    .padding([5, 10]),
-            ]
-            .spacing(6);
-            let db = state.ss_sets.get(state.ss_set);
-            let nodes = db
-                .map(|d| nav_nodes(d, state.name == "SheetView"))
-                .unwrap_or_default();
-            let tree = list(
-                nodes
-                    .iter()
-                    .map(|(depth, id, label, _)| {
-                        (
-                            format!("{}{label}", "    ".repeat(usize::from(*depth))),
-                            *id == state.ss_node,
-                            FieldDialogMsg::SsNode(id.clone()),
-                        )
-                    })
-                    .collect(),
-                118.0,
-            );
-            let props = db.map(|d| nav_props(d, &state.ss_node)).unwrap_or_default();
-            let prop_list = list(
-                props
-                    .iter()
-                    .map(|(l, _, _)| {
-                        (
-                            l.clone(),
-                            *l == state.ss_prop,
-                            FieldDialogMsg::SsProp(l.clone()),
-                        )
-                    })
-                    .collect(),
-                92.0,
-            );
-            let linkable = db.is_some_and(|d| nav_link(d, &state.ss_node).is_some())
-                && state.ss_prop != "ViewportScale";
-            let mut href = checkbox(state.ss_href && linkable)
-                .label(t!("Associate hyperlink").into_owned())
-                .text_size(12)
-                .size(14);
-            if linkable {
-                href = href.on_toggle(|v| msg(FieldDialogMsg::SsHref(v)));
-            }
-            let format: Element<'a, Message> = if state.ss_prop == "ViewportScale" {
-                list(
-                    document::fields::PLOT_SCALE_FORMATS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (n, _))| {
-                            (
-                                t!(*n).into_owned(),
-                                state.ss_scale_format == i,
-                                FieldDialogMsg::SsScaleFormat(i),
-                            )
-                        })
-                        .collect(),
-                    120.0,
-                )
-            } else {
-                case_list(state)
-            };
-            column![
-                text(t!("Sheet set")).size(12),
-                set_row,
-                text(t!("Sheet navigation tree")).size(12),
-                tree,
-                text(t!("Property")).size(12),
-                prop_list,
-                text(t!("Format")).size(12),
-                format,
-                href,
-            ]
-            .spacing(8)
-            .into()
-        }
-        FieldKind::Object => column![
-            row![
-                text(t!("Object type")).size(12).width(Length::Fixed(96.0)),
-                container(
-                    text(
-                        state
-                            .object
-                            .as_ref()
-                            .map(|(_, t)| t.clone())
-                            .unwrap_or_default()
-                    )
-                    .size(12)
-                    .style(muted_style)
-                )
+        FieldKind::SheetSetPlaceholder => sheet_set_placeholder_format(state),
+        FieldKind::SheetSetNavigation => sheet_set_navigation_format(state),
+        FieldKind::Object => object_format(state),
+    }
+}
+
+fn date_format(state: &FieldDialogState) -> Element<'_, Message> {
+    let examples = &state.examples;
+    column![
+        row![
+            text(t!("Date format")).size(12).width(Length::Fixed(96.0)),
+            text_input("", &state.date_format)
+                .size(12)
                 .padding([5, 8])
-                .width(Fill),
-                button(text(t!("Select object")).size(12))
-                    .on_press(msg(FieldDialogMsg::SelectObject))
-                    .style(button_style(false))
-                    .padding([5, 10]),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            text(t!("Property")).size(12),
-            list(
-                state
-                    .object_props
-                    .iter()
-                    .map(|p| (
-                        t!(*p).into_owned(),
-                        state.object_prop == Some(*p),
-                        FieldDialogMsg::ObjectProp(p)
-                    ))
-                    .collect(),
-                180.0,
-            ),
-            if state
-                .object_prop
-                .is_some_and(|p| TEXT_PROPERTIES.contains(&p))
-            {
-                column![text(t!("Format")).size(12), case_list(state)]
-                    .spacing(8)
-                    .into()
-            } else {
-                number_format_rows(state)
-            },
+                .style(field_style)
+                .on_input(|v| msg(FieldDialogMsg::DateFormat(v))),
         ]
         .spacing(8)
-        .into(),
+        .align_y(iced::Center),
+        text(t!("Examples")).size(12),
+        list(
+            examples
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (
+                    e.clone(),
+                    DATE_FORMATS.get(i) == Some(&state.date_format.as_str()),
+                    FieldDialogMsg::DateExample(i)
+                ))
+                .collect(),
+            220.0,
+        ),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn file_name_format(state: &FieldDialogState) -> Element<'_, Message> {
+    let part = |label: &str, bits: u8| {
+        checkbox(state.file_parts == bits)
+            .label(t!(label).into_owned())
+            .text_size(12)
+            .size(14)
+            .on_toggle(move |_| msg(FieldDialogMsg::FileParts(bits)))
+    };
+    let mut ext = checkbox(state.file_extension)
+        .label(t!("Display file extension").into_owned())
+        .text_size(12)
+        .size(14);
+    if state.file_parts & 2 != 0 {
+        ext = ext.on_toggle(|v| msg(FieldDialogMsg::FileExtension(v)));
     }
+    column![
+        part("Filename only", 2),
+        part("Path only", 1),
+        part("Path and filename", 3),
+        ext,
+        text(t!("Format")).size(12),
+        case_list(state),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn named_object_format(state: &FieldDialogState) -> Element<'_, Message> {
+    column![
+        row![
+            text(t!("Named object type"))
+                .size(12)
+                .width(Length::Fixed(120.0)),
+            pick_list(
+                Some(Pick(
+                    state.named_type,
+                    t!(NAMED_TYPES[state.named_type]).into_owned()
+                )),
+                NAMED_TYPES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| Pick(i, t!(*n).into_owned()))
+                    .collect::<Vec<_>>(),
+                |p: &Pick| p.1.clone(),
+            )
+            .on_select(|p| msg(FieldDialogMsg::NamedType(p.0)))
+            .text_size(12)
+            .padding([5, 8])
+            .width(Fill),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        text(t!("Name")).size(12),
+        list(
+            state
+                .named_names
+                .iter()
+                .enumerate()
+                .map(|(i, (n, _))| (
+                    n.clone(),
+                    state.named == Some(i),
+                    FieldDialogMsg::Named(i)
+                ))
+                .collect(),
+            150.0,
+        ),
+        text(t!("Format")).size(12),
+        case_list(state),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn hyperlink_format(state: &FieldDialogState) -> Element<'_, Message> {
+    column![
+        row![
+            text(t!("Text to display"))
+                .size(12)
+                .width(Length::Fixed(120.0)),
+            text_input("", &state.hyperlink_text)
+                .size(12)
+                .padding([5, 8])
+                .style(field_style)
+                .on_input(|v| msg(FieldDialogMsg::HyperlinkText(v))),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        row![
+            text(t!("Address")).size(12).width(Length::Fixed(120.0)),
+            text_input("https://", &state.hyperlink_url)
+                .size(12)
+                .padding([5, 8])
+                .font(iced::Font::MONOSPACE)
+                .style(field_style)
+                .on_input(|v| msg(FieldDialogMsg::HyperlinkUrl(v))),
+            button(text("...").size(12))
+                .on_press(msg(FieldDialogMsg::BrowseHyperlink))
+                .style(button_style(false))
+                .padding([5, 10]),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn block_placeholder_format<'a>(state: &'a FieldDialogState, block: &str) -> Element<'a, Message> {
+    let (_, _, format) = state.placeholder_entry(state.placeholder_property);
+    let mut panel = column![
+        row![
+            text(t!("Block name")).size(12).width(Length::Fixed(110.0)),
+            container(text(block.to_string()).size(12).style(muted_style))
+                .padding([5, 8])
+                .width(Fill),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        text(t!("Block reference property")).size(12),
+        list(
+            document::fields::BLOCK_PLACEHOLDER_PROPERTIES
+                .iter()
+                .map(|(label, _, _)| t!(*label).into_owned())
+                .chain(
+                    state
+                        .placeholder_parameters
+                        .iter()
+                        .map(|(label, _, _)| label.clone()),
+                )
+                .enumerate()
+                .map(|(i, label)| {
+                    (
+                        label,
+                        state.placeholder_property == i,
+                        FieldDialogMsg::PlaceholderProperty(i),
+                    )
+                })
+                .collect(),
+            150.0,
+        ),
+    ]
+    .spacing(8);
+    if format == "%tc4" {
+        panel = panel
+            .push(text(t!("Format")).size(12))
+            .push(case_list(state));
+    }
+    panel.into()
+}
+
+fn sheet_set_placeholder_format<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
+    let kind = PLACEHOLDER_TYPES[state.ss_placeholder.min(PLACEHOLDER_TYPES.len() - 1)].0;
+    let types = list(
+        PLACEHOLDER_TYPES
+            .iter()
+            .enumerate()
+            .map(|(i, (n, _, _))| {
+                (
+                    n.to_string(),
+                    state.ss_placeholder == i,
+                    FieldDialogMsg::SsPlaceholder(i),
+                )
+            })
+            .collect(),
+        200.0,
+    );
+    let format: Element<'a, Message> = if kind == "ViewportScale" {
+        list(
+            document::fields::PLOT_SCALE_FORMATS
+                .iter()
+                .enumerate()
+                .map(|(i, (n, _))| {
+                    (
+                        t!(*n).into_owned(),
+                        state.ss_scale_format == i,
+                        FieldDialogMsg::SsScaleFormat(i),
+                    )
+                })
+                .collect(),
+            170.0,
+        )
+    } else {
+        case_list(state)
+    };
+    let mut col = column![
+        text(t!("Placeholder type")).size(12),
+        types,
+        text(t!("Format")).size(12),
+        format
+    ]
+    .spacing(8);
+    if kind == "Custom" {
+        col = col.push(text(t!("Custom property name")).size(12)).push(
+            pick_list(
+                (!state.ss_custom.is_empty()).then(|| state.ss_custom.clone()),
+                state.ss_sheet_custom.clone(),
+                |s: &String| s.clone(),
+            )
+            .on_select(|s| msg(FieldDialogMsg::SsCustom(s)))
+            .text_size(12)
+            .padding([5, 8])
+            .width(Fill),
+        );
+    }
+    col.into()
+}
+
+fn sheet_set_navigation_format<'a>(state: &'a FieldDialogState) -> Element<'a, Message> {
+    let picks: Vec<Pick> = state
+        .ss_sets
+        .iter()
+        .enumerate()
+        .map(|(i, d)| Pick(i, d.name().to_string()))
+        .collect();
+    let current = picks.get(state.ss_set).cloned();
+    let set_row = row![
+        pick_list(current, picks, |p: &Pick| p.1.clone())
+            .on_select(|p: Pick| msg(FieldDialogMsg::SsSet(p.0)))
+            .text_size(12)
+            .padding([5, 8])
+            .width(Fill),
+        button(text("...").size(12))
+            .on_press(msg(FieldDialogMsg::SsBrowse))
+            .style(button_style(false))
+            .padding([5, 10]),
+    ]
+    .spacing(6);
+    let db = state.ss_sets.get(state.ss_set);
+    let nodes = db
+        .map(|d| nav_nodes(d, state.name == "SheetView"))
+        .unwrap_or_default();
+    let tree = list(
+        nodes
+            .iter()
+            .map(|(depth, id, label, _)| {
+                (
+                    format!("{}{label}", "    ".repeat(usize::from(*depth))),
+                    *id == state.ss_node,
+                    FieldDialogMsg::SsNode(id.clone()),
+                )
+            })
+            .collect(),
+        118.0,
+    );
+    let props = db.map(|d| nav_props(d, &state.ss_node)).unwrap_or_default();
+    let prop_list = list(
+        props
+            .iter()
+            .map(|(l, _, _)| {
+                (
+                    l.clone(),
+                    *l == state.ss_prop,
+                    FieldDialogMsg::SsProp(l.clone()),
+                )
+            })
+            .collect(),
+        92.0,
+    );
+    let linkable = db.is_some_and(|d| nav_link(d, &state.ss_node).is_some())
+        && state.ss_prop != "ViewportScale";
+    let mut href = checkbox(state.ss_href && linkable)
+        .label(t!("Associate hyperlink").into_owned())
+        .text_size(12)
+        .size(14);
+    if linkable {
+        href = href.on_toggle(|v| msg(FieldDialogMsg::SsHref(v)));
+    }
+    let format: Element<'a, Message> = if state.ss_prop == "ViewportScale" {
+        list(
+            document::fields::PLOT_SCALE_FORMATS
+                .iter()
+                .enumerate()
+                .map(|(i, (n, _))| {
+                    (
+                        t!(*n).into_owned(),
+                        state.ss_scale_format == i,
+                        FieldDialogMsg::SsScaleFormat(i),
+                    )
+                })
+                .collect(),
+            120.0,
+        )
+    } else {
+        case_list(state)
+    };
+    column![
+        text(t!("Sheet set")).size(12),
+        set_row,
+        text(t!("Sheet navigation tree")).size(12),
+        tree,
+        text(t!("Property")).size(12),
+        prop_list,
+        text(t!("Format")).size(12),
+        format,
+        href,
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn object_format(state: &FieldDialogState) -> Element<'_, Message> {
+    column![
+        row![
+            text(t!("Object type")).size(12).width(Length::Fixed(96.0)),
+            container(
+                text(
+                    state
+                        .object
+                        .as_ref()
+                        .map(|(_, t)| t.clone())
+                        .unwrap_or_default()
+                )
+                .size(12)
+                .style(muted_style)
+            )
+            .padding([5, 8])
+            .width(Fill),
+            button(text(t!("Select object")).size(12))
+                .on_press(msg(FieldDialogMsg::SelectObject))
+                .style(button_style(false))
+                .padding([5, 10]),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+        text(t!("Property")).size(12),
+        list(
+            state
+                .object_props
+                .iter()
+                .map(|p| (
+                    t!(*p).into_owned(),
+                    state.object_prop == Some(*p),
+                    FieldDialogMsg::ObjectProp(p)
+                ))
+                .collect(),
+            180.0,
+        ),
+        if state
+            .object_prop
+            .is_some_and(|p| TEXT_PROPERTIES.contains(&p))
+        {
+            column![text(t!("Format")).size(12), case_list(state)]
+                .spacing(8)
+                .into()
+        } else {
+            number_format_rows(state)
+        },
+    ]
+    .spacing(8)
+    .into()
 }
 
 /// Format and Precision of a number, for a formula or an object property,
@@ -1990,32 +2022,7 @@ pub fn view<'a>(
         .collect();
     // A dialog made taller gives the list the room, down to its bottom.
     let filling = sizing.height == Length::Fill;
-    let left = card_sized(
-        t!("Field").into_owned(),
-        column![
-            row![
-                text(t!("Category")).size(12).width(Length::Fixed(70.0)),
-                pick_list(
-                    Some(categories[state.category].clone()),
-                    categories.clone(),
-                    |p: &Pick| p.1.clone()
-                )
-                .on_select(|p| msg(FieldDialogMsg::Category(p.0)))
-                .text_size(12)
-                .padding([5, 8])
-                .width(Fill),
-            ]
-            .spacing(8)
-            .align_y(iced::Center),
-            list_sized(
-                state.entries(),
-                if filling { Fill } else { Length::Fixed(330.0) },
-            ),
-        ]
-        .spacing(8)
-        .height(if filling { Fill } else { Length::Shrink }),
-        if filling { Fill } else { Length::Shrink },
-    );
+    let left = field_card(state, categories, filling);
     let preview = card(
         t!("Preview").into_owned(),
         container(
@@ -2030,38 +2037,7 @@ pub fn view<'a>(
         .width(Fill),
     );
     let right = match kind_of(state.name) {
-        FieldKind::Formula => column![
-            card(
-                t!("Formula").into_owned(),
-                column![
-                    crate::ui::formula_input::formula_input(
-                        &state.formula,
-                        &state.operand_labels,
-                        "(12+3)*2",
-                        |v| msg(FieldDialogMsg::Formula(v)),
-                    )
-                    .on_caret(|at| msg(FieldDialogMsg::FormulaCaret(at)))
-                    .on_insert_field(|| msg(FieldDialogMsg::InsertField)),
-                    row![
-                        table_button(t!("Average").into_owned(), "Average"),
-                        table_button(t!("Sum").into_owned(), "Sum"),
-                        table_button(t!("Count").into_owned(), "Count"),
-                        table_button(t!("Cell").into_owned(), "Cell"),
-                        insert_field_button(state),
-                        Space::new().width(Fill),
-                        button(text(t!("Evaluate")).size(12))
-                            .on_press(msg(FieldDialogMsg::Evaluate))
-                            .style(button_style(false))
-                            .padding([5, 14]),
-                    ]
-                    .spacing(6),
-                ]
-                .spacing(8),
-            ),
-            card(t!("Format").into_owned(), format_panel(state)),
-            preview,
-        ]
-        .spacing(10),
+        FieldKind::Formula => formula_sections(state, preview),
         FieldKind::Hyperlink => column![
             card(t!("Hyperlink").into_owned(), format_panel(state)),
             preview
@@ -2171,6 +2147,77 @@ pub fn view<'a>(
         .width(sizing.width)
         .height(sizing.height)
         .into()
+}
+
+fn field_card(
+    state: &FieldDialogState,
+    categories: Vec<Pick>,
+    filling: bool,
+) -> Element<'_, Message> {
+    card_sized(
+        t!("Field").into_owned(),
+        column![
+            row![
+                text(t!("Category")).size(12).width(Length::Fixed(70.0)),
+                pick_list(
+                    Some(categories[state.category].clone()),
+                    categories.clone(),
+                    |p: &Pick| p.1.clone()
+                )
+                .on_select(|p| msg(FieldDialogMsg::Category(p.0)))
+                .text_size(12)
+                .padding([5, 8])
+                .width(Fill),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            list_sized(
+                state.entries(),
+                if filling { Fill } else { Length::Fixed(330.0) },
+            ),
+        ]
+        .spacing(8)
+        .height(if filling { Fill } else { Length::Shrink }),
+        if filling { Fill } else { Length::Shrink },
+    )
+}
+
+fn formula_sections<'a>(
+    state: &'a FieldDialogState,
+    preview: Element<'a, Message>,
+) -> iced::widget::Column<'a, Message> {
+    column![
+        card(
+            t!("Formula").into_owned(),
+            column![
+                crate::ui::formula_input::formula_input(
+                    &state.formula,
+                    &state.operand_labels,
+                    "(12+3)*2",
+                    |v| msg(FieldDialogMsg::Formula(v)),
+                )
+                .on_caret(|at| msg(FieldDialogMsg::FormulaCaret(at)))
+                .on_insert_field(|| msg(FieldDialogMsg::InsertField)),
+                row![
+                    table_button(t!("Average").into_owned(), "Average"),
+                    table_button(t!("Sum").into_owned(), "Sum"),
+                    table_button(t!("Count").into_owned(), "Count"),
+                    table_button(t!("Cell").into_owned(), "Cell"),
+                    insert_field_button(state),
+                    Space::new().width(Fill),
+                    button(text(t!("Evaluate")).size(12))
+                        .on_press(msg(FieldDialogMsg::Evaluate))
+                        .style(button_style(false))
+                        .padding([5, 14]),
+                ]
+                .spacing(6),
+            ]
+            .spacing(8),
+        ),
+        card(t!("Format").into_owned(), format_panel(state)),
+        preview,
+    ]
+    .spacing(10)
 }
 
 #[cfg(test)]

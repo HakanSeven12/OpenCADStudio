@@ -25,7 +25,7 @@ fn square() -> OpenCADStudio {
     app
 }
 
-fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
+fn hover(app: &mut OpenCADStudio, x: f64, y: f64) {
     let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
     let at = app.tabs[app.active_tab]
         .scene
@@ -35,6 +35,10 @@ fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
         .project(glam::DVec3::new(x, y, 0.0), bounds)
         .expect("in view");
     let _ = app.on_viewport_move(iced::Point::new(at.x, at.y));
+}
+
+fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
+    hover(app, x, y);
     let _ = app.on_viewport_left_press();
     let _ = app.on_viewport_left_release();
 }
@@ -118,4 +122,61 @@ fn a_dropped_window_corner_does_not_hold_the_base_point() {
             _ => None,
         });
     assert!(low.is_some_and(|y| y.abs() < 1e-6), "Ortho holds the new point: {low:?}");
+}
+
+/// The opposite corner of a rectangle follows the cursor in the commands that
+/// ask for one (#6501), at a place where a lock would flatten it.
+#[test]
+fn ortho_and_polar_leave_a_rectangle_corner_free() {
+    for polar in [false, true] {
+        let app = || {
+            let mut app = square();
+            app.drafting_settings.ortho_mode = !polar;
+            app.prefs.polar = polar;
+            app
+        };
+        let free = |app: &mut OpenCADStudio, what: &str| {
+            hover(app, 20.0, 2.0);
+            assert!(app.tabs[app.active_tab].active_cmd.is_some(), "{what} asks for the corner");
+            let corner = app.tabs[app.active_tab].last_cursor_world;
+            let near = (corner.x - 20.0).abs() < 0.2 && (corner.y - 2.0).abs() < 0.2;
+            assert!(near, "{what}, polar {polar}: {corner:?} {}", app.command_line.history_plain_text());
+        };
+
+        for command in ["LIMITS", "PLANESURF", "TOPOGRID", "-HYPERLINK I A"] {
+            let mut app = app();
+            let mut words = command.split(' ');
+            let _ = app.dispatch_command(words.next().expect("a name"));
+            for word in words {
+                let _ = app.update(Message::CommandInput(word.to_string()));
+                let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+            }
+            click(&mut app, 1.0, 1.0);
+            free(&mut app, command);
+        }
+
+        // XCLIP by itself, and as CLIP runs it.
+        use crate::modules::insert::xclip::{ClipCommand, XclipCommand};
+        let insert = || EntityType::Insert(Box::new(document::entities::Insert::new("B", document::types::Vector3::ZERO)));
+        for clip in [false, true] {
+            let mut app = app();
+            let i = app.active_tab;
+            let handle = app.tabs[i].scene.add_entity(insert());
+            let mut command: Box<dyn crate::command::CadCommand> = if clip {
+                let mut command = ClipCommand::new();
+                crate::command::CadCommand::pick_injection_mut(&mut command)
+                    .expect("takes the object")
+                    .inject_picked_entity(insert());
+                let _ = crate::command::CadCommand::on_entity_pick(&mut command, handle, glam::DVec3::ZERO);
+                Box::new(command)
+            } else {
+                Box::new(XclipCommand::for_inserts(vec![handle], false))
+            };
+            let _ = command.on_text_input("N");
+            let _ = command.on_text_input("R");
+            app.tabs[i].active_cmd = Some(command);
+            click(&mut app, 1.0, 1.0);
+            free(&mut app, if clip { "CLIP" } else { "XCLIP" });
+        }
+    }
 }

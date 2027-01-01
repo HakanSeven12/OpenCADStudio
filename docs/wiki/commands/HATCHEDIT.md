@@ -1,6 +1,6 @@
 ---
 summary: Changes the pattern, scale, angle, origin, style, properties or boundary of an existing hatch.
-related: HATCH, GRADIENT, HATCHTOBACK, DRAWORDER, PROPERTIES
+related: HATCH, HATCHMERGE, GRADIENT, HATCHTOBACK, DRAWORDER, PROPERTIES
 ribbon: Home tab › Modify panel
 ---
 
@@ -25,7 +25,13 @@ ribbon: Home tab › Modify panel
 | **Recreate boundary** (`B`) | Draws a new boundary around the hatch as a **Region** or **Polyline**, and asks whether to link the hatch to it. |
 | **ADd boundaries** (`AD`) | Adds areas to the hatch, which keeps its own boundaries, pattern and other settings: choose **Internal point** (`I`, or Enter) and pick inside each area, or **Select objects** (`S`) and select closed boundary objects, then press Enter. The areas picked show filled right away. **Pick Points** and **Select** on the Hatch tab and in the Hatch settings panel do the same; the one you choose stays on until you choose the other, and other settings can be changed in between. **OK** or Enter writes everything in one step. |
 | **REmove boundaries** (`RE`) | Click near each boundary of the hatch to take away, then press Enter. The hatch shows without it as soon as you click. The hatch keeps at least one boundary. **Remove** on the Hatch tab and the Hatch settings panel's **Remove boundaries** button start it too. |
-| **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. |
+| **Separate hatches** (`H`) | Splits a hatch with several separate areas into one hatch per area. **Separate Hatches** on the Hatch tab does it at once, together with the other changes made so far; the command line says how many hatches there are then. To join hatches, use [`HATCHMERGE`](HATCHMERGE-Command). |
+
+## Match Properties
+**Match Properties** on the Hatch tab, or **Inherit Properties** in the Hatch settings panel, asks for another hatch and gives its pattern, scale, angle, origin, colors, layer and transparency to the hatch you edit. The drawing shows the result; **OK** or Enter writes it. The boundary, its islands and its link to other objects stay.
+
+## Script form
+`-HATCHEDIT` is the same command: HATCHEDIT asks everything on the command line.
 
 ## Notes
 - The command is also on the right-click menu of a selected hatch.

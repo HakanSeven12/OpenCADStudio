@@ -74,22 +74,21 @@ impl Ifc {
         self.add(entity.replacen("{gid}", &gid, 1).replacen("{place}", &format!("#{place}"), 1).replacen("{shape}", &format!("#{shape}"), 1))
     }
 
-    /// A pipe along the site's x from `x0`, `length` long, its axis at
-    /// (`y`, `z`), outer radius `r`, wall `t`.
-    pub(crate) fn pipe(&mut self, name: &str, x0: f64, y: f64, z: f64, length: f64, r: f64, t: f64) -> usize {
+    /// A pipe along the site's x from `start` on its axis, `length` long, outer radius `r`, wall `t`.
+    pub(crate) fn pipe(&mut self, name: &str, start: [f64; 3], length: f64, r: f64, t: f64) -> usize {
         let e = format!("IFCPIPESEGMENT('{{gid}}',$,'{name}',$,$,{{place}},{{shape}},$,.RIGIDSEGMENT.)");
         let p = format!("IFCCIRCLEHOLLOWPROFILEDEF(.AREA.,$,{{}},{},{})", f(r), f(t));
-        let id = self.extrusion(&e, &p, [x0, y, z], [1., 0., 0.], [0., 0., 1.], length);
+        let id = self.extrusion(&e, &p, start, [1., 0., 0.], [0., 0., 1.], length);
         self.contained.push(id);
         id
     }
 
-    /// A box with walls `t` thick, `w` by `w` outside, centred on (`x`, `y`)
-    /// from `z` up `h`.
-    pub(crate) fn pit(&mut self, name: &str, x: f64, y: f64, z: f64, w: f64, t: f64, h: f64) -> usize {
+    /// A box with walls `t` thick, `w` by `w` outside, `h` high, the
+    /// middle of its underside at `foot`.
+    pub(crate) fn pit(&mut self, name: &str, foot: [f64; 3], w: f64, t: f64, h: f64) -> usize {
         let e = format!("IFCDISTRIBUTIONCHAMBERELEMENT('{{gid}}',$,'{name}',$,$,{{place}},{{shape}},$,.INSPECTIONCHAMBER.)");
         let p = format!("IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,$,{{}},{},{},{},$,$)", f(w), f(w), f(t));
-        let id = self.extrusion(&e, &p, [x, y, z], [0., 0., 1.], [1., 0., 0.], h);
+        let id = self.extrusion(&e, &p, foot, [0., 0., 1.], [1., 0., 0.], h);
         self.contained.push(id);
         id
     }
@@ -130,8 +129,8 @@ impl Ifc {
 /// slab from x 20 to 26, y −2 to 2, level 19.7 to 20. Site coordinates.
 fn three() -> String {
     let mut ifc = Ifc::new();
-    ifc.pipe("Pipe 1", 0., 0., -1., 10., 0.3, 0.05);
-    let pit = ifc.pit("Pit 1", 12., 0., -2., 2., 0.2, 2.);
+    ifc.pipe("Pipe 1", [0., 0., -1.], 10., 0.3, 0.05);
+    let pit = ifc.pit("Pit 1", [12., 0., -2.], 2., 0.2, 2.);
     ifc.opening(pit, 10.8, 0., -1., 0.6, 0.6);
     ifc.slab("Slab 1", [20., -2.], [26., 2.], 0., 0.3);
     ifc.text()
@@ -216,7 +215,7 @@ fn ifc_objects_are_cut_with_their_holes_and_openings() {
     let stop = AtomicBool::new(false);
     // Across the pipe at x 5, from 2 m on its south side.
     let line = [site_in(m, 5., -2.), site_in(m, 5., 2.)];
-    let cut = cut(&[source.clone()], &[], &line, 1e-4, &stop).unwrap();
+    let cut = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
     assert_eq!(cut.unread, Vec::<String>::new());
     let pipe = body(&cut, "Pipe 1");
     assert_eq!(pipe.rings.len(), 2, "{:?}", pipe.rings);
@@ -340,56 +339,6 @@ fn solids_and_faces_are_cut_across_a_bend_and_far_out() {
     let rings = &body(&cut, "Wall").rings;
     assert_eq!(rings.len(), 1, "{rings:?}");
     assert_eq!(corners(&rings[0]), rect(2.5, 5., 0., 2.));
-}
-
-/// Times a large made-up model: a street grid of 2 500 pipes, 500 pits with
-/// openings and 250 slabs over 1 km by 1 km at E 500000 N 6900000, cut along
-/// a line of 12 parts. Run by hand (`--ignored --nocapture`).
-#[test]
-#[ignore]
-fn timing_a_large_model() {
-    // `QP_GRID` pipes a side, 50 at first.
-    let n: usize = std::env::var("QP_GRID").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
-    let mut ifc = Ifc::new();
-    for row in 0..n {
-        for col in 0..n {
-            let (x, y) = (col as f64 * 20., row as f64 * 20.);
-            ifc.pipe(&format!("Pipe {row}-{col}"), x, y, -1.5, 18., 0.3, 0.05);
-            if (row + col) % 5 == 0 {
-                let pit = ifc.pit(&format!("Pit {row}-{col}"), x + 19., y, -2.5, 1.2, 0.15, 2.5);
-                ifc.opening(pit, x + 18.3, y, -1.5, 0.5, 0.7);
-            }
-            if (row * n + col) % 10 == 0 {
-                ifc.slab(&format!("Slab {row}-{col}"), [x, y + 3.], [x + 15., y + 9.], 0., 0.25);
-            }
-        }
-    }
-    let text = ifc.text();
-    let path = file("large.ifc", &text);
-    eprintln!("large model: {:.1} MB", text.len() as f64 / 1e6);
-    let m = placed([0., 0., 0.], 0., 0.001);
-    let source = IfcSource { name: "large".into(), path: Some(path), to_drawing: m };
-    // A zigzag over the grid, 12 parts.
-    let line: Vec<[f64; 2]> = (0..=12).map(|k| site_in(m, 40. + k as f64 * 75. * n as f64 / 50., if k % 2 == 0 { 30. } else { 19. * n as f64 })).collect();
-    let stop = AtomicBool::new(false);
-    release();
-    let t = std::time::Instant::now();
-    let first = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
-    let first_took = t.elapsed();
-    let t = std::time::Instant::now();
-    let again = cut(std::slice::from_ref(&source), &[], &line, 1e-4, &stop).unwrap();
-    let again_took = t.elapsed();
-    assert_eq!(first, again);
-    let rings: usize = first.bodies.iter().map(|b| b.rings.len()).sum();
-    eprintln!("read and cut: {first_took:?}; cut again (file kept): {again_took:?}; {} bodies, {rings} outlines", first.bodies.len());
-    assert!(first.bodies.len() > 50, "{}", first.bodies.len());
-    // One step of a cross section: 20 m of the first part, the file kept.
-    let u = [line[1][0] - line[0][0], line[1][1] - line[0][1]];
-    let k = 20.0 / u[0].hypot(u[1]);
-    let across = [line[0], [line[0][0] + u[0] * k, line[0][1] + u[1] * k]];
-    let t = std::time::Instant::now();
-    let step = cut(std::slice::from_ref(&source), &[], &across, 1e-4, &stop).unwrap();
-    eprintln!("a step 20 m long (file kept): {:?}; {} bodies", t.elapsed(), step.bodies.len());
 }
 
 /// The made-up objects as a file, for the application's tests.

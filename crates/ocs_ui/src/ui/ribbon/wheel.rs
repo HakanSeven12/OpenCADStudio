@@ -669,6 +669,100 @@ mod view_tests {
         (first.x + last.x + last.width) / 2.0
     }
 
+    /// A plugin's medium buttons stand two in the height of a large one, in
+    /// columns of their own beside the small ones; an arrow only on a list.
+    #[test]
+    fn medium_buttons_stand_in_columns_of_two() {
+        use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
+        const ART: &[u8] = include_bytes!("../../../../../assets/icons/line.svg");
+        crate::ui::with_headless_ui(|| {
+            let tool = |label: &'static str| ToolDef {
+                id: label,
+                label,
+                icon: IconKind::Svg(ART),
+                event: ModuleEvent::Command(label.to_string()),
+            };
+            let medium = |label| RibbonItem::MediumTool {
+                tool: tool(label),
+                show_label: true,
+            };
+            let list = |id: &'static str, label: &'static str| RibbonItem::MediumDropdown {
+                id,
+                label,
+                icon: IconKind::Svg(ART),
+                items: vec![("QX_A", "First way", IconKind::Svg(ART))],
+                default: "QX_A",
+                show_label: true,
+            };
+            let tools = vec![
+                medium("Qline"),
+                medium("Qpoly"),
+                list("QX_CIRCLES", "Qcircle"),
+                list("QX_ARCS", "Qarc"),
+                medium("Qalone"),
+                RibbonItem::LabeledTool(tool("Qone")),
+                RibbonItem::LabeledTool(tool("Qtwo")),
+                RibbonItem::LabeledTool(tool("Qthree")),
+                RibbonItem::MediumTool {
+                    tool: tool("Qbare"),
+                    show_label: false,
+                },
+            ];
+            let mut ribbon = ribbon(false);
+            ribbon.set_modules(vec![Box::new(crate::ui::ribbon::user_tabs::TabModule {
+                id: "qx",
+                title: "Qx",
+                groups: vec![RibbonGroup {
+                    title: "Tools",
+                    tools,
+                }],
+            })]);
+            ribbon.active = ribbon
+                .modules
+                .iter()
+                .position(|module| module.id() == "qx")
+                .expect("the plugin's tab");
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                (900.0, 260.0),
+                ribbon.view(None, false, false, false, 0, 0, false, None),
+            );
+            capture(&mut ui, "ribbon-medium-buttons");
+            let mut at = |label: &str| {
+                ui.find(label)
+                    .unwrap_or_else(|_| panic!("{label} shows"))
+                    .visible_bounds()
+                    .expect("visible")
+            };
+            let row = crate::ui::style::ribbon_metrics::MEDIUM_H
+                + crate::ui::style::ribbon_metrics::GAP;
+            for (top, bottom) in [("Qline", "Qpoly"), ("Qcircle", "Qarc")] {
+                let (top, bottom) = (at(top), at(bottom));
+                assert_eq!(top.x, bottom.x);
+                assert!((bottom.y - top.y - row).abs() < 0.5, "{top:?} {bottom:?}");
+            }
+            let columns = ["Qline", "Qcircle", "Qalone", "Qone"].map(|label| at(label).x);
+            assert!(columns.is_sorted_by(|a, b| a < b), "{columns:?}");
+            assert_eq!(at("Qone").x, at("Qthree").x);
+            assert!(ui.find("Qbare").is_err());
+            // The button runs its command, the list's face the default one.
+            for label in ["Qpoly", "Qarc"] {
+                ui.click(label).expect("click");
+            }
+            let ran: Vec<String> = ui
+                .into_messages()
+                .filter_map(|message| match message {
+                    Message::Ribbon(crate::ui::ribbon::RibbonMsg::ToolClick {
+                        event: ModuleEvent::Command(command),
+                        ..
+                    }) => Some(command),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ran, ["Qpoly", "QX_A"]);
+        });
+    }
+
     /// The minimize button after the tabs pulls their labels a little left
     /// of the exact middle.
     const MIDDLE_SLACK: f32 = 40.0;

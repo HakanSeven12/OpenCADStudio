@@ -161,9 +161,18 @@ pub(crate) enum End {
     Refused(Refusal),
 }
 
+/// When the file of a cloud was written; none for one that must not be asked:
+/// its path comes from the drawing.
+pub(crate) fn written(source: &std::path::Path) -> Option<std::time::SystemTime> {
+    if !crate::servers::allowed(&source.to_string_lossy()) {
+        return None;
+    }
+    std::fs::metadata(source).and_then(|m| m.modified()).ok()
+}
+
 /// What makes a kept cloud the one a run needs.
 fn key(taken: &Taken, moving: bool, settings: &Settings, metres: f64) -> String {
-    let modified = std::fs::metadata(&taken.view.source).and_then(|m| m.modified()).ok();
+    let modified = written(&taken.view.source);
     let index = settings.index();
     format!("{:?} {moving} {modified:?} {index:?} {} {metres}", taken, settings.get(Setting::Spacing))
 }

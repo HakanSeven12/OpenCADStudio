@@ -110,6 +110,54 @@ struct Row {
     action: RibbonMenuMsg,
 }
 
+/// A row and the submenu it opens; `None` is a separator.
+type MenuRow = Option<(Row, Option<Submenu>)>;
+
+/// A row that is always on, with no check mark.
+fn plain_row(label: String, action: RibbonMenuMsg) -> MenuRow {
+    Some((
+        Row {
+            label,
+            checked: false,
+            enabled: true,
+            reason: None,
+            action,
+        },
+        None,
+    ))
+}
+
+/// Shows or hides the menu bar.
+fn menu_bar_row(shown: bool) -> MenuRow {
+    plain_row(
+        if shown {
+            crate::tr!("ribbon-menu", "hide-menu-bar")
+        } else {
+            crate::tr!("ribbon-menu", "show-menu-bar")
+        },
+        RibbonMenuMsg::ShowMenuBar(!shown),
+    )
+}
+
+/// Where the Quick Access Toolbar goes; off while the ribbon is closed.
+fn place_row(
+    label: String,
+    position: super::QatPosition,
+    checked: bool,
+    ribbon_closed: bool,
+) -> MenuRow {
+    Some((
+        Row {
+            label,
+            checked,
+            enabled: !ribbon_closed,
+            reason: ribbon_closed.then(|| crate::tr!("ribbon-menu", "qat-place-unavailable")),
+            action: RibbonMenuMsg::QatPlace(position),
+        },
+        None,
+    ))
+}
+
 impl Ribbon {
     pub fn menu_open(&self) -> bool {
         self.menu.is_some()
@@ -315,43 +363,92 @@ impl Ribbon {
         menu: &MenuState,
         show_menu_bar: bool,
         ribbon_closed: bool,
-    ) -> Vec<Option<(Row, Option<Submenu>)>> {
-        let is_default = self.is_default_layout();
-        let plain = |label: String, action: RibbonMenuMsg| {
-            Some((
-                Row {
-                    label,
-                    checked: false,
-                    enabled: true,
-                    reason: None,
-                    action,
-                },
-                None,
-            ))
-        };
-        let menu_bar_row = plain(
-            if show_menu_bar {
-                crate::tr!("ribbon-menu", "hide-menu-bar")
-            } else {
-                crate::tr!("ribbon-menu", "show-menu-bar")
-            },
-            RibbonMenuMsg::ShowMenuBar(!show_menu_bar),
-        );
-        let place_row = |label: String, position: super::QatPosition, checked: bool| {
-            Some((
-                Row {
-                    label,
-                    checked,
-                    enabled: !ribbon_closed,
-                    reason: ribbon_closed
-                        .then(|| crate::tr!("ribbon-menu", "qat-place-unavailable")),
-                    action: RibbonMenuMsg::QatPlace(position),
-                },
-                None,
-            ))
-        };
+    ) -> Vec<MenuRow> {
         // The rows; `None` is a separator.
-        let ribbon_rows: Vec<Option<(Row, Option<Submenu>)>> = vec![
+        let ribbon_rows = self.ribbon_rows(menu, show_menu_bar, ribbon_closed);
+        match &menu.target {
+            MenuTarget::Ribbon => ribbon_rows,
+            MenuTarget::TabRow | MenuTarget::Tab(_) => {
+                let mut rows = ribbon_rows;
+                rows.push(None);
+                use super::QatPosition;
+                let at = |position| !self.layout.qat_hidden && self.layout.qat_position == position;
+                rows.push(place_row(
+                    crate::tr!("ribbon-menu", "qat-in-title-bar"),
+                    QatPosition::TitleBar,
+                    at(QatPosition::TitleBar),
+                    ribbon_closed,
+                ));
+                rows.push(place_row(
+                    crate::tr!("ribbon-menu", "qat-before-tabs"),
+                    QatPosition::BeforeTabs,
+                    at(QatPosition::BeforeTabs),
+                    ribbon_closed,
+                ));
+                rows.push(place_row(
+                    crate::tr!("ribbon-menu", "qat-show-below"),
+                    QatPosition::BelowRibbon,
+                    at(QatPosition::BelowRibbon),
+                    ribbon_closed,
+                ));
+                let hidden = self.layout.qat_hidden;
+                rows.push(Some((
+                    Row {
+                        label: crate::tr!("ribbon-menu", "hide-qat"),
+                        checked: hidden,
+                        enabled: true,
+                        reason: None,
+                        action: RibbonMenuMsg::QatHide(!hidden),
+                    },
+                    None,
+                )));
+                rows
+            }
+            MenuTarget::Tool(item) => {
+                let label = if self.layout.qat_has(item) {
+                    crate::tr!("ribbon-menu", "remove-from-qat")
+                } else {
+                    crate::tr!("ribbon-menu", "add-to-qat")
+                };
+                let mut rows = vec![plain_row(label, RibbonMenuMsg::QatToggle(item.clone()))];
+                // A dropdown goes on My Tools as the whole dropdown.
+                if let QatItem::Command(command) = item {
+                    let command = command.clone();
+                    let label = if self.my_tools_has(&command) {
+                        crate::tr!("ribbon-menu", "remove-from-my-tools")
+                    } else {
+                        crate::tr!("ribbon-menu", "add-to-my-tools")
+                    };
+                    rows.push(plain_row(label, RibbonMenuMsg::MyToolsToggle(command)));
+                }
+                // A list goes on My Tools as the list.
+                if let QatItem::Builtin(builtin) = item {
+                    if let Some(kind) = crate::ui::cui::qat::list_kind(*builtin) {
+                        let label = if self.my_tools_has_control(kind) {
+                            crate::tr!("ribbon-menu", "remove-from-my-tools")
+                        } else {
+                            crate::tr!("ribbon-menu", "add-to-my-tools")
+                        };
+                        rows.push(plain_row(label, RibbonMenuMsg::MyToolsControl(kind)));
+                    }
+                }
+                rows.push(None);
+                rows.extend(ribbon_rows);
+                rows
+            }
+            MenuTarget::Qat(index) => self.qat_rows(*index, show_menu_bar, ribbon_closed),
+        }
+    }
+
+    /// The rows every spot of the ribbon offers.
+    fn ribbon_rows(
+        &self,
+        menu: &MenuState,
+        show_menu_bar: bool,
+        ribbon_closed: bool,
+    ) -> Vec<MenuRow> {
+        let is_default = self.is_default_layout();
+        vec![
             Some((
                 Row {
                     label: crate::tr!("ribbon-menu", "show-tabs"),
@@ -414,20 +511,7 @@ impl Ribbon {
                 None,
             )),
             None,
-            Some((
-                Row {
-                    label: if show_menu_bar {
-                        crate::tr!("ribbon-menu", "hide-menu-bar")
-                    } else {
-                        crate::tr!("ribbon-menu", "show-menu-bar")
-                    },
-                    checked: false,
-                    enabled: true,
-                    reason: None,
-                    action: RibbonMenuMsg::ShowMenuBar(!show_menu_bar),
-                },
-                None,
-            )),
+            menu_bar_row(show_menu_bar),
             Some((
                 Row {
                     label: if ribbon_closed {
@@ -457,140 +541,73 @@ impl Ribbon {
                 },
                 None,
             )),
-        ];
+        ]
+    }
 
-        let rows: Vec<Option<(Row, Option<Submenu>)>> = match &menu.target {
-            MenuTarget::Ribbon => ribbon_rows,
-            MenuTarget::TabRow | MenuTarget::Tab(_) => {
-                let mut rows = ribbon_rows;
-                rows.push(None);
-                use super::QatPosition;
-                let at = |position| !self.layout.qat_hidden && self.layout.qat_position == position;
-                rows.push(place_row(
-                    crate::tr!("ribbon-menu", "qat-in-title-bar"),
-                    QatPosition::TitleBar,
-                    at(QatPosition::TitleBar),
-                ));
-                rows.push(place_row(
-                    crate::tr!("ribbon-menu", "qat-before-tabs"),
-                    QatPosition::BeforeTabs,
-                    at(QatPosition::BeforeTabs),
-                ));
-                rows.push(place_row(
-                    crate::tr!("ribbon-menu", "qat-show-below"),
-                    QatPosition::BelowRibbon,
-                    at(QatPosition::BelowRibbon),
-                ));
-                let hidden = self.layout.qat_hidden;
-                rows.push(Some((
-                    Row {
-                        label: crate::tr!("ribbon-menu", "hide-qat"),
-                        checked: hidden,
-                        enabled: true,
-                        reason: None,
-                        action: RibbonMenuMsg::QatHide(!hidden),
-                    },
-                    None,
-                )));
-                rows
-            }
-            MenuTarget::Tool(item) => {
-                let label = if self.layout.qat_has(item) {
-                    crate::tr!("ribbon-menu", "remove-from-qat")
-                } else {
-                    crate::tr!("ribbon-menu", "add-to-qat")
-                };
-                let mut rows = vec![plain(label, RibbonMenuMsg::QatToggle(item.clone()))];
-                // A dropdown goes on My Tools as the whole dropdown.
-                if let QatItem::Command(command) = item {
-                    let command = command.clone();
-                    let label = if self.my_tools_has(&command) {
-                        crate::tr!("ribbon-menu", "remove-from-my-tools")
+    /// The rows for the Quick Access Toolbar item at `index`.
+    fn qat_rows(&self, index: usize, show_menu_bar: bool, ribbon_closed: bool) -> Vec<MenuRow> {
+        let qat = &self.layout.qat;
+        let separator_after = qat.get(index + 1) == Some(&QatItem::Separator);
+        // A separator goes only between two items: not after the
+        // last one, nor after a separator.
+        let separable = qat
+            .get(index)
+            .is_some_and(|item| *item != QatItem::Separator)
+            && index + 1 < qat.len();
+        let mut rows = vec![plain_row(
+            crate::tr!("ribbon-menu", "remove-from-qat"),
+            RibbonMenuMsg::QatRemove(index),
+        )];
+        // Reordering in place, without taking an item off and on.
+        let last = qat.len().saturating_sub(1);
+        if index > 0 {
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "qat-move-to-start"),
+                RibbonMenuMsg::QatMove(index, 0),
+            ));
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "qat-move-left"),
+                RibbonMenuMsg::QatMove(index, index - 1),
+            ));
+        }
+        if index < last {
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "qat-move-right"),
+                RibbonMenuMsg::QatMove(index, index + 1),
+            ));
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "qat-move-to-end"),
+                RibbonMenuMsg::QatMove(index, last),
+            ));
+        }
+        if separator_after {
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "remove-separator"),
+                RibbonMenuMsg::QatSeparatorAfter(index),
+            ));
+        } else if separable {
+            rows.push(plain_row(
+                crate::tr!("ribbon-menu", "add-separator"),
+                RibbonMenuMsg::QatSeparatorAfter(index),
+            ));
+        }
+        rows.extend([
+            None,
+            {
+                let below = self.layout.qat_position == super::QatPosition::BelowRibbon;
+                place_row(
+                    if below {
+                        crate::tr!("ribbon-menu", "show-above")
                     } else {
-                        crate::tr!("ribbon-menu", "add-to-my-tools")
-                    };
-                    rows.push(plain(label, RibbonMenuMsg::MyToolsToggle(command)));
-                }
-                // A list goes on My Tools as the list.
-                if let QatItem::Builtin(builtin) = item {
-                    if let Some(kind) = crate::ui::cui::qat::list_kind(*builtin) {
-                        let label = if self.my_tools_has_control(kind) {
-                            crate::tr!("ribbon-menu", "remove-from-my-tools")
-                        } else {
-                            crate::tr!("ribbon-menu", "add-to-my-tools")
-                        };
-                        rows.push(plain(label, RibbonMenuMsg::MyToolsControl(kind)));
-                    }
-                }
-                rows.push(None);
-                rows.extend(ribbon_rows);
-                rows
-            }
-            MenuTarget::Qat(index) => {
-                let qat = &self.layout.qat;
-                let separator_after = qat.get(index + 1) == Some(&QatItem::Separator);
-                // A separator goes only between two items: not after the
-                // last one, nor after a separator.
-                let separable = qat
-                    .get(*index)
-                    .is_some_and(|item| *item != QatItem::Separator)
-                    && index + 1 < qat.len();
-                let mut rows = vec![plain(
-                    crate::tr!("ribbon-menu", "remove-from-qat"),
-                    RibbonMenuMsg::QatRemove(*index),
-                )];
-                // Reordering in place, without taking an item off and on.
-                let last = qat.len().saturating_sub(1);
-                if *index > 0 {
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "qat-move-to-start"),
-                        RibbonMenuMsg::QatMove(*index, 0),
-                    ));
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "qat-move-left"),
-                        RibbonMenuMsg::QatMove(*index, index - 1),
-                    ));
-                }
-                if *index < last {
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "qat-move-right"),
-                        RibbonMenuMsg::QatMove(*index, index + 1),
-                    ));
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "qat-move-to-end"),
-                        RibbonMenuMsg::QatMove(*index, last),
-                    ));
-                }
-                if separator_after {
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "remove-separator"),
-                        RibbonMenuMsg::QatSeparatorAfter(*index),
-                    ));
-                } else if separable {
-                    rows.push(plain(
-                        crate::tr!("ribbon-menu", "add-separator"),
-                        RibbonMenuMsg::QatSeparatorAfter(*index),
-                    ));
-                }
-                rows.extend([
-                    None,
-                    {
-                        let below = self.layout.qat_position == super::QatPosition::BelowRibbon;
-                        place_row(
-                            if below {
-                                crate::tr!("ribbon-menu", "show-above")
-                            } else {
-                                crate::tr!("ribbon-menu", "show-below")
-                            },
-                            super::qat::place_after(below),
-                            false,
-                        )
+                        crate::tr!("ribbon-menu", "show-below")
                     },
-                    menu_bar_row,
-                ]);
-                rows
-            }
-        };
+                    super::qat::place_after(below),
+                    false,
+                    ribbon_closed,
+                )
+            },
+            menu_bar_row(show_menu_bar),
+        ]);
         rows
     }
 
@@ -857,10 +874,14 @@ pub(super) fn tool_qat(tool: &crate::modules::ToolDef) -> Option<QatItem> {
 pub(super) fn item_qat(item: &crate::modules::RibbonItem) -> Option<QatItem> {
     use crate::modules::RibbonItem;
     match item {
-        RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => tool_qat(t),
+        RibbonItem::Tool(t)
+        | RibbonItem::LabeledTool(t)
+        | RibbonItem::LargeTool(t)
+        | RibbonItem::MediumTool { tool: t, .. } => tool_qat(t),
         RibbonItem::Dropdown { id, .. }
         | RibbonItem::LabeledDropdown { id, .. }
-        | RibbonItem::LargeDropdown { id, .. } => {
+        | RibbonItem::LargeDropdown { id, .. }
+        | RibbonItem::MediumDropdown { id, .. } => {
             // A copy on a panel of the user's is the list it copies.
             let id = super::user_panel::list_source(id);
             Some(QatItem::Command(id.to_string()))

@@ -29,7 +29,8 @@ const CHILD: &str = "OCS_TEST_HOST_GONE_CHILD";
 #[test]
 fn child() {
     if std::env::var_os(CHILD).is_some() {
-        std::process::exit(ocs_plugin_run(c"no_such_host".as_ptr()));
+        // SAFETY: a C string literal.
+        std::process::exit(unsafe { ocs_plugin_run(c"no_such_host".as_ptr()) });
     }
 }
 

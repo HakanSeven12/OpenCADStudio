@@ -8,6 +8,7 @@
 
 use super::{ChangeKind, Scene};
 use crate::entities::corridor::{self, Outcome, Rebuilds, Source};
+use crate::entities::corridor_crossfall;
 use document::classes::ToolsetEntity;
 use document::classes::aec::civil::CivilKind;
 use document::entities::{EntityType, ExtendedEntityData};
@@ -20,8 +21,10 @@ use std::sync::Arc;
 pub struct LeftBehind {
     pub name: String,
     /// Why it cannot be built; `None` when it keeps the sections the drawing
-    /// holds because a rebuild here would lose some of them.
+    /// holds because a rebuild here would lose some of them, or keeps its
+    /// last shape because lines it follows are `gone`.
     pub reason: Option<String>,
+    pub gone: Vec<ocs_model::entities::corridor_gone::Gone>,
 }
 
 /// A corridor, profile view or label group with what it is made from, all as
@@ -38,6 +41,9 @@ pub struct CivilFollow {
     followers: Option<Vec<Follower>>,
     /// What the app has yet to tell; it prints and clears them.
     pub notices: Vec<LeftBehind>,
+    /// The lines corridors follow that went in this session, by what they
+    /// were known by then: for a corridor that keeps no name of them.
+    pub names: Vec<(u64, corridor_crossfall::Named)>,
 }
 
 impl CivilFollow {
@@ -88,6 +94,8 @@ fn follower(document: &Document, own: &EntityType) -> Option<Follower> {
     let handle = own.common().handle;
     let mut from = FxHashMap::default();
     let mut named: Vec<u64> = data.typed_handles().iter().map(|r| r.0).collect();
+    // The strings a strip carries on from are kept beside the record.
+    named.extend(corridor_crossfall::of(own).into_iter().flat_map(|r| r.lines));
     named.sort_unstable();
     named.dedup();
     while let Some(h) = named.pop() {
@@ -171,7 +179,10 @@ impl Scene {
             };
             if let Some(data) = arch(now) {
                 let follow = match data.dxf_name.as_str() {
-                    "AECC_CORRIDOR" => follow_corridor(rebuilds, document, data, f, &changed, before, &mut notices),
+                    "AECC_CORRIDOR" => {
+                        note_gone_names(document, f, &mut self.civil_follow.names);
+                        follow_corridor(rebuilds, document, data, f, &changed, before, &self.civil_follow.names, &mut notices)
+                    }
                     _ => true,
                 };
                 if follow {
@@ -193,7 +204,7 @@ impl Scene {
             // A corridor nothing has built is drawn as it is made.
             let unbuilt = arch(&new.own).filter(|d| d.dxf_name == "AECC_CORRIDOR" && !corridor::is_built(d));
             if let Some(data) = unbuilt {
-                rebuild(rebuilds, document, data, *h, &mut notices);
+                rebuild(rebuilds, document, data, *h, &self.civil_follow.names, &mut notices);
                 redraw.push((*h, ChangeKind::Modified));
             }
             known.push(new);
@@ -208,43 +219,59 @@ impl Scene {
     }
 }
 
-fn rebuild(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, handle: Handle, notices: &mut Vec<LeftBehind>) {
-    let reason = match corridor::rebuild_drawn(rebuilds, document, handle) {
+/// Notes the names of the lines the corridor `was` followed that are gone
+/// now, as they were known before.
+fn note_gone_names(document: &Document, was: &Follower, names: &mut Vec<(u64, corridor_crossfall::Named)>) {
+    for (h, (entity, _)) in &was.from {
+        if document.get_entity(Handle::new(*h)).is_some() || names.iter().any(|n| n.0 == *h) {
+            continue;
+        }
+        if let Some(name) = corridor_crossfall::name_of(entity) {
+            names.push((*h, name));
+        }
+    }
+}
+
+fn rebuild(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, handle: Handle, known: &[(u64, corridor_crossfall::Named)], notices: &mut Vec<LeftBehind>) {
+    let (reason, gone) = match corridor::rebuild_drawn(rebuilds, document, handle) {
         Ok(Outcome::Rebuilt { .. }) => return,
-        Ok(Outcome::KeptBuilt { .. }) => None,
-        Err(e) => Some(e.to_string()),
+        Ok(Outcome::KeptBuilt { .. }) => (None, Vec::new()),
+        Ok(Outcome::KeptLast { .. }) => (None, ocs_model::entities::corridor_gone::gone_known(document, handle, known)),
+        Err(e) => (Some(e.to_string()), Vec::new()),
     };
     let name = corridor::name(data).unwrap_or_else(|| format!("{:X}", handle.value()));
-    notices.push(LeftBehind { name, reason });
+    notices.push(LeftBehind { name, reason, gone });
 }
 
 /// Works the corridor `data` out again when an edit changed what it is made
 /// from. Whether it is to be drawn again.
-fn follow_corridor(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, was: &Follower, changed: &FxHashMap<Handle, ChangeKind>, before: bool, notices: &mut Vec<LeftBehind>) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn follow_corridor(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, was: &Follower, changed: &FxHashMap<Handle, ChangeKind>, before: bool, known: &[(u64, corridor_crossfall::Named)], notices: &mut Vec<LeftBehind>) -> bool {
     let Some(old) = arch(&was.own) else {
         return false;
     };
     let then = |h: u64| was.from.get(&h).map(|(e, line)| Source { entity: e, line: *line }).or_else(|| corridor::source(document, h));
     let itself = changed.contains_key(&was.handle);
-    let mut from = corridor::inputs(&then, old);
-    from.extend(corridor::inputs(&|h| corridor::source(document, h), data));
+    let (rules_then, rules_now) = (corridor_crossfall::of(&was.own), corridor_crossfall::of_handle(document, was.handle.value()));
+    let mut from = corridor::inputs(&then, old, &rules_then);
+    from.extend(corridor::inputs(&|h| corridor::source(document, h), data, &rules_now));
     if !itself && !from.iter().any(|h| changed.contains_key(&Handle::new(*h))) {
         return false;
     }
     let built = corridor::is_built(old);
     if before && built {
-        corridor::keep_stored(rebuilds, &then, old);
+        corridor::keep_stored(rebuilds, &then, old, was.handle.value(), &rules_then);
     }
     if corridor::is_settled(rebuilds, document, data) {
         return true;
     }
     let drawn = corridor::was_rebuilt(rebuilds, old);
-    let inputs_changed = from.iter().any(|h| changed.contains_key(&Handle::new(*h))) || !corridor::same_definition(old, data);
+    let inputs_changed = from.iter().any(|h| changed.contains_key(&Handle::new(*h))) || !corridor::same_definition(old, data) || rules_then != rules_now;
     // One nothing has built or drawn is left alone, and one restyled keeps
     // the sections the drawing holds.
     if !(built || drawn) || !inputs_changed && !drawn {
         return false;
     }
-    rebuild(rebuilds, document, data, was.handle, notices);
+    rebuild(rebuilds, document, data, was.handle, known, notices);
     true
 }

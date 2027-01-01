@@ -1454,7 +1454,7 @@ pub fn precision_text(p: f64) -> String {
     let digits = n.to_string();
     let mut grouped = String::new();
     for (k, c) in digits.chars().enumerate() {
-        if k > 0 && (digits.len() - k) % 3 == 0 {
+        if k > 0 && (digits.len() - k).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(c);
@@ -1872,12 +1872,26 @@ pub fn report_html(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &
     h
 }
 
+/// The pages of a PDF being written: those finished and the open one.
+#[derive(Default)]
+struct Pages {
+    done: Vec<Vec<printpdf::Op>>,
+    ops: Vec<printpdf::Op>,
+}
+
+impl Pages {
+    /// Finishes the open page and begins the next.
+    fn turn(&mut self) {
+        self.done.push(std::mem::take(&mut self.ops));
+    }
+}
+
 /// The report as a PDF (A4 landscape pages), laid out as the HTML page:
 /// heading, figures, method comparison, sides; Appendix A on a new page.
 pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &ReportInfo) -> Vec<u8> {
     use printpdf::*;
     let (pw, ph) = (297.0_f32, 210.0_f32);
-    let mut pages: Vec<Vec<Op>> = vec![Vec::new()];
+    let mut pages = Pages::default();
     let mut y = ph - 16.0;
     let font = PdfFontHandle::Builtin(BuiltinFont::Helvetica);
     let bold = PdfFontHandle::Builtin(BuiltinFont::HelveticaBold);
@@ -1901,23 +1915,23 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
             })
             .collect()
     };
-    let put = |pages: &mut Vec<Vec<Op>>, y: f32, x: f32, size: f32, b: bool, s: &str| {
-        let ops = pages.last_mut().expect("page");
+    let put = |pages: &mut Pages, y: f32, x: f32, size: f32, b: bool, s: &str| {
+        let ops = &mut pages.ops;
         ops.push(Op::StartTextSection);
         ops.push(Op::SetFont { font: if b { bold.clone() } else { font.clone() }, size: Pt(size) });
         ops.push(Op::SetTextCursor { pos: Point { x: Mm(x).into(), y: Mm(y).into() } });
         ops.push(Op::ShowText { items: vec![TextItem::Text(clean(s))] });
         ops.push(Op::EndTextSection);
     };
-    let line = |pages: &mut Vec<Vec<Op>>, y: &mut f32, step: f32| {
+    let line = |pages: &mut Pages, y: &mut f32, step: f32| {
         *y -= step;
         if *y < 14.0 {
-            pages.push(Vec::new());
+            pages.turn();
             *y = ph - 16.0;
         }
     };
-    let rule = |pages: &mut Vec<Vec<Op>>, y: f32, c: (f32, f32, f32), w: f32| {
-        let ops = pages.last_mut().expect("page");
+    let rule = |pages: &mut Pages, y: f32, c: (f32, f32, f32), w: f32| {
+        let ops = &mut pages.ops;
         ops.push(Op::SetOutlineColor { col: printpdf::Color::Rgb(Rgb { r: c.0, g: c.1, b: c.2, icc_profile: None }) });
         ops.push(Op::SetOutlineThickness { pt: Pt(w) });
         ops.push(Op::DrawLine {
@@ -1969,7 +1983,7 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
     }
     let tx = [10.0, 26.0, 46.0, 86.0, 126.0, 146.0, 166.0, 190.0, 210.0, 230.0, 250.0, 272.0];
     let heads = ["Side", "Method", "Occupied Point", "Ending Point", "Northing", "Easting", "Bearing", "Distance", "ΔX", "ΔY", "ΔAngle", "ΔDistance"];
-    let sides = |pages: &mut Vec<Vec<Op>>, y: &mut f32, names: &[&str]| {
+    let sides = |pages: &mut Pages, y: &mut f32, names: &[&str]| {
         for (k, c) in heads.iter().enumerate() {
             put(pages, *y, tx[k], 7.5, true, &tr(c));
         }
@@ -1992,14 +2006,15 @@ pub fn report_pdf(a: &Adjustment, points: &[(usize, String, [f64; 2])], info: &R
         let list = others.iter().map(|r| tr(&r.name)).collect::<Vec<_>>().join(", ");
         line(&mut pages, &mut y, 3.0);
         put(&mut pages, y, 14.0, 8.0, false, &crate::tf!("Appendix A — Side statistics of the other methods ({}) on the next page.", list));
-        pages.push(Vec::new());
+        pages.turn();
         y = ph - 16.0;
         put(&mut pages, y, 14.0, 13.0, true, &tr("Appendix A — Other methods"));
         line(&mut pages, &mut y, 8.0);
         let names: Vec<&str> = others.iter().map(|r| r.name.as_str()).collect();
         sides(&mut pages, &mut y, &names);
     }
-    let pages: Vec<PdfPage> = pages.into_iter().map(|ops| PdfPage::new(Mm(pw), Mm(ph), ops)).collect();
+    pages.turn();
+    let pages: Vec<PdfPage> = pages.done.into_iter().map(|ops| PdfPage::new(Mm(pw), Mm(ph), ops)).collect();
     let mut doc = PdfDocument::new(&title);
     doc.with_pages(pages);
     let mut warnings = Vec::new();

@@ -1217,17 +1217,14 @@ mod parser_properties {
         // monotonic clock younger than the TTL the backdate below cannot
         // be constructed; the predicate assertions after it still cover
         // the expiry rule itself.)
-        match Instant::now().checked_sub(SESSION_TTL + Duration::from_secs(1)) {
-            Some(past) => {
-                sessions.lock().unwrap().insert(id.clone(), past);
-                assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
-                // The expired id was queued for the loop's state eviction.
-                assert_eq!(
-                    expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
-                    vec![id.clone()]
-                );
-            }
-            None => {}
+        if let Some(past) = Instant::now().checked_sub(SESSION_TTL + Duration::from_secs(1)) {
+            sessions.lock().unwrap().insert(id.clone(), past);
+            assert_eq!(session_for(&again, &sessions, &hub, &expired).unwrap_err().0, 404);
+            // The expired id was queued for the loop's state eviction.
+            assert_eq!(
+                expired.lock().unwrap().iter().cloned().collect::<Vec<_>>(),
+                vec![id.clone()]
+            );
         }
         let seen = Instant::now();
         assert!(!session_expired(seen, seen));

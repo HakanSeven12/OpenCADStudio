@@ -440,23 +440,30 @@ fn a_fill_on_the_sheet_is_picked_where_the_sheet_draws_it() {
 }
 
 
+/// The QSELECT condition every object of a type meets.
+fn any_of_type(name: &str) -> crate::filter::QSelectCondition {
+    crate::filter::QSelectCondition {
+        type_filter: Some(name.to_owned()),
+        property: None,
+        operator: crate::filter::QSelectOp::Any,
+        value: String::new(),
+    }
+}
+
 /// QSELECT and FILTER find the viewports onto the model and leave out the
 /// layout's own sheet viewport, as selecting everything does.
 #[test]
 fn qselect_and_filter_leave_the_sheet_viewport_out() {
-    use crate::filter::{QSelectMode, QSelectOp, QSelectScope};
+    use crate::filter::{QSelectMode, QSelectResult, QSelectScope};
 
     let mut scene = scene_on(None);
     let (sheet, content) = sheet_and_content_viewport(&mut scene);
 
-    let found = scene.qselect(
+    let found = scene.qselect_conditions(
         QSelectScope::CurrentSpace,
-        Some("Viewport"),
-        None,
-        QSelectOp::Any,
-        "",
+        &[any_of_type("Viewport")],
         QSelectMode::Include,
-        false,
+        QSelectResult::New,
     );
     assert_eq!(found, 1, "QSELECT finds the viewport onto the model alone");
     assert!(scene.session.selection_set.selected.contains(&content));
@@ -486,7 +493,7 @@ fn sheet_filter_passes(work: impl FnOnce()) -> usize {
 /// objects for it: Model holds none, and a layout holds its own alone.
 #[test]
 fn qselect_and_filter_leave_the_sheet_out_without_going_through_the_objects() {
-    use crate::filter::{QSelectMode, QSelectOp, QSelectScope};
+    use crate::filter::{QSelectMode, QSelectResult, QSelectScope};
     use document::entities::Line;
 
     let types_total = |scene: &Scene, scope| -> usize {
@@ -505,14 +512,11 @@ fn qselect_and_filter_leave_the_sheet_out_without_going_through_the_objects() {
         assert_eq!(scene.qselect_candidate_count(QSelectScope::CurrentSpace), 20);
         assert_eq!(types_total(&scene, QSelectScope::CurrentSpace), 20);
         assert_eq!(scene.filter_matches(QSelectScope::CurrentSpace, &lines, false).len(), 20);
-        let found = scene.qselect(
+        let found = scene.qselect_conditions(
             QSelectScope::CurrentSpace,
-            Some("Line"),
-            None,
-            QSelectOp::Any,
-            "",
+            &[any_of_type("Line")],
             QSelectMode::Include,
-            false,
+            QSelectResult::New,
         );
         assert_eq!(found, 20);
     });

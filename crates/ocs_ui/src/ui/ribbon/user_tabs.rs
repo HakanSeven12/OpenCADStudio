@@ -10,10 +10,10 @@ use crate::ui::message::Message;
 
 /// The module of a tab of the customization: one that comes with OCS, or
 /// one of the user's.
-struct TabModule {
-    id: &'static str,
-    title: &'static str,
-    groups: Vec<RibbonGroup>,
+pub(super) struct TabModule {
+    pub(super) id: &'static str,
+    pub(super) title: &'static str,
+    pub(super) groups: Vec<RibbonGroup>,
 }
 
 impl CadModule for TabModule {
@@ -421,7 +421,8 @@ impl Ribbon {
                 match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
-                    | RibbonItem::LargeTool(tool) => {
+                    | RibbonItem::LargeTool(tool)
+                    | RibbonItem::MediumTool { tool, .. } => {
                         let title = crate::t!(if tool.label.is_empty() {
                             tool.id
                         } else {
@@ -439,7 +440,8 @@ impl Ribbon {
                     }
                     RibbonItem::Dropdown { id, items, .. }
                     | RibbonItem::LabeledDropdown { id, items, .. }
-                    | RibbonItem::LargeDropdown { id, items, .. } => {
+                    | RibbonItem::LargeDropdown { id, items, .. }
+                    | RibbonItem::MediumDropdown { id, items, .. } => {
                         let title = items
                             .first()
                             .map_or(String::new(), |(_, label, _)| crate::t!(label).into_owned());

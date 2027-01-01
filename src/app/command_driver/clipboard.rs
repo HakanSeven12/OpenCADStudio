@@ -1647,7 +1647,8 @@ mod paste_entities_kernel_tests {
         let style = styles[0];
         let text = Some(dst.text_styles.get("T1").unwrap().handle);
         let line = Some(dst.line_types.get("L1").unwrap().handle);
-        let block = Some(dst.block_records.get("CONTENT").unwrap().handle);
+        let content = dst.block_records.get("CONTENT").unwrap().handle;
+        let block = Some(content);
         if existing {
             assert_eq!(style.handle, target_handle);
             assert_eq!(style.text_height, 123.0);
@@ -1693,7 +1694,7 @@ mod paste_entities_kernel_tests {
         assert_eq!(m.arrowhead_overrides[0].arrowhead_handle, block);
         let attribute = m.block_attributes[0].attribute_definition_handle.unwrap();
         assert!(
-            matches!(dst.get_entity(attribute), Some(document::EntityType::AttributeDefinition(a)) if a.tag == "TAG" && a.common.owner_handle == block.unwrap())
+            matches!(dst.get_entity(attribute), Some(document::EntityType::AttributeDefinition(a)) if a.tag == "TAG" && a.common.owner_handle == content)
         );
         assert_eq!(m.block_attributes[1].attribute_definition_handle, None);
         let record = dst.block_records.get("OUTER").unwrap().handle;
@@ -1953,8 +1954,7 @@ mod paste_entities_kernel_tests {
                 document::entities::MText::new(),
             )))
             .unwrap();
-        let mut leader = document::entities::Leader::default();
-        leader.annotation_handle = note;
+        let leader = document::entities::Leader { annotation_handle: note, ..Default::default() };
         let leader_handle = seed
             .add_entity(document::EntityType::Leader(Box::new(leader)))
             .unwrap();
@@ -2439,6 +2439,8 @@ mod paste_assoc_array_tests {
             insert.attributes.push(att);
         }
         let spec = AssocArraySpec::Rectangular {
+                levels: 1,
+                level_spacing: 1.0,
             columns: 3,
             rows: 2,
             column_spacing: 20.0,

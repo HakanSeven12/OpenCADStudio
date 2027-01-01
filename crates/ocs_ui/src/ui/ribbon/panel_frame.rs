@@ -135,18 +135,21 @@ impl<'a> Widget<Message, Theme, Renderer> for PanelFrame<'a> {
         limits: &layout::Limits,
     ) -> layout::Node {
         let mut trees = tree.children.iter_mut();
-        let content = self.content.as_widget_mut().layout(
-            trees.next().expect("content tree"),
-            renderer,
-            limits,
-        );
+        let Some(content_tree) = trees.next() else {
+            return layout::Node::new(Size::ZERO);
+        };
+        let content = self
+            .content
+            .as_widget_mut()
+            .layout(content_tree, renderer, limits);
         let mut size = content.size();
         let mut nodes = vec![content];
-        if let Some(title) = &mut self.title {
+        let title = self.title.as_mut().and_then(|part| Some((part, trees.next()?)));
+        if let Some((title, title_tree)) = title {
             // The strip under the content; the panel is as wide as the wider
             // of the two, and the narrower one is centred.
             let node = title.as_widget_mut().layout(
-                trees.next().expect("title tree"),
+                title_tree,
                 renderer,
                 &layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, self.strip)),
             );
@@ -161,9 +164,10 @@ impl<'a> Widget<Message, Theme, Renderer> for PanelFrame<'a> {
             )));
             size = Size::new(width, size.height + self.strip);
         }
-        if let Some(corner) = &mut self.corner {
+        let corner = self.corner.as_mut().and_then(|part| Some((part, trees.next()?)));
+        if let Some((corner, corner_tree)) = corner {
             let node = corner.as_widget_mut().layout(
-                trees.next().expect("corner tree"),
+                corner_tree,
                 renderer,
                 &layout::Limits::new(Size::ZERO, Size::new(size.width, self.strip)),
             );

@@ -3,16 +3,17 @@
 
 use iced::widget::text::{Ellipsis, Span, Wrapping};
 use iced::widget::{
-    Space, button, column, container, rich_text, row, scrollable, svg, text, text_input, tooltip,
+    Column, Container, Row, Space, button, column, container, rich_text, row, scrollable, svg, text,
+    text_input, tooltip,
 };
 use iced::{Background, Border, Color, Element, Fill, Font, Length, Theme};
 
 use super::{
-    INPUT_ID, KeypadMode, Preview, QuickCalcMsg, QuickCalcPalette, Section, UnitCat, continues_ans,
+    Entry, INPUT_ID, KeypadMode, Preview, QuickCalcMsg, QuickCalcPalette, Section, UnitCat, continues_ans,
     has_length_suffix,
 };
 use crate::ui::message::Message;
-use crate::calc::{AngleMode, Value};
+use crate::calc::{AngleMode, CalcError, Value};
 use crate::modules::draw::inquiry::calc_pick::PickKind;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::icons::SWAP;
@@ -558,147 +559,21 @@ fn body<'a>(p: &'a QuickCalcPalette, inputs: &Inputs, height: f32) -> Element<'a
     let (ctx, var_errors) = p.context_and_errors(inputs.base_unit, inputs.sysvars.clone());
     let preview = p.preview(&ctx);
     let picking = inputs.pick_step.zip(p.pick);
-    let active = |kind: PickKind| picking.is_some_and(|(_, k)| k == kind);
 
-    // Toolbar.
-    let divider =
-        container(Space::new().width(km::line()).height(km::ROW_ICON)).style(|theme: &Theme| {
-            container::Style {
-                background: Some(Background::Color(tokens(theme).line)),
-                ..Default::default()
-            }
-        });
-    let toolbar = row![
-        tool(
-            POINT,
-            QuickCalcMsg::Pick(PickKind::Point),
-            active(PickKind::Point)
-        ),
-        tool(
-            DISTANCE,
-            QuickCalcMsg::Pick(PickKind::Distance),
-            active(PickKind::Distance)
-        ),
-        tool(
-            ANGLE,
-            QuickCalcMsg::Pick(PickKind::Angle),
-            active(PickKind::Angle)
-        ),
-        container(divider).padding([0.0, km::TOOL_GAP]),
-        tool(crate::ui::icons::TRASH, QuickCalcMsg::ClearHistory, false),
-        tool(COPY, QuickCalcMsg::Copy, false),
-        tool(SEND, QuickCalcMsg::PasteToCommandLine, false),
-        Space::new().width(Fill),
-        keypad_mode_switch(p),
-        container(angle_mode_button(p.mode)).padding(iced::Padding {
-            left: km::TOOL_GAP,
-            ..iced::Padding::ZERO
-        }),
-    ]
-    .spacing(km::TOOL_GAP)
-    .align_y(iced::Center);
+    let toolbar = toolbar(p, picking.map(|(_, kind)| kind));
 
     // History, newest at the bottom next to the input. Empty, it is just
     // empty space. The list around the rows is built once the layout knows
     // whether they overflow (see below).
     let history_rows: Vec<Element<'a, Message>> = {
-        let rows = p.history.iter().enumerate().map(|(i, e)| {
-            let expr = button(
-                muted(e.expr.clone(), 11.5)
-                    .wrapping(Wrapping::None)
-                    .ellipsis(Ellipsis::End),
-            )
-            .width(Fill)
-            .padding(0)
-            .on_press(m(QuickCalcMsg::HistoryLoad(i)))
-            .style(button::text);
-            let result = button(
-                text(e.value.display())
-                    .size(crate::ui::style::text::UI_LARGE)
-                    .font(STRONG),
-            )
-            .padding(0)
-            .on_press(m(QuickCalcMsg::HistoryCopy(i)))
-            .style(|theme: &Theme, status| {
-                let t = tokens(theme);
-                button::Style {
-                    text_color: if matches!(status, button::Status::Hovered) {
-                        t.accent
-                    } else {
-                        t.text
-                    },
-                    ..Default::default()
-                }
-            });
-            container(
-                row![expr, tip(result, crate::t!("Copy result").into_owned()),]
-                    .spacing(10)
-                    .align_y(iced::Center),
-            )
-            .padding([3, 4])
-            .into()
-        });
+        let rows = p.history.iter().enumerate().map(|(i, e)| history_row(i, e));
         rows.collect()
     };
 
     // Input, with the pick banner above it and the preview or error below.
     let mut input_block = column![].spacing(6);
     if let Some((step, kind)) = picking {
-        let (title, prompt) = match (kind, step) {
-            (PickKind::Point, _) => (
-                crate::t!("Get point"),
-                crate::t!("Specify a point in the drawing"),
-            ),
-            (PickKind::Distance, 1) => (
-                crate::t!("Distance"),
-                crate::t!("Specify first point in the drawing"),
-            ),
-            (PickKind::Distance, _) => (
-                crate::t!("Distance"),
-                crate::t!("Specify second point in the drawing"),
-            ),
-            (PickKind::Angle, 1) => (
-                crate::t!("Angle"),
-                crate::t!("Specify first point in the drawing"),
-            ),
-            (PickKind::Angle, _) => (
-                crate::t!("Angle"),
-                crate::t!("Specify second point in the drawing"),
-            ),
-        };
-        let mut heading =
-            row![text(title.into_owned()).size(crate::ui::style::text::UI)].spacing(6);
-        if kind.steps() > 1 {
-            heading = heading.push(muted(
-                crate::tf!("step {} of {}", step, kind.steps()).into_owned(),
-                11.5,
-            ));
-        }
-        input_block = input_block.push(
-            container(
-                row![
-                    icon(POINT, 16.0, |t| t.accent),
-                    column![
-                        heading,
-                        text(prompt.into_owned()).size(crate::ui::style::text::UI)
-                    ]
-                    .spacing(1)
-                    .width(Fill),
-                    text_button(text(crate::t!("Cancel")).size(11), QuickCalcMsg::CancelPick),
-                ]
-                .spacing(8)
-                .align_y(iced::Center),
-            )
-            .padding([7, 8])
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(tokens(theme).accent.scale_alpha(0.16))),
-                border: Border {
-                    radius: 3.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }),
-        );
+        input_block = input_block.push(pick_banner(kind, step));
     }
     let show_error = matches!(preview, Preview::Err(_)) && picking.is_none() && p.error_shown();
     let bad = show_error;
@@ -720,51 +595,11 @@ fn body<'a>(p: &'a QuickCalcPalette, inputs: &Inputs, height: f32) -> Element<'a
     let flash = p.flash.as_ref().map(|(message, _)| message.clone());
     match &preview {
         Preview::Err(e) if show_error => {
-            let start = e.span.start.min(p.input.len());
-            let end = e.span.end.clamp(start, p.input.len());
-            let bad_text = match &p.input[start..end] {
-                "" => " ".to_string(),
-                s => s.to_string(),
-            };
-            let t = tokens(&inputs.theme);
-            let echo = rich_text::<(), _, _, _>(vec![
-                Span::new(p.input[..start].to_string()).color(t.muted),
-                Span::new(bad_text)
-                    .color(t.danger_text)
-                    .background(t.danger.scale_alpha(0.18))
-                    .underline(true),
-                Span::new(p.input[end..].to_string()).color(t.muted),
-            ])
-            .size(12)
-            .wrapping(Wrapping::None);
-            input_block = input_block.push(
-                column![
-                    echo,
-                    row![
-                        icon(ERROR, 13.0, |t| t.danger_text),
-                        text(e.message.clone())
-                            .size(crate::ui::style::text::UI)
-                            .style(|theme: &Theme| text::Style {
-                                color: Some(tokens(theme).danger_text),
-                            }),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                ]
-                .spacing(3),
-            );
+            input_block = input_block.push(error_echo(&p.input, e, &inputs.theme));
         }
         _ if picking.is_some() => {}
         Preview::Ok(value) => {
-            let lead = if let Some((name, _)) = crate::calc::assigned_variable(trimmed) {
-                crate::tf!("sets ${}", name).into_owned()
-            } else if continues_ans(trimmed) {
-                format!("ans {trimmed}")
-            } else if has_length_suffix(trimmed) {
-                crate::tf!("in {}", inputs.unit_label).into_owned()
-            } else {
-                String::new()
-            };
+            let lead = preview_lead(trimmed, inputs.unit_label);
             input_block = input_block.push(preview_line(
                 lead,
                 format!("= {}", value.display()),
@@ -844,6 +679,192 @@ fn body<'a>(p: &'a QuickCalcPalette, inputs: &Inputs, height: f32) -> Element<'a
     };
 
     column![toolbar, content].spacing(GAP).height(Fill).into()
+}
+
+/// The pallet's tools; `picking` is the kind of pick that runs.
+fn toolbar<'a>(p: &QuickCalcPalette, picking: Option<PickKind>) -> Row<'a, Message> {
+    let active = |kind: PickKind| picking == Some(kind);
+    let divider =
+        container(Space::new().width(km::line()).height(km::ROW_ICON)).style(|theme: &Theme| {
+            container::Style {
+                background: Some(Background::Color(tokens(theme).line)),
+                ..Default::default()
+            }
+        });
+    row![
+        tool(
+            POINT,
+            QuickCalcMsg::Pick(PickKind::Point),
+            active(PickKind::Point)
+        ),
+        tool(
+            DISTANCE,
+            QuickCalcMsg::Pick(PickKind::Distance),
+            active(PickKind::Distance)
+        ),
+        tool(
+            ANGLE,
+            QuickCalcMsg::Pick(PickKind::Angle),
+            active(PickKind::Angle)
+        ),
+        container(divider).padding([0.0, km::TOOL_GAP]),
+        tool(crate::ui::icons::TRASH, QuickCalcMsg::ClearHistory, false),
+        tool(COPY, QuickCalcMsg::Copy, false),
+        tool(SEND, QuickCalcMsg::PasteToCommandLine, false),
+        Space::new().width(Fill),
+        keypad_mode_switch(p),
+        container(angle_mode_button(p.mode)).padding(iced::Padding {
+            left: km::TOOL_GAP,
+            ..iced::Padding::ZERO
+        }),
+    ]
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center)
+}
+
+/// A line of the history: its expression goes back to the input, its result
+/// to the clipboard.
+fn history_row<'a>(i: usize, e: &Entry) -> Element<'a, Message> {
+    let expr = button(
+        muted(e.expr.clone(), 11.5)
+            .wrapping(Wrapping::None)
+            .ellipsis(Ellipsis::End),
+    )
+    .width(Fill)
+    .padding(0)
+    .on_press(m(QuickCalcMsg::HistoryLoad(i)))
+    .style(button::text);
+    let result = button(
+        text(e.value.display())
+            .size(crate::ui::style::text::UI_LARGE)
+            .font(STRONG),
+    )
+    .padding(0)
+    .on_press(m(QuickCalcMsg::HistoryCopy(i)))
+    .style(|theme: &Theme, status| {
+        let t = tokens(theme);
+        button::Style {
+            text_color: if matches!(status, button::Status::Hovered) {
+                t.accent
+            } else {
+                t.text
+            },
+            ..Default::default()
+        }
+    });
+    container(
+        row![expr, tip(result, crate::t!("Copy result").into_owned()),]
+            .spacing(10)
+            .align_y(iced::Center),
+    )
+    .padding([3, 4])
+    .into()
+}
+
+/// What a running pick waits for, with a button that ends it.
+fn pick_banner<'a>(kind: PickKind, step: u8) -> Container<'a, Message> {
+    let (title, prompt) = match (kind, step) {
+        (PickKind::Point, _) => (
+            crate::t!("Get point"),
+            crate::t!("Specify a point in the drawing"),
+        ),
+        (PickKind::Distance, 1) => (
+            crate::t!("Distance"),
+            crate::t!("Specify first point in the drawing"),
+        ),
+        (PickKind::Distance, _) => (
+            crate::t!("Distance"),
+            crate::t!("Specify second point in the drawing"),
+        ),
+        (PickKind::Angle, 1) => (
+            crate::t!("Angle"),
+            crate::t!("Specify first point in the drawing"),
+        ),
+        (PickKind::Angle, _) => (
+            crate::t!("Angle"),
+            crate::t!("Specify second point in the drawing"),
+        ),
+    };
+    let mut heading =
+        row![text(title.into_owned()).size(crate::ui::style::text::UI)].spacing(6);
+    if kind.steps() > 1 {
+        heading = heading.push(muted(
+            crate::tf!("step {} of {}", step, kind.steps()).into_owned(),
+            11.5,
+        ));
+    }
+    container(
+        row![
+            icon(POINT, 16.0, |t| t.accent),
+            column![
+                heading,
+                text(prompt.into_owned()).size(crate::ui::style::text::UI)
+            ]
+            .spacing(1)
+            .width(Fill),
+            text_button(text(crate::t!("Cancel")).size(11), QuickCalcMsg::CancelPick),
+        ]
+        .spacing(8)
+        .align_y(iced::Center),
+    )
+    .padding([7, 8])
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(tokens(theme).accent.scale_alpha(0.16))),
+        border: Border {
+            radius: 3.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
+/// The input with the part in error marked, over what is wrong with it.
+fn error_echo<'a>(input: &str, e: &CalcError, theme: &Theme) -> Column<'a, Message> {
+    let start = e.span.start.min(input.len());
+    let end = e.span.end.clamp(start, input.len());
+    let bad_text = match &input[start..end] {
+        "" => " ".to_string(),
+        s => s.to_string(),
+    };
+    let t = tokens(theme);
+    let echo = rich_text::<(), _, _, _>(vec![
+        Span::new(input[..start].to_string()).color(t.muted),
+        Span::new(bad_text)
+            .color(t.danger_text)
+            .background(t.danger.scale_alpha(0.18))
+            .underline(true),
+        Span::new(input[end..].to_string()).color(t.muted),
+    ])
+    .size(12)
+    .wrapping(Wrapping::None);
+    column![
+        echo,
+        row![
+            icon(ERROR, 13.0, |t| t.danger_text),
+            text(e.message.clone())
+                .size(crate::ui::style::text::UI)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(tokens(theme).danger_text),
+                }),
+        ]
+        .spacing(6)
+        .align_y(iced::Center),
+    ]
+    .spacing(3)
+}
+
+/// What the preview says ahead of the value: the variable it sets, the answer
+/// it goes on from, or the unit it is in.
+fn preview_lead(trimmed: &str, unit_label: &str) -> String {
+    if let Some((name, _)) = crate::calc::assigned_variable(trimmed) {
+        crate::tf!("sets ${}", name).into_owned()
+    } else if continues_ans(trimmed) {
+        format!("ans {trimmed}")
+    } else if has_length_suffix(trimmed) {
+        crate::tf!("in {}", unit_label).into_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// The height a newly floated pallet opens at: the toolbar, a few history

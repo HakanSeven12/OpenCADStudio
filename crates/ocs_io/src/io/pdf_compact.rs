@@ -33,11 +33,18 @@ fn number(object: &Object) -> Option<f64> {
 
 /// `value` rounded to a multiple of `step`, as the shortest number.
 fn rounded(value: f64, step: f64) -> Object {
+    rounded_with_value(value, step).0
+}
+
+/// [`rounded`], with the value that the number stands for.
+fn rounded_with_value(value: f64, step: f64) -> (Object, f64) {
     let v = (value / step).round() * step;
     if v == v.trunc() && v.abs() < 1e15 {
-        Object::Integer(v as i64)
+        let v = v as i64;
+        (Object::Integer(v), v as f64)
     } else {
-        Object::Real(v as f32)
+        let v = v as f32;
+        (Object::Real(v), f64::from(v))
     }
 }
 
@@ -333,10 +340,10 @@ fn merge_text_objects(operations: Vec<Operation>) -> Vec<Operation> {
                         // The text-space step that is at most the sheet step.
                         let unit = det.abs().sqrt();
                         let step = 10f64.powf((STEP_PT / unit).log10().floor()).min(1e-3);
-                        let (tx_o, ty_o) = (rounded(tx, step), rounded(ty, step));
-                        // Where the rounded move lands, so the next glyph is
-                        // placed from there.
-                        let (txr, tyr) = (number(&tx_o).unwrap(), number(&ty_o).unwrap());
+                        // `txr`, `tyr`: where the rounded move lands, so the
+                        // next glyph is placed from there.
+                        let (tx_o, txr) = rounded_with_value(tx, step);
+                        let (ty_o, tyr) = rounded_with_value(ty, step);
                         line = Some([
                             l[0],
                             l[1],

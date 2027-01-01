@@ -85,7 +85,7 @@ impl OpenCADStudio {
             return None;
         }
         if rest.trim().is_empty() {
-            let command = ScriptPromptCommand::new("CLIPBOUNDARY", Box::new(flow));
+            let command = ScriptPromptCommand::new("CLIPBOUNDARY", Box::new(flow)).corner_at(3);
             self.command_line.push_info(&command.prompt());
             self.command_line.set_step_options(command.options());
             self.tabs[i].active_cmd = Some(Box::new(command));

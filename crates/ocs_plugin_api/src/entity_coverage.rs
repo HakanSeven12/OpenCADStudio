@@ -485,10 +485,11 @@ fn validate_dimension(
     if base.style_name.trim().is_empty() {
         return Err("Dimension.style_name is empty".into());
     }
+    type Named<'a, T> = Vec<(&'a str, T)>;
     let (points, scalars, distinct): (
-        Vec<(&str, &crate::host::document::types::Vector3)>,
-        Vec<(&str, f64)>,
-        Vec<(&str, &str)>,
+        Named<&crate::host::document::types::Vector3>,
+        Named<f64>,
+        Named<&str>,
     ) = match new {
         D::Aligned(d) => (
             vec![
@@ -1512,8 +1513,9 @@ fn validate_ole_frame(
     if (a.x - b.x).abs() <= 1.0e-12 || (a.y - b.y).abs() <= 1.0e-12 {
         return Err("Ole2Frame corners must span a nonzero width and height".into());
     }
-    if new.lock_aspect > 1 {
-        return Err("Ole2Frame.lock_aspect must be 0 or 1".into());
+    // The plot quality: monochrome, low graphics, high graphics or automatic.
+    if new.lock_aspect > 3 {
+        return Err("Ole2Frame.lock_aspect must be 0 to 3".into());
     }
     Ok(())
 }
@@ -2435,11 +2437,11 @@ pub fn validate_canvas_entity_references(
                 continue;
             }
             let matches = match document.objects.get(&handle) {
-                Some(ObjectType::ClassObject(object)) => match (&object.data, wanted) {
-                    (ClassObjectData::SectionViewStyle(_), "SectionViewStyle") => true,
-                    (ClassObjectData::ViewRep(_), "ViewRep") => true,
-                    _ => false,
-                },
+                Some(ObjectType::ClassObject(object)) => matches!(
+                    (&object.data, wanted),
+                    (ClassObjectData::SectionViewStyle(_), "SectionViewStyle")
+                        | (ClassObjectData::ViewRep(_), "ViewRep")
+                ),
                 _ => false,
             };
             if !matches {
@@ -2774,6 +2776,40 @@ fn resolve_mline_style<'a>(
                 _ => None,
             })
         })
+}
+
+/// Gives an entity a plugin sends back what its snapshot could not carry: the
+/// bytes of its XDATA as they were read from a DWG, proxy graphics and the
+/// like, and the same for the attributes of a block reference. XDATA the
+/// plugin changed keeps the plugin's values, without the old bytes. (#6532)
+#[cfg(feature = "host")]
+pub fn restore_storage_fields(
+    existing: &crate::host::EntityType,
+    entity: &mut crate::host::EntityType,
+) {
+    use crate::host::EntityType;
+    fn restore(existing: &EntityType, entity: &mut EntityType) {
+        entity.preserve_storage_data_from(existing);
+        let was = &existing.common().extended_data;
+        let now = &mut entity.common_mut().extended_data;
+        if now.raw_dwg_eed.is_empty() && now.records() == was.records() {
+            now.raw_dwg_eed = was.raw_dwg_eed.clone();
+        }
+    }
+    restore(existing, entity);
+    if let (EntityType::Insert(was), EntityType::Insert(now)) = (existing, entity) {
+        for attribute in &mut now.attributes {
+            let handle = attribute.common.handle;
+            let Some(was) = was.attributes.iter().find(|a| a.common.handle == handle) else {
+                continue;
+            };
+            let mut whole = EntityType::AttributeEntity(Box::new(attribute.clone()));
+            restore(&EntityType::AttributeEntity(Box::new(was.clone())), &mut whole);
+            if let EntityType::AttributeEntity(whole) = whole {
+                *attribute = *whole;
+            }
+        }
+    }
 }
 
 /// Fill name-based table references with stable handles before a new entity or
@@ -3630,7 +3666,7 @@ mod tests {
     #[test]
     fn unsupported_canvas_kind_has_typed_snapshot_fields() {
         use crate::host::document;
-        let hatch = document::EntityType::Hatch(Box::new(document::entities::Hatch::default()));
+        let hatch = document::EntityType::Hatch(Box::default());
         let snapshot = entity_snapshot(&hatch).unwrap();
         let fields = snapshot
             .get("Hatch")
@@ -3644,8 +3680,7 @@ mod tests {
     #[test]
     fn changed_geometry_is_validated_without_rejecting_untouched_legacy_values() {
         use crate::host::document;
-        let mut before = document::entities::Circle::default();
-        before.radius = f64::NAN;
+        let before = document::entities::Circle { radius: f64::NAN, ..Default::default() };
         let mut layer_only = before.clone();
         layer_only.common.layer = "OTHER".into();
         assert!(
@@ -3671,8 +3706,10 @@ mod tests {
     #[test]
     fn new_phase_seven_shapes_reject_invalid_geometry_and_keep_legacy_fields() {
         use crate::host::document::{self, types::Vector3};
-        let mut ray = document::entities::Ray::default();
-        ray.direction = Vector3::new(2.0, 0.0, 0.0);
+        let mut ray = document::entities::Ray {
+            direction: Vector3::new(2.0, 0.0, 0.0),
+            ..Default::default()
+        };
         assert!(
             validate_new_canvas_entity(&document::EntityType::Ray(ray.clone()))
                 .unwrap_err()
@@ -3778,7 +3815,7 @@ mod tests {
     #[test]
     fn canvas_layer_patch_preserves_unmapped_hatch_fields() {
         use crate::host::document;
-        let hatch = document::EntityType::Hatch(Box::new(document::entities::Hatch::default()));
+        let hatch = document::EntityType::Hatch(Box::default());
         let patched = patch_canvas_layer(&hatch, "HATCHES").unwrap();
         assert_eq!(patched.common().layer, "HATCHES");
         assert_eq!(hatch.common().layer, "0");

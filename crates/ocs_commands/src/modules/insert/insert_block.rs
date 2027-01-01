@@ -680,9 +680,7 @@ impl CadCommand for InsertBlockCommand {
                 CmdResult::ReportMeasurement(self.listing("*"))
             }
             Step::Point => {
-                if self.repeat && self.placed > 0 {
-                    CmdResult::Cancel
-                } else if self.mode == Mode::Paste {
+                if (self.repeat && self.placed > 0) || self.mode == Mode::Paste {
                     CmdResult::Cancel
                 } else {
                     CmdResult::ReportError("Point or option keyword required.".to_string())
@@ -799,46 +797,7 @@ impl CadCommand for InsertBlockCommand {
                 }
                 _ => CmdResult::ReportError("Invalid option keyword.".to_string()),
             },
-            Step::Preset(kind) => {
-                if kind == Preset::Rotate {
-                    match crate::entities::common::parse_typed_angle(t) {
-                        Some(angle) => self.preset_rotation = Some(angle),
-                        None => {
-                            return Some(CmdResult::ReportError(
-                                "Requires valid numeric angle or second point.".to_string(),
-                            ))
-                        }
-                    }
-                } else {
-                    match Self::number(t) {
-                        Some(v) if v != 0.0 => match kind {
-                            Preset::Scale => self.preset_scale = [Some(v); 3],
-                            Preset::X => self.preset_scale[0] = Some(v),
-                            Preset::Y => self.preset_scale[1] = Some(v),
-                            Preset::Z => self.preset_scale[2] = Some(v),
-                            _ => {}
-                        },
-                        Some(_) => {
-                            return Some(CmdResult::ReportError(
-                                "Value must be nonzero.".to_string(),
-                            ))
-                        }
-                        None => {
-                            return Some(CmdResult::ReportError(
-                                "Requires numeric value.".to_string(),
-                            ))
-                        }
-                    }
-                    // A single axis given: the others stay at 1.
-                    if self.preset_scale.iter().any(Option::is_some) {
-                        for axis in &mut self.preset_scale {
-                            axis.get_or_insert(1.0);
-                        }
-                    }
-                }
-                self.step = Step::Point;
-                CmdResult::NeedPoint
-            }
+            Step::Preset(kind) => self.take_preset(kind, t),
             Step::YesNo(ask) => self.answer(ask, Some(t)),
             Step::ScaleX | Step::XyzX => match up.as_str() {
                 "C" | "CORNER" => {
@@ -996,6 +955,16 @@ impl CadCommand for InsertBlockCommand {
     fn command_line_assist_mut(&mut self) -> Option<&mut dyn crate::command::CommandLineAssist> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for InsertBlockCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::ScaleX | Step::Corner | Step::XyzX)
+    }
 }
 
 impl crate::command::CommandLineAssist for InsertBlockCommand {
@@ -1125,6 +1094,40 @@ impl InsertBlockCommand {
     /// The referenced block's insertion base point, for attribute placement.
     pub fn set_block_base(&mut self, base: Vector3) {
         self.block_base = base;
+    }
+
+    /// The typed value of a Scale, X, Y, Z or Rotate option.
+    fn take_preset(&mut self, kind: Preset, t: &str) -> CmdResult {
+        if kind == Preset::Rotate {
+            match crate::entities::common::parse_typed_angle(t) {
+                Some(angle) => self.preset_rotation = Some(angle),
+                None => {
+                    return CmdResult::ReportError(
+                        "Requires valid numeric angle or second point.".to_string(),
+                    )
+                }
+            }
+        } else {
+            match Self::number(t) {
+                Some(v) if v != 0.0 => match kind {
+                    Preset::Scale => self.preset_scale = [Some(v); 3],
+                    Preset::X => self.preset_scale[0] = Some(v),
+                    Preset::Y => self.preset_scale[1] = Some(v),
+                    Preset::Z => self.preset_scale[2] = Some(v),
+                    _ => {}
+                },
+                Some(_) => return CmdResult::ReportError("Value must be nonzero.".to_string()),
+                None => return CmdResult::ReportError("Requires numeric value.".to_string()),
+            }
+            // A single axis given: the others stay at 1.
+            if self.preset_scale.iter().any(Option::is_some) {
+                for axis in &mut self.preset_scale {
+                    axis.get_or_insert(1.0);
+                }
+            }
+        }
+        self.step = Step::Point;
+        CmdResult::NeedPoint
     }
 
     fn answer(&mut self, ask: Ask, text: Option<&str>) -> CmdResult {
@@ -1273,7 +1276,7 @@ impl InsertBlockCommand {
                         return None;
                     };
                     !self.skip_verify_requested()
-                        && Self::ask_indices(attdefs, true).first().is_some()
+                        && !Self::ask_indices(attdefs, true).is_empty()
                 };
                 if !verify_first {
                     return self.finish_insert();

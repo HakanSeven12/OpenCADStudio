@@ -38,7 +38,7 @@ use super::grants::ReadBudget;
 use super::ops::OpContext;
 use super::reads::{applied_charged, named_grant, parse_handle, parsed_args, refused, serve_budgeted};
 use super::writes::{
-    UndoPlan, allocate_join_step, capability_granted, next_step_id, open_group_label, undo_plan,
+    UndoPlan, capability_granted, join_step, next_step_id, undo_plan,
 };
 
 type Refusal = (&'static str, String);
@@ -463,25 +463,7 @@ fn shape_of(document: &Document, entity: &EntityType) -> Option<Shape> {
             fit_points: spline.fit_points.iter().copied().map(xyz).collect(),
             closed: spline.flags.closed,
         },
-        EntityType::Text(text) => {
-            let (anchor, two_points) = anchor_out(text);
-            let start = world(text.insertion_point, text.normal);
-            let aligned = text.alignment_point.map(|p| world(p, text.normal));
-            Shape::Text {
-                at: match aligned {
-                    Some(point) if anchor != "baseline_left" && !two_points => point,
-                    _ => start,
-                },
-                value: text.value.clone(),
-                height: text.height,
-                rotation_deg: text.rotation.to_degrees(),
-                style: text.style.clone(),
-                anchor,
-                to: aligned.filter(|_| two_points),
-                width_factor: text.width_factor,
-                normal: xyz(text.normal),
-            }
-        }
+        EntityType::Text(text) => text_shape(text),
         EntityType::MText(text) => Shape::Mtext {
             at: xyz(text.insertion_point),
             value: text.value.clone(),
@@ -530,22 +512,7 @@ fn shape_of(document: &Document, entity: &EntityType) -> Option<Shape> {
             vertices: mesh.vertices.iter().map(|v| xyz(v.location)).collect(),
             faces: polyface_faces(mesh),
         },
-        EntityType::Face3D(face) => {
-            let mut corners = vec![face.first_corner, face.second_corner, face.third_corner, face.fourth_corner];
-            let hidden = |edge: u8| face.invisible_edges.bits() & (1 << edge) != 0;
-            let mut hidden_edges: Vec<bool> = (0..4).map(hidden).collect();
-            if face.fourth_corner == face.third_corner {
-                corners.pop();
-                hidden_edges.remove(2);
-            } else if face.fourth_corner == face.first_corner {
-                corners.pop();
-                hidden_edges.pop();
-            }
-            if !hidden_edges.contains(&true) {
-                hidden_edges.clear();
-            }
-            Shape::Face3d { corners: corners.into_iter().map(xyz).collect(), hidden_edges }
-        }
+        EntityType::Face3D(face) => face_shape(face),
         EntityType::Solid(solid) => {
             // Stored zigzag; the contract goes round.
             let mut corners = vec![solid.first_corner, solid.second_corner, solid.fourth_corner, solid.third_corner];
@@ -580,6 +547,43 @@ fn shape_of(document: &Document, entity: &EntityType) -> Option<Shape> {
         },
         _ => return None,
     })
+}
+
+fn text_shape(text: &Text) -> Shape {
+    let (anchor, two_points) = anchor_out(text);
+    let start = world(text.insertion_point, text.normal);
+    let aligned = text.alignment_point.map(|p| world(p, text.normal));
+    Shape::Text {
+        at: match aligned {
+            Some(point) if anchor != "baseline_left" && !two_points => point,
+            _ => start,
+        },
+        value: text.value.clone(),
+        height: text.height,
+        rotation_deg: text.rotation.to_degrees(),
+        style: text.style.clone(),
+        anchor,
+        to: aligned.filter(|_| two_points),
+        width_factor: text.width_factor,
+        normal: xyz(text.normal),
+    }
+}
+
+fn face_shape(face: &Face3D) -> Shape {
+    let mut corners = vec![face.first_corner, face.second_corner, face.third_corner, face.fourth_corner];
+    let hidden = |edge: u8| face.invisible_edges.bits() & (1 << edge) != 0;
+    let mut hidden_edges: Vec<bool> = (0..4).map(hidden).collect();
+    if face.fourth_corner == face.third_corner {
+        corners.pop();
+        hidden_edges.remove(2);
+    } else if face.fourth_corner == face.first_corner {
+        corners.pop();
+        hidden_edges.pop();
+    }
+    if !hidden_edges.contains(&true) {
+        hidden_edges.clear();
+    }
+    Shape::Face3d { corners: corners.into_iter().map(xyz).collect(), hidden_edges }
 }
 
 const ATTACHMENTS: [(&str, AttachmentPoint); 9] = [
@@ -1059,10 +1063,7 @@ pub(crate) fn write(
 
     let label = request.undo.as_ref().map(|undo| undo.label.clone()).unwrap_or_default();
     let step = if joins {
-        allocate_join_step(context.session).map(|step_id| OpUndoStep {
-            step_id,
-            label: open_group_label(context.session).unwrap_or_default(),
-        })
+        join_step(context.session)
     } else {
         context.session.begin_undo_group(&label);
         None
@@ -1227,7 +1228,7 @@ impl Checker {
                 Change::Append(handle, More::Mesh(vertices, faces))
             }
             DrawingChange::Record(record) => {
-                Change::Record(self.record(document, &record, |entries| RecordChange::Set(entries))?)
+                Change::Record(self.record(document, &record, RecordChange::Set)?)
             }
             DrawingChange::AppendRecord(record) => {
                 Change::Record(self.record(document, &record, RecordChange::Append)?)
@@ -1642,13 +1643,8 @@ fn set_common(
     Ok(())
 }
 
-/// The entity `shape` makes: a new one, or `old` with its geometry replaced
-/// and everything the contract does not name kept.
-fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result<EntityType, Refusal> {
-    let kind = shape.kind().to_owned();
-    if matches!(shape, Shape::Other { .. } | Shape::Unknown) {
-        return Err(("UnsupportedKind", format!("{kind:?} has no geometry a plugin can write")));
-    }
+/// What holds for a shape of any kind before it is made into an entity.
+fn check_shape(old: Option<&EntityType>, shape: &Shape, kind: &str) -> Result<(), Refusal> {
     // Old-style polylines and polyface meshes keep their form: their vertices
     // are records of their own.
     if let Some(old) = old {
@@ -1666,42 +1662,54 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
              \"append_loops\" or \"append_mesh\""
         )));
     }
-    if let Some(normal) = normal_of(&shape) {
+    if let Some(normal) = normal_of(shape) {
         let length = vector(normal).length();
         if !(length.is_finite() && length > 1e-9) {
             return Err(invalid("\"normal\" is a direction"));
         }
     }
-    /// `old`'s entity of the kind, or a new one.
-    macro_rules! base {
-        ($variant:ident, $new:expr) => {
-            match old {
-                Some(EntityType::$variant(old)) => old.clone(),
-                _ => $new,
-            }
-        };
+    Ok(())
+}
+
+/// `old`'s entity of the kind, or a new one.
+macro_rules! base {
+    ($old:expr, $variant:ident, $new:expr) => {
+        match $old {
+            Some(EntityType::$variant(old)) => old.clone(),
+            _ => $new,
+        }
+    };
+}
+
+/// The entity `shape` makes: a new one, or `old` with its geometry replaced
+/// and everything the contract does not name kept.
+fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result<EntityType, Refusal> {
+    let kind = shape.kind().to_owned();
+    if matches!(shape, Shape::Other { .. } | Shape::Unknown) {
+        return Err(("UnsupportedKind", format!("{kind:?} has no geometry a plugin can write")));
     }
+    check_shape(old, &shape, &kind)?;
     Ok(match shape {
         Shape::Point { at } => {
-            let mut point = base!(Point, Point::new());
+            let mut point = base!(old, Point, Point::new());
             point.location = vector(at);
             EntityType::Point(point)
         }
         Shape::Line { start, end } => {
-            let mut line = base!(Line, Line::new());
+            let mut line = base!(old, Line, Line::new());
             line.start = vector(start);
             line.end = vector(end);
             EntityType::Line(line)
         }
         Shape::Circle { center, radius, normal } => {
-            let mut circle = base!(Circle, Circle::new());
+            let mut circle = base!(old, Circle, Circle::new());
             circle.normal = vector(normal).normalize();
             circle.center = own(center, circle.normal);
             circle.radius = radius;
             EntityType::Circle(circle)
         }
         Shape::Arc { center, radius, start_deg, end_deg, normal } => {
-            let mut arc = base!(Arc, Arc::new());
+            let mut arc = base!(old, Arc, Arc::new());
             arc.normal = vector(normal).normalize();
             arc.center = own(center, arc.normal);
             arc.radius = radius;
@@ -1710,7 +1718,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::Arc(arc)
         }
         Shape::Ellipse { center, major, ratio, start_deg, end_deg, normal } => {
-            let mut ellipse = base!(Ellipse, Box::new(Ellipse::new()));
+            let mut ellipse = base!(old, Ellipse, Box::new(Ellipse::new()));
             ellipse.center = vector(center);
             ellipse.major_axis = vector(major);
             ellipse.minor_axis_ratio = ratio;
@@ -1720,73 +1728,16 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::Ellipse(ellipse)
         }
         Shape::Polyline { vertices, closed, elevation, normal } => {
-            let mut line = base!(LwPolyline, LwPolyline::new());
-            line.vertices = vertices.into_iter().map(lw_vertex).collect();
-            // Each vertex now carries its widths itself.
-            line.constant_width = 0.0;
-            line.is_closed = closed;
-            line.elevation = elevation;
-            line.normal = vector(normal).normalize();
-            EntityType::LwPolyline(line)
+            polyline_2d(old, vertices, closed, elevation, normal)
         }
-        Shape::Polyline3D { points, closed } => {
-            let mut line = base!(Polyline3D, Box::new(Polyline3D::new()));
-            let layer = line.common.layer.clone();
-            // The vertices that stay keep their records.
-            line.vertices.truncate(points.len());
-            for (index, point) in points.into_iter().enumerate() {
-                match line.vertices.get_mut(index) {
-                    Some(vertex) => vertex.position = vector(point),
-                    None => line.vertices.push(vertex_3d(vector(point), &layer)),
-                }
-            }
-            line.flags.closed = closed;
-            EntityType::Polyline3D(line)
-        }
+        Shape::Polyline3D { points, closed } => polyline_3d(old, points, closed),
         Shape::Spline { degree, control_points, knots, weights, fit_points, closed } => {
-            let control: Vec<Vector3> = control_points.into_iter().map(vector).collect();
-            let fit: Vec<Vector3> = fit_points.into_iter().map(vector).collect();
-            if control.is_empty() && fit.len() < 2 {
-                return Err(invalid("a spline has control points and knots, or two fit points or more"));
-            }
-            if !control.is_empty() && knots.len() != control.len() + degree as usize + 1 {
-                return Err(invalid("a spline has as many knots as control points, plus the degree, plus 1"));
-            }
-            if !weights.is_empty() && weights.len() != control.len() {
-                return Err(invalid("\"weights\" is empty or has one weight per control point"));
-            }
-            if !(1..=25).contains(&degree) {
-                return Err(invalid("a spline's degree is 1 to 25"));
-            }
-            let mut spline =
-                base!(Spline, Box::new(if control.is_empty() { Spline::from_fit_points(fit.clone()) } else { Spline::new() }));
-            spline.degree = degree as i32;
-            spline.control_points = control;
-            spline.knots = knots;
-            spline.flags.rational = !weights.is_empty();
-            spline.weights = weights;
-            spline.fit_points = fit;
-            spline.flags.closed = closed;
-            EntityType::Spline(spline)
+            spline_of(old, degree, control_points, knots, weights, fit_points, closed)?
         }
         Shape::Text { at, value, height, rotation_deg, style, anchor, to, width_factor, normal } => {
             check_text(document, &value, height, &style)?;
-            let mut text = base!(Text, Box::new(Text::new()));
-            let (horizontal, vertical) =
-                anchor_in(&anchor).ok_or_else(|| invalid(format!("unknown anchor {anchor:?}")))?;
-            let two_points = matches!(anchor.as_str(), "aligned" | "fit");
-            if two_points != to.is_some() {
-                return Err(invalid("\"to\" is the second point of an aligned or fit text"));
-            }
-            text.normal = vector(normal).normalize();
-            text.insertion_point = own(at, text.normal);
-            text.alignment_point = match to {
-                Some(to) => Some(own(to, text.normal)),
-                None if anchor == "baseline_left" => None,
-                None => Some(text.insertion_point),
-            };
-            text.horizontal_alignment = horizontal;
-            text.vertical_alignment = vertical;
+            let mut text = base!(old, Text, Box::new(Text::new()));
+            set_text_place(&mut text, at, &anchor, to, normal)?;
             text.value = value;
             text.height = height;
             text.rotation = rotation_deg.to_radians();
@@ -1796,7 +1747,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
         }
         Shape::Mtext { at, value, height, width, rotation_deg, style, anchor, mask } => {
             check_text(document, &value, height, &style)?;
-            let mut text = base!(MText, Box::new(MText::new()));
+            let mut text = base!(old, MText, Box::new(MText::new()));
             text.attachment_point = ATTACHMENTS
                 .iter()
                 .find(|(name, _)| *name == anchor)
@@ -1812,20 +1763,8 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             text.height = height;
             text.rectangle_width = width;
             text.style = style;
-            match mask {
-                None => {}
-                Some(mask) if !mask.on => text.background_fill_flags &= !0x03,
-                Some(mask) => {
-                    if !(1.0..=5.0).contains(&mask.scale) {
-                        return Err(invalid("a mask's \"scale\" is 1 to 5"));
-                    }
-                    text.background_scale = mask.scale;
-                    text.background_fill_flags |= 0x03;
-                    if let Some(color) = mask.color {
-                        text.background_fill_flags &= !0x02;
-                        text.background_color = color_in(color)?;
-                    }
-                }
+            if let Some(mask) = mask {
+                set_mask(&mut text, mask)?;
             }
             EntityType::MText(text)
         }
@@ -1833,7 +1772,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             block_ref(document, old, block, at, scale, rotation_deg, normal, attributes)?
         }
         Shape::Hatch { loops, pattern, lines, scale, angle_deg, elevation, normal } => {
-            let mut hatch = base!(Hatch, Box::new(Hatch::new()));
+            let mut hatch = base!(old, Hatch, Box::new(Hatch::new()));
             let same_loops = old.is_some() && hatch_loops(&hatch).as_ref() == Some(&loops);
             if !same_loops {
                 hatch.paths = loops.iter().map(|one| path_of(one)).collect::<Result<_, _>>()?;
@@ -1846,61 +1785,11 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             hatch.normal = vector(normal).normalize();
             EntityType::Hatch(hatch)
         }
-        Shape::Mesh { vertices, faces } => {
-            check_mesh(&vertices, &faces, vertices.len())?;
-            let mut mesh = base!(Mesh, Box::new(Mesh::new()));
-            let faces = faces.iter().map(mesh_face).collect::<Vec<_>>();
-            if faces != mesh.faces {
-                // The creases name edges of the faces that were.
-                mesh.edges.clear();
-            }
-            mesh.vertices = vertices.into_iter().map(vector).collect();
-            mesh.faces = faces;
-            EntityType::Mesh(mesh)
-        }
-        Shape::Face3d { corners, hidden_edges } => {
-            let mut face = base!(Face3D, Box::new(Face3D::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
-            let [a, b, c, d] = four_corners(&corners)?;
-            if !hidden_edges.is_empty() && hidden_edges.len() != corners.len() {
-                return Err(invalid("\"hidden_edges\" is empty or has one value per corner"));
-            }
-            let mut hidden = hidden_edges;
-            if let [_, _, last] = hidden[..] {
-                // The third edge of a triangle has no length.
-                hidden.push(last);
-            }
-            let bits = hidden.iter().enumerate().fold(0u8, |bits, (edge, on)| bits | (u8::from(*on) << edge));
-            (face.first_corner, face.second_corner) = (vector(a), vector(b));
-            (face.third_corner, face.fourth_corner) = (vector(c), vector(d));
-            face.invisible_edges = InvisibleEdgeFlags::from_bits(bits);
-            EntityType::Face3D(face)
-        }
-        Shape::Solid { corners, normal } => {
-            let mut solid = base!(Solid, Box::new(Solid::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
-            solid.normal = vector(normal).normalize();
-            let [a, b, c, d] = four_corners(&corners)?.map(|p| own(p, solid.normal));
-            let near = 1e-6 * (1.0 + a.z.abs());
-            if [b, c, d].iter().any(|p| (p.z - a.z).abs() > near) {
-                return Err(invalid("the corners of a solid lie in one plane, square to its \"normal\""));
-            }
-            (solid.first_corner, solid.second_corner) = (a, b);
-            // Stored zigzag; a triangle has its last corner twice.
-            (solid.third_corner, solid.fourth_corner) = (d, c);
-            EntityType::Solid(solid)
-        }
+        Shape::Mesh { vertices, faces } => mesh_of(old, vertices, &faces)?,
+        Shape::Face3d { corners, hidden_edges } => face_3d(old, &corners, hidden_edges)?,
+        Shape::Solid { corners, normal } => solid_2d(old, &corners, normal)?,
         Shape::Image { file, at, u, v, size_px: _, fade, transparent } => {
-            let mut image = match old {
-                Some(EntityType::RasterImage(old)) => {
-                    if image_file(document, old) != file {
-                        return Err(invalid("an image keeps its file; erase it and make another"));
-                    }
-                    old.clone()
-                }
-                _ => {
-                    let (width, height) = crate::app::plugin_host::image_pixels(&file).map_err(|message| ("UnreadableImage", message))?;
-                    Box::new(RasterImage::new(&file, Vector3::ZERO, f64::from(width), f64::from(height)))
-                }
-            };
+            let mut image = image_base(document, old, &file)?;
             if !(image.size.x > 0.0 && image.size.y > 0.0) {
                 return Err(invalid("the image has no size in pixels"));
             }
@@ -1912,7 +1801,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::RasterImage(image)
         }
         Shape::Viewport { center, width, height, target, view_center, view_height, twist_deg, direction, locked, on } => {
-            let mut viewport = base!(Viewport, Box::new(Viewport::new()));
+            let mut viewport = base!(old, Viewport, Box::new(Viewport::new()));
             let direction = vector(direction);
             if !(direction.length().is_finite() && direction.length() > 1e-9) {
                 return Err(invalid("\"direction\" is a direction"));
@@ -1932,6 +1821,187 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
         }
         Shape::Other { .. } | Shape::Unknown => unreachable!("refused above"),
     })
+}
+
+fn spline_of(
+    old: Option<&EntityType>,
+    degree: u32,
+    control_points: Vec<[f64; 3]>,
+    knots: Vec<f64>,
+    weights: Vec<f64>,
+    fit_points: Vec<[f64; 3]>,
+    closed: bool,
+) -> Result<EntityType, Refusal> {
+    let control: Vec<Vector3> = control_points.into_iter().map(vector).collect();
+    let fit: Vec<Vector3> = fit_points.into_iter().map(vector).collect();
+    check_spline(degree, &control, &knots, &weights, &fit)?;
+    let mut spline =
+        base!(old, Spline, Box::new(if control.is_empty() { Spline::from_fit_points(fit.clone()) } else { Spline::new() }));
+    spline.degree = degree as i32;
+    spline.control_points = control;
+    spline.knots = knots;
+    spline.flags.rational = !weights.is_empty();
+    spline.weights = weights;
+    spline.fit_points = fit;
+    spline.flags.closed = closed;
+    Ok(EntityType::Spline(spline))
+}
+
+fn polyline_2d(
+    old: Option<&EntityType>,
+    vertices: Vec<[f64; 5]>,
+    closed: bool,
+    elevation: f64,
+    normal: [f64; 3],
+) -> EntityType {
+    let mut line = base!(old, LwPolyline, LwPolyline::new());
+    line.vertices = vertices.into_iter().map(lw_vertex).collect();
+    // Each vertex now carries its widths itself.
+    line.constant_width = 0.0;
+    line.is_closed = closed;
+    line.elevation = elevation;
+    line.normal = vector(normal).normalize();
+    EntityType::LwPolyline(line)
+}
+
+/// `old` when it shows `file`, or a new image of the file's size in pixels.
+fn image_base(
+    document: &Document,
+    old: Option<&EntityType>,
+    file: &str,
+) -> Result<Box<RasterImage>, Refusal> {
+    match old {
+        Some(EntityType::RasterImage(old)) => {
+            if image_file(document, old) != file {
+                return Err(invalid("an image keeps its file; erase it and make another"));
+            }
+            Ok(old.clone())
+        }
+        _ => {
+            let (width, height) = crate::app::plugin_host::image_pixels(file)
+                .map_err(|message| ("UnreadableImage", message))?;
+            Ok(Box::new(RasterImage::new(file, Vector3::ZERO, f64::from(width), f64::from(height))))
+        }
+    }
+}
+
+fn polyline_3d(old: Option<&EntityType>, points: Vec<[f64; 3]>, closed: bool) -> EntityType {
+    let mut line = base!(old, Polyline3D, Box::new(Polyline3D::new()));
+    let layer = line.common.layer.clone();
+    // The vertices that stay keep their records.
+    line.vertices.truncate(points.len());
+    for (index, point) in points.into_iter().enumerate() {
+        match line.vertices.get_mut(index) {
+            Some(vertex) => vertex.position = vector(point),
+            None => line.vertices.push(vertex_3d(vector(point), &layer)),
+        }
+    }
+    line.flags.closed = closed;
+    EntityType::Polyline3D(line)
+}
+
+fn mesh_of(
+    old: Option<&EntityType>,
+    vertices: Vec<[f64; 3]>,
+    faces: &[Vec<u32>],
+) -> Result<EntityType, Refusal> {
+    check_mesh(&vertices, faces, vertices.len())?;
+    let mut mesh = base!(old, Mesh, Box::new(Mesh::new()));
+    let faces = faces.iter().map(|face| mesh_face(face)).collect::<Vec<_>>();
+    if faces != mesh.faces {
+        // The creases name edges of the faces that were.
+        mesh.edges.clear();
+    }
+    mesh.vertices = vertices.into_iter().map(vector).collect();
+    mesh.faces = faces;
+    Ok(EntityType::Mesh(mesh))
+}
+
+fn face_3d(
+    old: Option<&EntityType>,
+    corners: &[[f64; 3]],
+    hidden_edges: Vec<bool>,
+) -> Result<EntityType, Refusal> {
+    let mut face = base!(old, Face3D, Box::new(Face3D::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
+    let [a, b, c, d] = four_corners(corners)?;
+    if !hidden_edges.is_empty() && hidden_edges.len() != corners.len() {
+        return Err(invalid("\"hidden_edges\" is empty or has one value per corner"));
+    }
+    let mut hidden = hidden_edges;
+    if let [_, _, last] = hidden[..] {
+        // The third edge of a triangle has no length.
+        hidden.push(last);
+    }
+    let bits = hidden.iter().enumerate().fold(0u8, |bits, (edge, on)| bits | (u8::from(*on) << edge));
+    (face.first_corner, face.second_corner) = (vector(a), vector(b));
+    (face.third_corner, face.fourth_corner) = (vector(c), vector(d));
+    face.invisible_edges = InvisibleEdgeFlags::from_bits(bits);
+    Ok(EntityType::Face3D(face))
+}
+
+fn solid_2d(
+    old: Option<&EntityType>,
+    corners: &[[f64; 3]],
+    normal: [f64; 3],
+) -> Result<EntityType, Refusal> {
+    let mut solid = base!(old, Solid, Box::new(Solid::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
+    solid.normal = vector(normal).normalize();
+    let [a, b, c, d] = four_corners(corners)?.map(|p| own(p, solid.normal));
+    let near = 1e-6 * (1.0 + a.z.abs());
+    if [b, c, d].iter().any(|p| (p.z - a.z).abs() > near) {
+        return Err(invalid("the corners of a solid lie in one plane, square to its \"normal\""));
+    }
+    (solid.first_corner, solid.second_corner) = (a, b);
+    // Stored zigzag; a triangle has its last corner twice.
+    (solid.third_corner, solid.fourth_corner) = (d, c);
+    Ok(EntityType::Solid(solid))
+}
+
+fn check_spline(
+    degree: u32,
+    control: &[Vector3],
+    knots: &[f64],
+    weights: &[f64],
+    fit: &[Vector3],
+) -> Result<(), Refusal> {
+    if control.is_empty() && fit.len() < 2 {
+        return Err(invalid("a spline has control points and knots, or two fit points or more"));
+    }
+    if !control.is_empty() && knots.len() != control.len() + degree as usize + 1 {
+        return Err(invalid("a spline has as many knots as control points, plus the degree, plus 1"));
+    }
+    if !weights.is_empty() && weights.len() != control.len() {
+        return Err(invalid("\"weights\" is empty or has one weight per control point"));
+    }
+    if !(1..=25).contains(&degree) {
+        return Err(invalid("a spline's degree is 1 to 25"));
+    }
+    Ok(())
+}
+
+fn set_text_place(
+    text: &mut Text,
+    at: [f64; 3],
+    anchor: &str,
+    to: Option<[f64; 3]>,
+    normal: [f64; 3],
+) -> Result<(), Refusal> {
+    let (horizontal, vertical) =
+        anchor_in(anchor).ok_or_else(|| invalid(format!("unknown anchor {anchor:?}")))?;
+    let two_points = matches!(anchor, "aligned" | "fit");
+    if two_points != to.is_some() {
+        return Err(invalid("\"to\" is the second point of an aligned or fit text"));
+    }
+    text.normal = vector(normal).normalize();
+    text.insertion_point = own(at, text.normal);
+    text.alignment_point = match to {
+        Some(to) => Some(own(to, text.normal)),
+        None if anchor == "baseline_left" => None,
+        None => Some(text.insertion_point),
+    };
+    text.horizontal_alignment = horizontal;
+    text.vertical_alignment = vertical;
+    Ok(())
 }
 
 /// A closed loop of a hatch. One of two vertices, such as a circle, gets the
@@ -2000,7 +2070,7 @@ fn set_pattern(
     crate::entities::hatch::normalize_scripted_hatch(hatch).map_err(|message| ("UnknownPattern", message))
 }
 
-fn mesh_face(indices: &Vec<u32>) -> MeshFace {
+fn mesh_face(indices: &[u32]) -> MeshFace {
     MeshFace::new(indices.iter().map(|index| *index as usize).collect())
 }
 
@@ -2203,7 +2273,7 @@ fn tail_of(entity: &EntityType, more: &More) -> Result<Tail, Refusal> {
         }
         (EntityType::Mesh(_), More::Mesh(vertices, faces)) => Ok(Tail::Mesh(
             vertices.iter().copied().map(vector).collect(),
-            faces.iter().map(mesh_face).collect(),
+            faces.iter().map(|face| mesh_face(face)).collect(),
         )),
         _ => Err(("UnsupportedKind", "loops are appended to hatches".to_owned())),
     }
@@ -2240,6 +2310,23 @@ fn points_of(entity: &EntityType, points: &[Vec<f64>]) -> Result<Tail, Refusal> 
             .map(Tail::Points),
         _ => Err(("UnsupportedKind", "points are appended to polylines and 3D polylines".to_owned())),
     }
+}
+
+fn set_mask(text: &mut MText, mask: TextMask) -> Result<(), Refusal> {
+    if !mask.on {
+        text.background_fill_flags &= !0x03;
+        return Ok(());
+    }
+    if !(1.0..=5.0).contains(&mask.scale) {
+        return Err(invalid("a mask's \"scale\" is 1 to 5"));
+    }
+    text.background_scale = mask.scale;
+    text.background_fill_flags |= 0x03;
+    if let Some(color) = mask.color {
+        text.background_fill_flags &= !0x02;
+        text.background_color = color_in(color)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -45,13 +45,11 @@ pub fn decode_dxf_escapes(s: &str) -> String {
                 }
                 Some(d) if d.is_ascii_digit() => {
                     let mut digits = String::with_capacity(3);
-                    for _ in 0..3 {
-                        match chars.peek() {
-                            Some(&ch) if ch.is_ascii_digit() => {
-                                digits.push(chars.next().unwrap());
-                            }
-                            _ => break,
-                        }
+                    while digits.len() < 3 {
+                        let Some(digit) = chars.next_if(char::is_ascii_digit) else {
+                            break;
+                        };
+                        digits.push(digit);
                     }
                     if digits.len() == 3 {
                         if let Ok(n) = digits.parse::<u32>() {
@@ -111,13 +109,11 @@ pub fn decode_dxf_escapes(s: &str) -> String {
             if clone.peek() == Some(&'+') {
                 clone.next(); // consume '+'
                 let mut hex = String::with_capacity(4);
-                for _ in 0..4 {
-                    match clone.peek() {
-                        Some(&ch) if ch.is_ascii_hexdigit() => {
-                            hex.push(clone.next().unwrap());
-                        }
-                        _ => break,
-                    }
+                while hex.len() < 4 {
+                    let Some(digit) = clone.next_if(char::is_ascii_hexdigit) else {
+                        break;
+                    };
+                    hex.push(digit);
                 }
                 if hex.len() == 4 {
                     if let Ok(codepoint) = u32::from_str_radix(&hex, 16) {
@@ -800,6 +796,451 @@ fn entity_block_name(doc: &Document, entity_handle: Handle, owner: Handle) -> Op
     None
 }
 
+/// The entities a text operation is limited to, beside its scope.
+struct TextFilter<'a> {
+    layer: Option<&'a str>,
+    handles: Option<Vec<Handle>>,
+    types: Option<Vec<String>>,
+    bounds: Option<[f64; 4]>,
+}
+
+impl<'a> TextFilter<'a> {
+    fn parse(req: &'a Value) -> Result<Self, Value> {
+        Ok(Self {
+            layer: req["layer"].as_str(),
+            handles: parse_handles_filter(req)?,
+            types: parse_types_filter(req),
+            bounds: parse_bounds_filter(req)?,
+        })
+    }
+
+    fn takes(&self, doc: &Document, entity: &EntityType) -> bool {
+        let common = entity.common();
+        if let Some(l) = self.layer {
+            if !common.layer.eq_ignore_ascii_case(l) {
+                return false;
+            }
+        }
+        if let Some(h_list) = &self.handles {
+            if !h_list.contains(&common.handle) {
+                return false;
+            }
+        }
+        if let Some(t_list) = &self.types {
+            if !t_list
+                .iter()
+                .any(|t| crate::app::automation::entity_type_matches(entity, t))
+            {
+                return false;
+            }
+        }
+        if let Some(b) = self.bounds {
+            let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
+            if max[0] < b[0] || max[1] < b[1] || min[0] > b[2] || min[1] > b[3] {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Where an audited text stands.
+#[derive(Clone, Copy)]
+struct TextPlace<'a> {
+    handle: Handle,
+    kind: &'a str,
+    layer: &'a str,
+    position: [f64; 3],
+    /// The tag, when the text is the value of a block attribute.
+    attribute: Option<&'a str>,
+}
+
+impl TextPlace<'_> {
+    fn record(&self) -> Value {
+        let mut record = json!({
+            "handle": format!("{:X}", self.handle.value()),
+            "type": self.kind,
+            "layer": self.layer,
+            "position": self.position,
+        });
+        if let Some(tag) = self.attribute {
+            record["attribute_tag"] = json!(tag);
+        }
+        record
+    }
+}
+
+/// A replacement `text_audit` tries without writing it.
+struct AuditPair {
+    matcher: TextMatcher,
+    find: String,
+    replace: String,
+    hits: usize,
+}
+
+/// A term `text_audit` looks for.
+struct AuditTerm {
+    matcher: TextMatcher,
+    term: String,
+    hits: usize,
+}
+
+/// The checks of a `text_audit` and what they found.
+struct TextAudit {
+    limit: usize,
+    pairs: Vec<AuditPair>,
+    terms: Vec<AuditTerm>,
+    /// Words the client knows to be right.
+    dictionary: Vec<TextMatcher>,
+    speller: Option<super::spellcheck::SystemSpeller>,
+    want_suggestions: bool,
+    occurrences: usize,
+    simulated_changes: Vec<Value>,
+    suspect_matches: Vec<Value>,
+    unrecognized_words: Vec<Value>,
+}
+
+impl TextAudit {
+    fn new(req: &Value, limit: usize) -> Self {
+        let match_case = req["match_case"].as_bool().unwrap_or(false);
+        let whole_word = req["whole_word"].as_bool().unwrap_or(false);
+        let ignore_accents = req["ignore_accents"].as_bool().unwrap_or(!match_case);
+        let list = |value: Option<&Value>| -> Vec<Value> {
+            value.and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        let words = |key: &str| -> Vec<String> {
+            list(req.get(key))
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|word| !word.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let pairs = list(req.get("pairs").or_else(|| req.get("dry_run_pairs")))
+            .iter()
+            .filter_map(|item| {
+                let find = item["find"].as_str().filter(|find| !find.is_empty())?.to_string();
+                Some(AuditPair {
+                    matcher: TextMatcher::new(find.clone(), match_case, whole_word, ignore_accents),
+                    find,
+                    replace: item["replace"].as_str().unwrap_or("").to_string(),
+                    hits: 0,
+                })
+            })
+            .collect();
+        let terms = words("check_terms")
+            .into_iter()
+            .map(|term| AuditTerm {
+                matcher: TextMatcher::new(term.clone(), match_case, whole_word, ignore_accents),
+                term,
+                hits: 0,
+            })
+            .collect();
+        let dictionary = words("dictionary")
+            .into_iter()
+            .map(|word| TextMatcher::new(word, false, true, true))
+            .collect();
+        let use_system_speller = req["system_spellcheck"]
+            .as_bool()
+            .or_else(|| req["use_system_speller"].as_bool())
+            .or_else(|| req["system_speller"].as_bool())
+            .unwrap_or(false);
+        Self {
+            limit,
+            pairs,
+            terms,
+            dictionary,
+            speller: use_system_speller
+                .then(|| super::spellcheck::SystemSpeller::new(req["language"].as_str())),
+            want_suggestions: req["suggest"].as_bool().unwrap_or(true),
+            occurrences: 0,
+            simulated_changes: Vec::new(),
+            suspect_matches: Vec::new(),
+            unrecognized_words: Vec::new(),
+        }
+    }
+
+    /// Tries every pair on a text, each on what the one before left when
+    /// `chained`. Returns whether one matched.
+    fn simulate_pairs(
+        &mut self,
+        place: &TextPlace<'_>,
+        text: &str,
+        chained: bool,
+        replace: impl Fn(&str, &TextMatcher, &str) -> (String, usize),
+    ) -> bool {
+        let mut current = text.to_string();
+        let mut matched = false;
+        for pair in &mut self.pairs {
+            let (after, count) = replace(&current, &pair.matcher, &pair.replace);
+            if count == 0 {
+                continue;
+            }
+            pair.hits += count;
+            self.occurrences += count;
+            matched = true;
+            if self.simulated_changes.len() < self.limit {
+                let mut change = place.record();
+                change["find"] = json!(pair.find);
+                change["replace"] = json!(pair.replace);
+                change["before"] = json!(current);
+                change["after"] = json!(after);
+                change["replaced"] = json!(count);
+                self.simulated_changes.push(change);
+            }
+            if chained {
+                current = after;
+            }
+        }
+        matched
+    }
+
+    fn check_terms(&mut self, place: &TextPlace<'_>, plain: &str, raw: &str) -> bool {
+        let mut matched = false;
+        for term in &mut self.terms {
+            if term.matcher.matches_text_or_raw(plain, raw) {
+                term.hits += 1;
+                matched = true;
+                if self.suspect_matches.len() < self.limit {
+                    let mut suspect = place.record();
+                    suspect["term"] = json!(term.term);
+                    suspect["plain_text"] = json!(plain);
+                    self.suspect_matches.push(suspect);
+                }
+            }
+        }
+        matched
+    }
+
+    /// Lists each word that is in neither the dictionary nor the speller.
+    fn check_spelling(&mut self, place: &TextPlace<'_>, plain: &str) -> bool {
+        if self.dictionary.is_empty() && self.speller.is_none() {
+            return false;
+        }
+        let mut matched = false;
+        for w in plain.split(|c: char| !c.is_alphabetic()) {
+            if w.len() < 3 || self.dictionary.iter().any(|dm| dm.matches(w)) {
+                continue;
+            }
+            let (is_system_valid, suggestions) = match &self.speller {
+                Some(speller) => speller.check_word(w, self.want_suggestions),
+                None => (false, Vec::new()),
+            };
+            if is_system_valid {
+                continue;
+            }
+            matched = true;
+            if self.unrecognized_words.len() < self.limit
+                && !self
+                    .unrecognized_words
+                    .iter()
+                    .any(|item| item["word"].as_str() == Some(w))
+            {
+                let mut item = json!({
+                    "word": w,
+                    "handle": format!("{:X}", place.handle.value()),
+                    "position": place.position,
+                });
+                if let Some(tag) = place.attribute {
+                    item["attribute_tag"] = json!(tag);
+                }
+                if !suggestions.is_empty() {
+                    item["suggestions"] = json!(suggestions);
+                }
+                self.unrecognized_words.push(item);
+            }
+        }
+        matched
+    }
+
+    fn report(self, entities_scanned: usize, entities_matched: usize) -> Value {
+        let unmatched_pairs: Vec<&String> = self
+            .pairs
+            .iter()
+            .filter(|pair| pair.hits == 0)
+            .map(|pair| &pair.find)
+            .collect();
+        let unmatched_check_terms: Vec<&String> = self
+            .terms
+            .iter()
+            .filter(|term| term.hits == 0)
+            .map(|term| &term.term)
+            .collect();
+        let speller_info = if let Some(speller) = &self.speller {
+            json!({
+                "enabled": true,
+                "available": speller.is_available(),
+                "backend": speller.backend_name(),
+                "language": speller.language(),
+            })
+        } else {
+            json!({
+                "enabled": false,
+                "available": false,
+                "backend": "none",
+                "language": null,
+            })
+        };
+        json!({
+            "ok": true,
+            "summary": {
+                "entities_scanned": entities_scanned,
+                "entities_matched": entities_matched,
+                "occurrences_matched": self.occurrences,
+                "pairs_total": self.pairs.len(),
+                "pairs_unmatched": unmatched_pairs.len(),
+                "check_terms_total": self.terms.len(),
+                "check_terms_found": self.terms.len() - unmatched_check_terms.len(),
+                "unrecognized_words_count": self.unrecognized_words.len(),
+            },
+            "system_speller": speller_info,
+            "unmatched_pairs": unmatched_pairs,
+            "unmatched_check_terms": unmatched_check_terms,
+            "simulated_changes": self.simulated_changes,
+            "suspect_matches": self.suspect_matches,
+            "unrecognized_words": self.unrecognized_words,
+        })
+    }
+}
+
+/// What a replace made of one text.
+struct TextEdit {
+    before: String,
+    after: String,
+    replaced: usize,
+}
+
+/// Runs every pair over a text, each on what the one before left. A dry run
+/// tries each on the text as it stands. `None` when nothing matched.
+fn replace_pairs(
+    text: &str,
+    matchers: &[(TextMatcher, String)],
+    dry_run: bool,
+    replace: impl Fn(&str, &TextMatcher, &str) -> (String, usize),
+) -> Option<TextEdit> {
+    let mut edit: Option<TextEdit> = None;
+    for (matcher, replacement) in matchers {
+        let current = match &edit {
+            Some(edit) if !dry_run => edit.after.as_str(),
+            _ => text,
+        };
+        let (after, count) = replace(current, matcher, replacement);
+        if count > 0 {
+            let replaced = edit.map_or(0, |edit| edit.replaced) + count;
+            edit = Some(TextEdit {
+                before: text.to_string(),
+                after,
+                replaced,
+            });
+        }
+    }
+    edit
+}
+
+/// Runs the pairs over the text of an entity and writes it, unless it is a dry
+/// run.
+fn replace_in_text(
+    entity: &mut EntityType,
+    matchers: &[(TextMatcher, String)],
+    replace_all: bool,
+    dry_run: bool,
+) -> Option<TextEdit> {
+    let plain = |text: &str, matcher: &TextMatcher, replacement: &str| {
+        matcher.replace_all_in(text, replacement, replace_all)
+    };
+    match entity {
+        EntityType::Text(text) => {
+            let edit = replace_pairs(&text.value, matchers, dry_run, |text, matcher, replacement| {
+                let (new_val, count) = plain(text, matcher, replacement);
+                if count > 0 {
+                    return (new_val, count);
+                }
+                // Check if matching decoded DXF escapes
+                let decoded = decode_dxf_escapes(text);
+                if matcher.matches(&decoded) {
+                    plain(&decoded, matcher, replacement)
+                } else {
+                    (new_val, 0)
+                }
+            })?;
+            if !dry_run {
+                text.value = edit.after.clone();
+            }
+            Some(edit)
+        }
+        EntityType::MText(mtext) => {
+            let edit = replace_pairs(&mtext.value, matchers, dry_run, |text, matcher, replacement| {
+                replace_mtext_safe(text, matcher, replacement, replace_all)
+            })?;
+            if !dry_run {
+                mtext.value = edit.after.clone();
+            }
+            Some(edit)
+        }
+        EntityType::AttributeDefinition(ad) => {
+            let edit = replace_pairs(&ad.default_value, matchers, dry_run, plain)?;
+            if !dry_run {
+                ad.default_value = edit.after.clone();
+            }
+            Some(edit)
+        }
+        EntityType::AttributeEntity(ae) => {
+            let edit = replace_pairs(ae.get_value(), matchers, dry_run, plain)?;
+            if !dry_run {
+                ae.set_value(edit.after.clone());
+            }
+            Some(edit)
+        }
+        EntityType::Dimension(dim) => {
+            let base = dim.base_mut();
+            if base.text.is_empty() {
+                return None;
+            }
+            let edit = replace_pairs(&base.text, matchers, dry_run, plain)?;
+            if !dry_run {
+                base.text = edit.after.clone();
+            }
+            Some(edit)
+        }
+        _ => None,
+    }
+}
+
+/// Runs the pairs over the attributes of an insert, lists every change and
+/// returns how many there were.
+fn replace_in_attributes(
+    insert: &mut document::entities::Insert,
+    matchers: &[(TextMatcher, String)],
+    replace_all: bool,
+    dry_run: bool,
+    changes_log: &mut Vec<Value>,
+) -> usize {
+    let handle = insert.common.handle;
+    let mut replaced = 0;
+    for attr in &mut insert.attributes {
+        for (matcher, replacement) in matchers {
+            let (new_val, count) =
+                matcher.replace_all_in(attr.get_value(), replacement, replace_all);
+            if count > 0 {
+                let old_val = attr.get_value().to_string();
+                if !dry_run {
+                    attr.set_value(new_val.clone());
+                }
+                replaced += count;
+                changes_log.push(json!({
+                    "handle": format!("{:X}", handle.value()),
+                    "type": "Insert",
+                    "attribute_tag": attr.tag,
+                    "before": old_val,
+                    "after": new_val,
+                    "replaced": count,
+                }));
+            }
+        }
+    }
+    replaced
+}
+
 impl OpenCADStudio {
     /// `text_search` — find text occurrences across active space entities, inserts,
     /// and block definitions with detailed machine-readable metadata.
@@ -817,10 +1258,7 @@ impl OpenCADStudio {
         let whole_word = req["whole_word"].as_bool().unwrap_or(false);
         let ignore_accents = req["ignore_accents"].as_bool().unwrap_or(!match_case);
         let scope = req["scope"].as_str().unwrap_or("all");
-        let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req)?;
-        let types_filter = parse_types_filter(req);
-        let bounds_filter = parse_bounds_filter(req)?;
+        let filter = TextFilter::parse(req)?;
         let limit = req["limit"].as_u64().unwrap_or(500).min(5000) as usize;
 
         let matcher = TextMatcher::new(find.to_string(), match_case, whole_word, ignore_accents);
@@ -852,36 +1290,8 @@ impl OpenCADStudio {
                 continue;
             }
 
-            // Layer filter
-            if let Some(l) = layer_filter {
-                if !common.layer.eq_ignore_ascii_case(l) {
-                    continue;
-                }
-            }
-
-            // Handle filter
-            if let Some(ref h_list) = handles_filter {
-                if !h_list.contains(&handle) {
-                    continue;
-                }
-            }
-
-            // Types filter
-            if let Some(ref t_list) = types_filter {
-                if !t_list
-                    .iter()
-                    .any(|t| crate::app::automation::entity_type_matches(entity, t))
-                {
-                    continue;
-                }
-            }
-
-            // Bounds filter
-            if let Some(b) = bounds_filter {
-                let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
-                if max[0] < b[0] || max[1] < b[1] || min[0] > b[2] || min[1] > b[3] {
-                    continue;
-                }
+            if !filter.takes(doc, entity) {
+                continue;
             }
 
             let block_name = entity_block_name(doc, handle, common.owner_handle);
@@ -962,344 +1372,68 @@ impl OpenCADStudio {
             self.active_tab
         };
 
-        let match_case = req["match_case"].as_bool().unwrap_or(false);
-        let whole_word = req["whole_word"].as_bool().unwrap_or(false);
-        let ignore_accents = req["ignore_accents"].as_bool().unwrap_or(!match_case);
         let scope = req["scope"].as_str().unwrap_or("all");
-        let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req)?;
-        let types_filter = parse_types_filter(req);
-        let bounds_filter = parse_bounds_filter(req)?;
+        let filter = TextFilter::parse(req)?;
         let limit = req["limit"].as_u64().unwrap_or(1000).min(10000) as usize;
-
-        // Parse dry-run replacement pairs if supplied
-        let mut pairs: Vec<(String, String)> = Vec::new();
-        let pairs_val = req.get("pairs").or_else(|| req.get("dry_run_pairs"));
-        if let Some(pair_array) = pairs_val.and_then(|v| v.as_array()) {
-            for item in pair_array {
-                let find = item["find"].as_str().unwrap_or("");
-                let replace = item["replace"].as_str().unwrap_or("");
-                if !find.is_empty() {
-                    pairs.push((find.to_string(), replace.to_string()));
-                }
-            }
-        }
-
-        // Parse check terms if supplied
-        let mut check_terms: Vec<String> = Vec::new();
-        if let Some(terms_array) = req.get("check_terms").and_then(|v| v.as_array()) {
-            for item in terms_array {
-                if let Some(t) = item.as_str() {
-                    if !t.is_empty() {
-                        check_terms.push(t.to_string());
-                    }
-                }
-            }
-        }
-
-        // Parse dictionary if supplied
-        let mut dictionary: Vec<String> = Vec::new();
-        if let Some(dict_array) = req.get("dictionary").and_then(|v| v.as_array()) {
-            for item in dict_array {
-                if let Some(w) = item.as_str() {
-                    if !w.is_empty() {
-                        dictionary.push(w.to_string());
-                    }
-                }
-            }
-        }
-
-        let pair_matchers: Vec<(TextMatcher, String)> = pairs
-            .iter()
-            .map(|(f, r)| {
-                (
-                    TextMatcher::new(f.clone(), match_case, whole_word, ignore_accents),
-                    r.clone(),
-                )
-            })
-            .collect();
-
-        let check_matchers: Vec<TextMatcher> = check_terms
-            .iter()
-            .map(|t| TextMatcher::new(t.clone(), match_case, whole_word, ignore_accents))
-            .collect();
-
-        let dict_matchers: Vec<TextMatcher> = dictionary
-            .iter()
-            .map(|w| TextMatcher::new(w.clone(), false, true, true))
-            .collect();
-
-        let use_system_speller = req["system_spellcheck"]
-            .as_bool()
-            .or_else(|| req["use_system_speller"].as_bool())
-            .or_else(|| req["system_speller"].as_bool())
-            .unwrap_or(false);
-        let language_param = req["language"].as_str();
-        let want_suggestions = req["suggest"].as_bool().unwrap_or(true);
-
-        let system_speller = if use_system_speller {
-            Some(super::spellcheck::SystemSpeller::new(language_param))
-        } else {
-            None
-        };
-
-        let mut pair_hit_counts = vec![0usize; pair_matchers.len()];
-        let mut check_hit_counts = vec![0usize; check_matchers.len()];
 
         let scene = &self.tabs[i].scene;
         let doc = &scene.session.document;
+        let mut audit = TextAudit::new(req, limit);
 
         let mut entities_scanned = 0usize;
         let mut entities_matched = 0usize;
-        let mut total_occurrences = 0usize;
-        let mut simulated_changes = Vec::new();
-        let mut suspect_matches = Vec::new();
-        let mut unrecognized_words = Vec::new();
-
         let scope = TextScope::new(scene, scope);
         for entity in doc.entities() {
-            let common = entity.common();
-            let handle = common.handle;
-
-            if !scope.takes(entity) {
+            if !scope.takes(entity) || !filter.takes(doc, entity) {
                 continue;
             }
-
-            if let Some(l) = layer_filter {
-                if !common.layer.eq_ignore_ascii_case(l) {
-                    continue;
-                }
-            }
-
-            if let Some(ref h_list) = handles_filter {
-                if !h_list.contains(&handle) {
-                    continue;
-                }
-            }
-
-            if let Some(ref t_list) = types_filter {
-                if !t_list
-                    .iter()
-                    .any(|t| crate::app::automation::entity_type_matches(entity, t))
-                {
-                    continue;
-                }
-            }
-
-            if let Some(b) = bounds_filter {
-                let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
-                if max[0] < b[0] || max[1] < b[1] || min[0] > b[2] || min[1] > b[3] {
-                    continue;
-                }
-            }
-
             let Some((raw_val, plain_text, pos)) = entity_text_info(entity, doc) else {
                 continue;
             };
 
             entities_scanned += 1;
-            let mut entity_had_match = false;
-
-            // 1. Dry run pairs simulation
-            if !pair_matchers.is_empty() {
-                match entity {
-                    EntityType::MText(_) => {
-                        let mut cur_raw = raw_val.clone();
-                        for (idx, (matcher, replacement)) in pair_matchers.iter().enumerate() {
-                            let (new_raw, count) =
-                                replace_mtext_safe(&cur_raw, matcher, replacement, true);
-                            if count > 0 {
-                                pair_hit_counts[idx] += count;
-                                total_occurrences += count;
-                                entity_had_match = true;
-                                if simulated_changes.len() < limit {
-                                    simulated_changes.push(json!({
-                                        "handle": format!("{:X}", handle.value()),
-                                        "type": "MText",
-                                        "layer": common.layer,
-                                        "position": pos,
-                                        "find": pairs[idx].0,
-                                        "replace": pairs[idx].1,
-                                        "before": cur_raw,
-                                        "after": new_raw.clone(),
-                                        "replaced": count,
-                                    }));
-                                }
-                                cur_raw = new_raw;
-                            }
-                        }
-                    }
-                    _ => {
-                        let mut cur_text = plain_text.clone();
-                        for (idx, (matcher, replacement)) in pair_matchers.iter().enumerate() {
-                            let (new_text, count) =
-                                matcher.replace_all_in(&cur_text, replacement, true);
-                            if count > 0 {
-                                pair_hit_counts[idx] += count;
-                                total_occurrences += count;
-                                entity_had_match = true;
-                                if simulated_changes.len() < limit {
-                                    simulated_changes.push(json!({
-                                        "handle": format!("{:X}", handle.value()),
-                                        "type": crate::entities::names::ui_name(entity),
-                                        "layer": common.layer,
-                                        "position": pos,
-                                        "find": pairs[idx].0,
-                                        "replace": pairs[idx].1,
-                                        "before": cur_text,
-                                        "after": new_text.clone(),
-                                        "replaced": count,
-                                    }));
-                                }
-                                cur_text = new_text;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Check terms
-            for (idx, matcher) in check_matchers.iter().enumerate() {
-                if matcher.matches_text_or_raw(&plain_text, &raw_val) {
-                    check_hit_counts[idx] += 1;
-                    entity_had_match = true;
-                    if suspect_matches.len() < limit {
-                        suspect_matches.push(json!({
-                            "handle": format!("{:X}", handle.value()),
-                            "type": crate::entities::names::ui_name(entity),
-                            "layer": common.layer,
-                            "position": pos,
-                            "term": check_terms[idx],
-                            "plain_text": plain_text,
-                        }));
-                    }
-                }
-            }
-
-            // 3. Dictionary & System Spell-check
-            if !dict_matchers.is_empty() || system_speller.is_some() {
-                for word in plain_text.split(|c: char| !c.is_alphabetic()) {
-                    let w = word.trim();
-                    if w.len() >= 3 {
-                        let in_agent_dict = dict_matchers.iter().any(|dm| dm.matches(w));
-                        if in_agent_dict {
-                            continue;
-                        }
-
-                        let (is_system_valid, suggestions) =
-                            if let Some(ref speller) = system_speller {
-                                speller.check_word(w, want_suggestions)
-                            } else {
-                                (false, Vec::new())
-                            };
-
-                        if !is_system_valid {
-                            entity_had_match = true;
-                            if unrecognized_words.len() < limit
-                                && !unrecognized_words
-                                    .iter()
-                                    .any(|item: &Value| item["word"].as_str() == Some(w))
-                            {
-                                let mut item = json!({
-                                    "word": w,
-                                    "handle": format!("{:X}", handle.value()),
-                                    "position": pos,
-                                });
-                                if !suggestions.is_empty() {
-                                    item["suggestions"] = json!(suggestions);
-                                }
-                                unrecognized_words.push(item);
-                            }
-                        }
-                    }
-                }
-            }
+            let place = TextPlace {
+                handle: entity.common().handle,
+                kind: crate::entities::names::ui_name(entity),
+                layer: &entity.common().layer,
+                position: pos,
+                attribute: None,
+            };
+            let mut entity_had_match = if matches!(entity, EntityType::MText(_)) {
+                let place = TextPlace {
+                    kind: "MText",
+                    ..place
+                };
+                audit.simulate_pairs(&place, &raw_val, true, |text, matcher, replacement| {
+                    replace_mtext_safe(text, matcher, replacement, true)
+                })
+            } else {
+                audit.simulate_pairs(&place, &plain_text, true, |text, matcher, replacement| {
+                    matcher.replace_all_in(text, replacement, true)
+                })
+            };
+            entity_had_match |= audit.check_terms(&place, &plain_text, &raw_val);
+            entity_had_match |= audit.check_spelling(&place, &plain_text);
 
             // Check Insert attributes
             if let EntityType::Insert(insert) = entity {
                 for attr in &insert.attributes {
                     let raw = attr.get_value();
                     let plain = decode_dxf_escapes(raw);
-
-                    for (idx, (matcher, replacement)) in pair_matchers.iter().enumerate() {
-                        let (new_text, count) = matcher.replace_all_in(&plain, replacement, true);
-                        if count > 0 {
-                            pair_hit_counts[idx] += count;
-                            total_occurrences += count;
-                            entity_had_match = true;
-                            if simulated_changes.len() < limit {
-                                simulated_changes.push(json!({
-                                    "handle": format!("{:X}", handle.value()),
-                                    "type": "Insert",
-                                    "attribute_tag": attr.tag,
-                                    "layer": common.layer,
-                                    "position": [insert.insert_point.x, insert.insert_point.y, insert.insert_point.z],
-                                    "find": pairs[idx].0,
-                                    "replace": pairs[idx].1,
-                                    "before": plain.clone(),
-                                    "after": new_text,
-                                    "replaced": count,
-                                }));
-                            }
-                        }
-                    }
-
-                    for (idx, matcher) in check_matchers.iter().enumerate() {
-                        if matcher.matches_text_or_raw(&plain, raw) {
-                            check_hit_counts[idx] += 1;
-                            entity_had_match = true;
-                            if suspect_matches.len() < limit {
-                                suspect_matches.push(json!({
-                                    "handle": format!("{:X}", handle.value()),
-                                    "type": "Insert",
-                                    "attribute_tag": attr.tag,
-                                    "layer": common.layer,
-                                    "position": [insert.insert_point.x, insert.insert_point.y, insert.insert_point.z],
-                                    "term": check_terms[idx],
-                                    "plain_text": plain,
-                                }));
-                            }
-                        }
-                    }
-
-                    if !dict_matchers.is_empty() || system_speller.is_some() {
-                        for word in plain.split(|c: char| !c.is_alphabetic()) {
-                            let w = word.trim();
-                            if w.len() >= 3 {
-                                let in_agent_dict = dict_matchers.iter().any(|dm| dm.matches(w));
-                                if in_agent_dict {
-                                    continue;
-                                }
-
-                                let (is_system_valid, suggestions) =
-                                    if let Some(ref speller) = system_speller {
-                                        speller.check_word(w, want_suggestions)
-                                    } else {
-                                        (false, Vec::new())
-                                    };
-
-                                if !is_system_valid {
-                                    entity_had_match = true;
-                                    if unrecognized_words.len() < limit
-                                        && !unrecognized_words
-                                            .iter()
-                                            .any(|item: &Value| item["word"].as_str() == Some(w))
-                                    {
-                                        let mut item = json!({
-                                            "word": w,
-                                            "handle": format!("{:X}", handle.value()),
-                                            "attribute_tag": attr.tag,
-                                            "position": [insert.insert_point.x, insert.insert_point.y, insert.insert_point.z],
-                                        });
-                                        if !suggestions.is_empty() {
-                                            item["suggestions"] = json!(suggestions);
-                                        }
-                                        unrecognized_words.push(item);
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    let at = insert.insert_point;
+                    let place = TextPlace {
+                        kind: "Insert",
+                        position: [at.x, at.y, at.z],
+                        attribute: Some(&attr.tag),
+                        ..place
+                    };
+                    // Each pair is tried on the value as it stands.
+                    entity_had_match |=
+                        audit.simulate_pairs(&place, &plain, false, |text, matcher, replacement| {
+                            matcher.replace_all_in(text, replacement, true)
+                        });
+                    entity_had_match |= audit.check_terms(&place, &plain, raw);
+                    entity_had_match |= audit.check_spelling(&place, &plain);
                 }
             }
 
@@ -1308,56 +1442,7 @@ impl OpenCADStudio {
             }
         }
 
-        // Unmatched pairs / queries
-        let unmatched_pairs: Vec<String> = pair_hit_counts
-            .iter()
-            .enumerate()
-            .filter(|(_, &count)| count == 0)
-            .map(|(idx, _)| pairs[idx].0.clone())
-            .collect();
-
-        let unmatched_check_terms: Vec<String> = check_hit_counts
-            .iter()
-            .enumerate()
-            .filter(|(_, &count)| count == 0)
-            .map(|(idx, _)| check_terms[idx].clone())
-            .collect();
-
-        let speller_info = if let Some(ref speller) = system_speller {
-            json!({
-                "enabled": true,
-                "available": speller.is_available(),
-                "backend": speller.backend_name(),
-                "language": speller.language(),
-            })
-        } else {
-            json!({
-                "enabled": false,
-                "available": false,
-                "backend": "none",
-                "language": null,
-            })
-        };
-
-        Ok(json!({
-            "ok": true,
-            "summary": {
-                "entities_scanned": entities_scanned,
-                "entities_matched": entities_matched,
-                "occurrences_matched": total_occurrences,
-                "pairs_total": pairs.len(),
-                "pairs_unmatched": unmatched_pairs.len(),
-                "check_terms_total": check_terms.len(),
-                "check_terms_found": check_terms.len() - unmatched_check_terms.len(),
-                "unrecognized_words_count": unrecognized_words.len(),
-            },
-            "system_speller": speller_info,
-            "unmatched_pairs": unmatched_pairs,
-            "unmatched_check_terms": unmatched_check_terms,
-            "simulated_changes": simulated_changes,
-            "suspect_matches": suspect_matches,
-            "unrecognized_words": unrecognized_words,
-        }))
+        Ok(audit.report(entities_scanned, entities_matched))
     }
 
     /// Execute text replace across candidates with single-transaction undo support.
@@ -1405,10 +1490,7 @@ impl OpenCADStudio {
         let dry_run = req["dry_run"].as_bool().unwrap_or(false);
         let replace_all = req["replace_all"].as_bool().unwrap_or(true);
         let scope = req["scope"].as_str().unwrap_or("all");
-        let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req)?;
-        let types_filter = parse_types_filter(req);
-        let bounds_filter = parse_bounds_filter(req)?;
+        let filter = TextFilter::parse(req)?;
 
         let matchers: Vec<(TextMatcher, String)> = pairs
             .into_iter()
@@ -1435,39 +1517,9 @@ impl OpenCADStudio {
             let scope = TextScope::new(scene, scope);
             let mut candidates = Vec::new();
             for entity in doc.entities() {
-                let common = entity.common();
-                let handle = common.handle;
-
-                if !scope.takes(entity) {
+                let handle = entity.common().handle;
+                if !scope.takes(entity) || !filter.takes(doc, entity) {
                     continue;
-                }
-
-                if let Some(l) = layer_filter {
-                    if !common.layer.eq_ignore_ascii_case(l) {
-                        continue;
-                    }
-                }
-
-                if let Some(ref h_list) = handles_filter {
-                    if !h_list.contains(&handle) {
-                        continue;
-                    }
-                }
-
-                if let Some(ref t_list) = types_filter {
-                    if !t_list
-                        .iter()
-                        .any(|t| crate::app::automation::entity_type_matches(entity, t))
-                    {
-                        continue;
-                    }
-                }
-
-                if let Some(b) = bounds_filter {
-                    let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
-                    if max[0] < b[0] || max[1] < b[1] || min[0] > b[2] || min[1] > b[3] {
-                        continue;
-                    }
                 }
 
                 if scene.is_layer_locked(handle) {
@@ -1486,152 +1538,23 @@ impl OpenCADStudio {
                 continue;
             };
 
-            let mut entity_replaced = 0;
-            let mut before_val = None;
-            let mut after_val = None;
-
-            match entity {
-                EntityType::Text(text) => {
-                    for (matcher, replacement) in &matchers {
-                        let (new_val, count) =
-                            matcher.replace_all_in(&text.value, replacement, replace_all);
-                        if count > 0 {
-                            if before_val.is_none() {
-                                before_val = Some(text.value.clone());
-                            }
-                            if !dry_run {
-                                text.value = new_val.clone();
-                            }
-                            entity_replaced += count;
-                            after_val = Some(new_val);
-                        } else {
-                            // Check if matching decoded DXF escapes
-                            let decoded = decode_dxf_escapes(&text.value);
-                            if matcher.matches(&decoded) {
-                                let (new_val, c) =
-                                    matcher.replace_all_in(&decoded, replacement, replace_all);
-                                if c > 0 {
-                                    if before_val.is_none() {
-                                        before_val = Some(text.value.clone());
-                                    }
-                                    if !dry_run {
-                                        text.value = new_val.clone();
-                                    }
-                                    entity_replaced += c;
-                                    after_val = Some(new_val);
-                                }
-                            }
-                        }
-                    }
+            if let EntityType::Insert(insert) = entity {
+                let replaced =
+                    replace_in_attributes(insert, &matchers, replace_all, dry_run, &mut changes_log);
+                if replaced > 0 {
+                    total_replaced += replaced;
+                    changed_handles.push(handle);
                 }
-                EntityType::MText(mtext) => {
-                    for (matcher, replacement) in &matchers {
-                        let (new_val, count) =
-                            replace_mtext_safe(&mtext.value, matcher, replacement, replace_all);
-                        if count > 0 {
-                            if before_val.is_none() {
-                                before_val = Some(mtext.value.clone());
-                            }
-                            if !dry_run {
-                                mtext.value = new_val.clone();
-                            }
-                            entity_replaced += count;
-                            after_val = Some(new_val);
-                        }
-                    }
-                }
-                EntityType::AttributeDefinition(ad) => {
-                    for (matcher, replacement) in &matchers {
-                        let (new_val, count) =
-                            matcher.replace_all_in(&ad.default_value, replacement, replace_all);
-                        if count > 0 {
-                            if before_val.is_none() {
-                                before_val = Some(ad.default_value.clone());
-                            }
-                            if !dry_run {
-                                ad.default_value = new_val.clone();
-                            }
-                            entity_replaced += count;
-                            after_val = Some(new_val);
-                        }
-                    }
-                }
-                EntityType::AttributeEntity(ae) => {
-                    for (matcher, replacement) in &matchers {
-                        let (new_val, count) =
-                            matcher.replace_all_in(ae.get_value(), replacement, replace_all);
-                        if count > 0 {
-                            if before_val.is_none() {
-                                before_val = Some(ae.get_value().to_string());
-                            }
-                            if !dry_run {
-                                ae.set_value(new_val.clone());
-                            }
-                            entity_replaced += count;
-                            after_val = Some(new_val);
-                        }
-                    }
-                }
-                EntityType::Dimension(dim) => {
-                    let base = dim.base_mut();
-                    if !base.text.is_empty() {
-                        for (matcher, replacement) in &matchers {
-                            let (new_val, count) =
-                                matcher.replace_all_in(&base.text, replacement, replace_all);
-                            if count > 0 {
-                                if before_val.is_none() {
-                                    before_val = Some(base.text.clone());
-                                }
-                                if !dry_run {
-                                    base.text = new_val.clone();
-                                }
-                                entity_replaced += count;
-                                after_val = Some(new_val);
-                            }
-                        }
-                    }
-                }
-                EntityType::Insert(insert) => {
-                    for attr in &mut insert.attributes {
-                        for (matcher, replacement) in &matchers {
-                            let (new_val, count) =
-                                matcher.replace_all_in(attr.get_value(), replacement, replace_all);
-                            if count > 0 {
-                                let old_val = attr.get_value().to_string();
-                                if !dry_run {
-                                    attr.set_value(new_val.clone());
-                                }
-                                total_replaced += count;
-                                changes_log.push(json!({
-                                    "handle": format!("{:X}", handle.value()),
-                                    "type": "Insert",
-                                    "attribute_tag": attr.tag,
-                                    "before": old_val,
-                                    "after": new_val,
-                                    "replaced": count,
-                                }));
-                                if !changed_handles.contains(&handle) {
-                                    changed_handles.push(handle);
-                                }
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-
-            if entity_replaced > 0 {
-                total_replaced += entity_replaced;
+            } else if let Some(edit) = replace_in_text(entity, &matchers, replace_all, dry_run) {
+                total_replaced += edit.replaced;
                 changes_log.push(json!({
                     "handle": format!("{:X}", handle.value()),
                     "type": crate::entities::names::ui_name(entity),
-                    "before": before_val,
-                    "after": after_val,
-                    "replaced": entity_replaced,
+                    "before": edit.before,
+                    "after": edit.after,
+                    "replaced": edit.replaced,
                 }));
-                if !changed_handles.contains(&handle) {
-                    changed_handles.push(handle);
-                }
+                changed_handles.push(handle);
             }
         }
 

@@ -724,13 +724,14 @@ mod tests {
         let tab = app.ribbon.tab_state("").0;
         let items = app
             .ribbon
-            .module_groups(&tab)
+            .module_groups(tab)
             .iter()
             .flat_map(|group| &group.tools)
             .find_map(|item| match item {
                 RibbonItem::Dropdown { id, items, .. }
                 | RibbonItem::LabeledDropdown { id, items, .. }
-                | RibbonItem::LargeDropdown { id, items, .. } => Some((*id, items.clone())),
+                | RibbonItem::LargeDropdown { id, items, .. }
+                | RibbonItem::MediumDropdown { id, items, .. } => Some((*id, items.clone())),
                 _ => None,
             });
         let (dropdown_id, items) = items.expect("the drop-down");
@@ -978,7 +979,7 @@ mod tests {
         .expect("edits");
         draft.cui.set_user(user);
         let _ = app.update(crate::ui::message::Message::Cui(
-            crate::ui::cui::Msg::Editor(Msg::Apply),
+            crate::ui::cui::Msg::Editor(Box::new(Msg::Apply)),
         ));
         let groups = app.dock_ui.dock.groups(DockSide::Left);
         assert!(groups.iter().any(|g| g.panels
@@ -1009,7 +1010,7 @@ mod tests {
             Msg::Ok,
         ] {
             let _ = app.update(crate::ui::message::Message::Cui(
-                crate::ui::cui::Msg::Editor(msg),
+                crate::ui::cui::Msg::Editor(Box::new(msg)),
             ));
         }
         assert!(!app.dock_panel_wanted(PanelId::Layers));

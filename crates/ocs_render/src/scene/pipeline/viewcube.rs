@@ -524,7 +524,6 @@ impl ViewCubeText {
         vp_w: u32,
         vp_h: u32,
         cube_px: u32,
-        _text_color: [f32; 4],
     ) {
         let (vw, vh) = (vp_w as f32, vp_h as f32);
         let cube_half = cube_px as f32 * VIEWCUBE_SCALE;
@@ -786,136 +785,35 @@ fn push_tri(
     is.extend_from_slice(&[base, base + 1, base + 2]);
 }
 
-pub fn build_geometry() -> (Vec<CubeVertex>, Vec<u32>) {
-    let (mut vs, mut is) = (Vec::<CubeVertex>::new(), Vec::<u32>::new());
-    push_quad(
-        [[-F, -F, E], [F, -F, E], [F, F, E], [-F, F, E]],
-        SURFACE_RGB,
-        FACE_TOP,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, F, -E], [F, F, -E], [F, -F, -E], [-F, -F, -E]],
-        SURFACE_RGB,
-        FACE_BOTTOM,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, -E, -F], [-F, -E, -F], [-F, -E, F], [F, -E, F]],
-        SURFACE_RGB,
-        FACE_FRONT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, E, -F], [F, E, -F], [F, E, F], [-F, E, F]],
-        SURFACE_RGB,
-        FACE_BACK,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[E, F, -F], [E, -F, -F], [E, -F, F], [E, F, F]],
-        SURFACE_RGB,
-        FACE_RIGHT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-E, -F, -F], [-E, F, -F], [-E, F, F], [-E, -F, F]],
-        SURFACE_RGB,
-        FACE_LEFT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, -F, E], [-F, -F, E], [-F, -E, F], [F, -E, F]],
-        SURFACE_RGB,
-        EDGE_TOP_FRONT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, F, E], [F, F, E], [F, E, F], [-F, E, F]],
-        SURFACE_RGB,
-        EDGE_TOP_BACK,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, F, E], [F, -F, E], [E, -F, F], [E, F, F]],
-        SURFACE_RGB,
-        EDGE_TOP_RIGHT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, -F, E], [-F, F, E], [-E, F, F], [-E, -F, F]],
-        SURFACE_RGB,
-        EDGE_TOP_LEFT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, -F, -E], [-F, -F, -E], [-F, -E, -F], [F, -E, -F]],
-        SURFACE_RGB,
-        EDGE_BOT_FRONT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, F, -E], [F, F, -E], [F, E, -F], [-F, E, -F]],
-        SURFACE_RGB,
-        EDGE_BOT_BACK,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, F, -E], [F, -F, -E], [E, -F, -F], [E, F, -F]],
-        SURFACE_RGB,
-        EDGE_BOT_RIGHT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, -F, -E], [-F, F, -E], [-E, F, -F], [-E, -F, -F]],
-        SURFACE_RGB,
-        EDGE_BOT_LEFT,
-        &mut vs,
-        &mut is,
-    );
+/// The faces and the chamfered edges, by corner and region.
+const CUBE_QUADS: [([[f32; 3]; 4], usize); 18] = [
+    ([[-F, -F, E], [F, -F, E], [F, F, E], [-F, F, E]], FACE_TOP),
+    ([[-F, F, -E], [F, F, -E], [F, -F, -E], [-F, -F, -E]], FACE_BOTTOM),
+    ([[F, -E, -F], [-F, -E, -F], [-F, -E, F], [F, -E, F]], FACE_FRONT),
+    ([[-F, E, -F], [F, E, -F], [F, E, F], [-F, E, F]], FACE_BACK),
+    ([[E, F, -F], [E, -F, -F], [E, -F, F], [E, F, F]], FACE_RIGHT),
+    ([[-E, -F, -F], [-E, F, -F], [-E, F, F], [-E, -F, F]], FACE_LEFT),
+    ([[F, -F, E], [-F, -F, E], [-F, -E, F], [F, -E, F]], EDGE_TOP_FRONT),
+    ([[-F, F, E], [F, F, E], [F, E, F], [-F, E, F]], EDGE_TOP_BACK),
+    ([[F, F, E], [F, -F, E], [E, -F, F], [E, F, F]], EDGE_TOP_RIGHT),
+    ([[-F, -F, E], [-F, F, E], [-E, F, F], [-E, -F, F]], EDGE_TOP_LEFT),
+    ([[F, -F, -E], [-F, -F, -E], [-F, -E, -F], [F, -E, -F]], EDGE_BOT_FRONT),
+    ([[-F, F, -E], [F, F, -E], [F, E, -F], [-F, E, -F]], EDGE_BOT_BACK),
+    ([[F, F, -E], [F, -F, -E], [E, -F, -F], [E, F, -F]], EDGE_BOT_RIGHT),
+    ([[-F, -F, -E], [-F, F, -E], [-E, F, -F], [-E, -F, -F]], EDGE_BOT_LEFT),
     // Side edges: diagonal chamfer strips connecting vertical face pairs.
     // Each strip spans from one face edge to the adjacent face edge — not flat in one plane.
-    push_quad(
-        [[F, -E, -F], [F, -E, F], [E, -F, F], [E, -F, -F]],
-        SURFACE_RGB,
-        EDGE_FRONT_RIGHT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, -E, F], [-F, -E, -F], [-E, -F, -F], [-E, -F, F]],
-        SURFACE_RGB,
-        EDGE_FRONT_LEFT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[F, E, F], [F, E, -F], [E, F, -F], [E, F, F]],
-        SURFACE_RGB,
-        EDGE_BACK_RIGHT,
-        &mut vs,
-        &mut is,
-    );
-    push_quad(
-        [[-F, E, F], [-F, E, -F], [-E, F, -F], [-E, F, F]],
-        SURFACE_RGB,
-        EDGE_BACK_LEFT,
-        &mut vs,
-        &mut is,
-    );
+    ([[F, -E, -F], [F, -E, F], [E, -F, F], [E, -F, -F]], EDGE_FRONT_RIGHT),
+    ([[-F, -E, F], [-F, -E, -F], [-E, -F, -F], [-E, -F, F]], EDGE_FRONT_LEFT),
+    ([[F, E, F], [F, E, -F], [E, F, -F], [E, F, F]], EDGE_BACK_RIGHT),
+    ([[-F, E, F], [-F, E, -F], [-E, F, -F], [-E, F, F]], EDGE_BACK_LEFT),
+];
+
+pub fn build_geometry() -> (Vec<CubeVertex>, Vec<u32>) {
+    let (mut vs, mut is) = (Vec::<CubeVertex>::new(), Vec::<u32>::new());
+    for (corners, region) in CUBE_QUADS {
+        push_quad(corners, SURFACE_RGB, region, &mut vs, &mut is);
+    }
     for &([sx, sy, sz], region) in &[
         ([1.0f32, 1.0, 1.0], CORNER_TBK_R), // sy=+1 → BACK direction
         ([-1.0, 1.0, 1.0], CORNER_TBK_L),
@@ -987,7 +885,7 @@ fn surface_edge_lines(vertices: &[CubeVertex], indices: &[u32]) -> Vec<LineVerte
     }
 
     let mut edges: HashMap<EdgeKey, ([f32; 3], [f32; 3], u32)> = HashMap::new();
-    for triangle in indices.chunks_exact(3) {
+    for triangle in indices.as_chunks::<3>().0 {
         let region = vertices[triangle[0] as usize].region_f.to_bits();
         for (a_index, b_index) in [
             (triangle[0], triangle[1]),
@@ -1097,6 +995,224 @@ pub struct ViewCubePipeline {
     text: ViewCubeText,
 }
 
+/// The faces of the cube and the ring.
+fn cube_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+        label: Some("vc.pipe"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[CubeVertex::desc()],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24PlusStencil8,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: viewcube_samples(),
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The edge lines over them.
+fn edge_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+        label: Some("vc.line_pipe"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("line_vs_main"),
+            buffers: &[LineVertex::desc()],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::LineList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth24PlusStencil8,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: viewcube_samples(),
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("line_fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// What lays the cube's own picture over the frame.
+struct Composite {
+    pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    bind_group: wgpu::BindGroup,
+    uniform_buffer: wgpu::Buffer,
+}
+
+impl Composite {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        resolve_view: &wgpu::TextureView,
+    ) -> Self {
+        let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
+            label: Some("vc.composite_shader"),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
+                "../../../../../src/shaders/viewcube_composite.wgsl"
+            ))),
+        });
+        let bind_group_layout =
+            crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
+                label: Some("vc.composite_bgl"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+        let uniform_buffer = super::gpu_upload::upload_buffer(
+            device,
+            queue,
+            "vc.composite_uniform",
+            &[1.0f32, 1.0, 1.0, 0.0],
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("vc.composite_sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vc.composite_bg"),
+            layout: &bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(resolve_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+            label: Some("vc.composite_layout"),
+            bind_group_layouts: &[&bind_group_layout].map(Some),
+            immediate_size: 0,
+        });
+        let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+            label: Some("vc.composite_pipe"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self { pipeline, bind_group_layout, sampler, bind_group, uniform_buffer }
+    }
+}
+
 impl ViewCubePipeline {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         crate::scene::pipeline::init_msaa_samples(device);
@@ -1202,186 +1318,9 @@ impl ViewCubePipeline {
         let init_size = Size::new(1, 1);
         let resolve_tex = create_resolve_texture(device, init_size, format);
         let resolve_view = resolve_tex.create_view(&wgpu::TextureViewDescriptor::default());
-        let pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-            label: Some("vc.pipe"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                buffers: &[CubeVertex::desc()],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24PlusStencil8,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: viewcube_samples(),
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let line_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-            label: Some("vc.line_pipe"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("line_vs_main"),
-                buffers: &[LineVertex::desc()],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::LineList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24PlusStencil8,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: viewcube_samples(),
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("line_fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let composite_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
-            label: Some("vc.composite_shader"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "../../../../../src/shaders/viewcube_composite.wgsl"
-            ))),
-        });
-        let composite_bind_group_layout =
-            crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
-                label: Some("vc.composite_bgl"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-        let composite_uniform_buffer = super::gpu_upload::upload_buffer(
-            device,
-            queue,
-            "vc.composite_uniform",
-            &[1.0f32, 1.0, 1.0, 0.0],
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        );
-        let composite_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("vc.composite_sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        let composite_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vc.composite_bg"),
-            layout: &composite_bind_group_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&resolve_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&composite_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: composite_uniform_buffer.as_entire_binding(),
-                },
-            ],
-        });
-        let composite_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
-            label: Some("vc.composite_layout"),
-            bind_group_layouts: &[&composite_bind_group_layout].map(Some),
-            immediate_size: 0,
-        });
-        let composite_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-            label: Some("vc.composite_pipe"),
-            layout: Some(&composite_layout),
-            vertex: wgpu::VertexState {
-                module: &composite_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                ..Default::default()
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &composite_shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = cube_pipeline(device, &layout, &shader, format);
+        let line_pipeline = edge_pipeline(device, &layout, &shader, format);
+        let composite = Composite::new(device, queue, format, &resolve_view);
         let text = ViewCubeText::new(device, queue, format);
         Self {
             pipeline,
@@ -1404,11 +1343,11 @@ impl ViewCubePipeline {
             alloc_size: Size::new(0, 0),
             targets: None,
             resolve_view,
-            composite_pipeline,
-            composite_bind_group_layout,
-            composite_sampler,
-            composite_bind_group,
-            composite_uniform_buffer,
+            composite_pipeline: composite.pipeline,
+            composite_bind_group_layout: composite.bind_group_layout,
+            composite_sampler: composite.sampler,
+            composite_bind_group: composite.bind_group,
+            composite_uniform_buffer: composite.uniform_buffer,
             surface_format: format,
             cube_px,
             text,
@@ -1424,7 +1363,7 @@ impl ViewCubePipeline {
         compass_rotation: Mat4,
         hover: Option<usize>,
         opacity: f32,
-        text_color: [f32; 4],
+        _text_color: [f32; 4],
     ) {
         let render_size = VIEWCUBE_RENDER_PX.ceil() as u32;
         queue.write_buffer(
@@ -1468,7 +1407,6 @@ impl ViewCubePipeline {
             render_size,
             render_size,
             self.cube_px,
-            text_color,
         );
     }
 

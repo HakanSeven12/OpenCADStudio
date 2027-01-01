@@ -199,7 +199,7 @@ impl<'a> LeaderText<'a> {
             context.column_width
         };
         MTextRenderOpts {
-            layer_color: self.layer_color.clone(),
+            layer_color: self.layer_color,
             value: &context.text_string,
             insertion: self.location,
             height: self.height as f32,
@@ -685,8 +685,10 @@ mod tests {
     /// in the font of [`bear_shx_drawing`], two of them 14 wide. Its context
     /// has a plane, as another program leaves it.
     fn label(document: &Document, value: &str, from_the_left: bool) -> MultiLeader {
-        let mut ml = MultiLeader::default();
-        ml.content_type = LeaderContentType::MText;
+        let mut ml = MultiLeader {
+            content_type: LeaderContentType::MText,
+            ..Default::default()
+        };
         let style = document
             .text_styles
             .get("BEAR")
@@ -698,9 +700,11 @@ mod tests {
         context.text_height = 8.0;
         context.landing_gap = 2.0;
         context.text_attachment_point = TextAttachmentPointType::TopLeft;
-        let mut root = LeaderRoot::default();
-        root.direction = Vector3::new(if from_the_left { 1.0 } else { -1.0 }, 0.0, 0.0);
-        root.landing_distance = 10.0;
+        let root = LeaderRoot {
+            direction: Vector3::new(if from_the_left { 1.0 } else { -1.0 }, 0.0, 0.0),
+            landing_distance: 10.0,
+            ..Default::default()
+        };
         context.leader_roots = vec![root];
         ml
     }
@@ -1104,8 +1108,10 @@ mod tests {
         ml.text_attachment_direction = TextAttachmentDirectionType::Vertical;
         let root = &mut ml.context.leader_roots[0];
         root.connection_point = Vector3::new(0.0, to, 0.0);
-        let mut line = document::entities::LeaderLine::default();
-        line.points = vec![Vector3::new(-20.0, 0.0, 0.0)];
+        let line = document::entities::LeaderLine {
+            points: vec![Vector3::new(-20.0, 0.0, 0.0)],
+            ..Default::default()
+        };
         root.lines = vec![line];
         end_leaders_at_connection(&mut ml);
         settle(&mut ml, &document);
@@ -1325,8 +1331,10 @@ mod tests {
         level.enable_landing = true;
         level.enable_dogleg = true;
         level.context.text_width = 20.0;
-        let mut line = document::entities::LeaderLine::default();
-        line.points = vec![Vector3::new(-20.0 * side, -15.0, 0.0)];
+        let line = document::entities::LeaderLine {
+            points: vec![Vector3::new(-20.0 * side, -15.0, 0.0)],
+            ..Default::default()
+        };
         level.context.leader_roots[0].lines = vec![line];
         settle(&mut level, &document);
         let plane = WorkingPlane::new(DVec3::new(100.0, 50.0, 25.0), axes.0.into(), axes.1.into());
@@ -1379,11 +1387,15 @@ mod tests {
         context.has_block_contents = true;
         context.block_content_location = Vector3::new(20.0, 5.0, 0.0);
         context.content_base_point = Vector3::new(16.0, 5.0, 0.0);
-        let mut root = document::entities::LeaderRoot::default();
-        root.connection_point = context.content_base_point;
-        root.direction = Vector3::new(1.0, 0.0, 0.0);
-        let mut line = document::entities::LeaderLine::default();
-        line.points = vec![Vector3::ZERO];
+        let mut root = document::entities::LeaderRoot {
+            connection_point: context.content_base_point,
+            direction: Vector3::new(1.0, 0.0, 0.0),
+            ..Default::default()
+        };
+        let line = document::entities::LeaderLine {
+            points: vec![Vector3::ZERO],
+            ..Default::default()
+        };
         root.lines = vec![line];
         context.leader_roots = vec![root];
         let plane = WorkingPlane::new(DVec3::new(100.0, 50.0, 25.0), x.into(), y.into());
@@ -1576,8 +1588,10 @@ mod tests {
         use crate::entities::object::GripMenuAction;
         use crate::entities::traits::Grippable;
         let mut ml = label(&bear_shx_drawing(), "BB", true);
-        let mut line = document::entities::LeaderLine::default();
-        line.points = vec![Vector3::new(-20.0, -15.0, 0.0)];
+        let line = document::entities::LeaderLine {
+            points: vec![Vector3::new(-20.0, -15.0, 0.0)],
+            ..Default::default()
+        };
         ml.context.leader_roots[0].lines = vec![line];
         let mut ml = placed(&ml, elevation());
         ml.apply_grip_menu(0, GripMenuAction::AddLeader);

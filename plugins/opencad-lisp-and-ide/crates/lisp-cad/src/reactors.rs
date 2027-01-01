@@ -325,7 +325,10 @@ fn reactions(list: &Value) -> Result<Vec<(String, Value)>, LispError> {
     let items = if list.is_nil() {
         Vec::new()
     } else {
-        list.to_vec().unwrap_or_default()
+        list.to_vec().ok_or_else(|| LispError::TypeError {
+            expected: "list of (event . callback) pairs",
+            actual: list.to_string(),
+        })?
     };
     items
         .into_iter()
@@ -424,7 +427,10 @@ pub fn register(env: &mut Env) {
                 let owners = if args[0].is_nil() {
                     Vec::new()
                 } else {
-                    args[0].to_vec().unwrap_or_default()
+                    args[0].to_vec().ok_or_else(|| LispError::TypeError {
+                        expected: "list of VLA-object owners",
+                        actual: args[0].to_string(),
+                    })?
                 };
                 if let Some(bad) = owners.iter().find(|o| owner_handle(o).is_none()) {
                     return Err(LispError::TypeError {
@@ -624,8 +630,13 @@ pub fn register(env: &mut Env) {
     });
     env.def_subr("VLR-OWNER-REMOVE", |args, _| {
         count(args, 2, 2, "2 (reactor owner)")?;
-        let h = owner_handle(&args[1]);
-        with_reactor(&args[0], |r| r.owners.retain(|o| owner_handle(o) != h))?;
+        let Some(h) = owner_handle(&args[1]) else {
+            return Err(LispError::TypeError {
+                expected: "VLA-object owner",
+                actual: args[1].to_string(),
+            });
+        };
+        with_reactor(&args[0], |r| r.owners.retain(|o| owner_handle(o) != Some(h)))?;
         Ok(args[1].clone())
     });
     env.def_subr("VLR-CURRENT-REACTION-NAME", |args, _| {
@@ -649,9 +660,18 @@ pub fn register(env: &mut Env) {
     });
     env.def_subr("VLR-PERS-RELEASE", |args, _| {
         count(args, 1, 1, "1 (reactor)")?;
+        reactor_id(&args[0])?;
         Ok(args[0].clone())
     });
-    env.def_subr("VLR-PERS-LIST", |_, _| Ok(Value::Nil));
+    env.def_subr("VLR-PERS-LIST", |args, _| {
+        count(args, 0, 1, "0 or 1 ([reactor])")?;
+        if let Some(arg) = args.first() {
+            if !arg.is_nil() {
+                reactor_id(arg)?;
+            }
+        }
+        Ok(Value::Nil)
+    });
 }
 
 fn bad_type(v: &Value) -> LispError {

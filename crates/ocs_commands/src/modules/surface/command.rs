@@ -3,8 +3,8 @@
 //! into one [`SurfaceRequest`] the app carries out with Solidcore.
 
 use crate::command::SelectionGathering;
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard};
 
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -236,12 +236,6 @@ impl SurfaceRequest {
     }
 }
 
-/// The texts commands took, offered next time like their values.
-fn remembered_texts() -> &'static Mutex<HashMap<(&'static str, &'static str), String>> {
-    static TEXTS: OnceLock<Mutex<HashMap<(&'static str, &'static str), String>>> = OnceLock::new();
-    TEXTS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 /// The entry of `choices` that `typed` names: the one equal to it, else the first that
 /// holds every word of it (case ignored).
 fn choose(choices: &[&'static str], typed: &str) -> Option<&'static str> {
@@ -254,26 +248,18 @@ fn choose(choices: &[&'static str], typed: &str) -> Option<&'static str> {
     }).copied()
 }
 
-/// The last value each command took for each key, offered next time.
-fn remembered() -> &'static Mutex<HashMap<(&'static str, &'static str), f64>> {
-    static VALUES: OnceLock<Mutex<HashMap<(&'static str, &'static str), f64>>> = OnceLock::new();
-    VALUES.get_or_init(|| Mutex::new(HashMap::new()))
+/// What the commands took last, by command and key: offered next time.
+struct Remembered {
+    values: BTreeMap<(&'static str, &'static str), f64>,
+    texts: BTreeMap<(&'static str, &'static str), String>,
 }
 
-fn remember(command: &'static str, key: &'static str, value: f64) {
-    remembered()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert((command, key), value);
-}
-
-fn recall(command: &'static str, key: &'static str, default: f64) -> f64 {
-    remembered()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&(command, key))
-        .copied()
-        .unwrap_or(default)
+fn remembered() -> MutexGuard<'static, Remembered> {
+    static LAST: Mutex<Remembered> = Mutex::new(Remembered {
+        values: BTreeMap::new(),
+        texts: BTreeMap::new(),
+    });
+    LAST.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A surface command running its steps.
@@ -366,24 +352,20 @@ impl SurfaceCommand {
     }
 
     fn set(&mut self, key: &'static str, value: f64) {
-        remember(self.request.command, key, value);
+        remembered().values.insert((self.request.command, key), value);
         self.request.values.insert(key, value);
     }
 
     fn set_text(&mut self, key: &'static str, text: String) {
-        remembered_texts()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert((self.request.command, key), text.clone());
+        remembered().texts.insert((self.request.command, key), text.clone());
         self.request.texts.insert(key, text);
     }
 
     /// The text an option holds: given, else remembered, else a choice's first entry.
     fn current_text(&self, opt: &Opt) -> String {
         self.request.texts.get(opt.key).cloned().or_else(|| {
-            remembered_texts()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
+            remembered()
+                .texts
                 .get(&(self.request.command, opt.key))
                 .cloned()
         }).or_else(|| match opt.kind {
@@ -398,7 +380,8 @@ impl SurfaceCommand {
             .values
             .get(key)
             .copied()
-            .unwrap_or_else(|| recall(self.request.command, key, default))
+            .or_else(|| remembered().values.get(&(self.request.command, key)).copied())
+            .unwrap_or(default)
     }
 }
 
@@ -660,6 +643,16 @@ impl CadCommand for SurfaceCommand {
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for SurfaceCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.request.command == "PLANESURF" && self.at == 1
     }
 }
 

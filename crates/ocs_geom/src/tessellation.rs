@@ -199,8 +199,7 @@ where
     fn refine<P, T>(
         point_at: &P,
         tangent_at: &T,
-        from: f64,
-        to: f64,
+        (from, to): (f64, f64),
         max_angle: f64,
         deviation: f64,
         depth: u32,
@@ -220,8 +219,7 @@ where
             refine(
                 point_at,
                 tangent_at,
-                from,
-                middle,
+                (from, middle),
                 max_angle,
                 deviation,
                 depth + 1,
@@ -230,8 +228,7 @@ where
             refine(
                 point_at,
                 tangent_at,
-                middle,
-                to,
+                (middle, to),
                 max_angle,
                 deviation,
                 depth + 1,
@@ -247,8 +244,7 @@ where
     refine(
         &point_at,
         &tangent_at,
-        0.0,
-        1.0,
+        (0.0, 1.0),
         max_angle,
         deviation,
         0,

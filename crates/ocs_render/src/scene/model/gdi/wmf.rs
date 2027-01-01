@@ -3,27 +3,20 @@
 // an embedded enhanced metafile (the form Office writes into OlePres000).
 
 use super::raster::{Canvas, Rgba};
-use super::{canvas_for_box, colorref, dib, text, Brush, Dc, Font, Obj, Pen, Rendered, Target};
-
-#[inline]
-fn u16_at(d: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes(d[o..o + 2].try_into().unwrap())
-}
-#[inline]
-fn i16_at(d: &[u8], o: usize) -> i16 {
-    i16::from_le_bytes(d[o..o + 2].try_into().unwrap())
-}
-#[inline]
-fn u32_at(d: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
-}
+use super::{
+    canvas_for_box, colorref, dib, i16_at, text, u16_at, u32_at, Brush, Dc, Font, Obj, Pen,
+    Rendered, Target,
+};
 
 const PLACEABLE_KEY: u32 = 0x9AC6_CDD7;
+
+/// Left, top, right and bottom in logical units.
+type Bounds = (f32, f32, f32, f32);
 
 /// Strip a placeable header if present. Returns `(records_region, bbox)` where
 /// the region starts at the standard WMF header and bbox is the placeable
 /// bounds (logical units), if any.
-fn strip_placeable(data: &[u8]) -> (&[u8], Option<(f32, f32, f32, f32)>) {
+fn strip_placeable(data: &[u8]) -> (&[u8], Option<Bounds>) {
     if data.len() >= 22 && u32_at(data, 0) == PLACEABLE_KEY {
         let l = i16_at(data, 6) as f32;
         let t = i16_at(data, 8) as f32;
@@ -117,6 +110,334 @@ impl Player {
                     canvas.stroke_polyline(&closed, w, self.dc.pen.color);
                 }
             }
+        }
+    }
+
+    /// Plays one record: its `func` number and parameters.
+    fn play(&mut self, canvas: &mut Canvas, func: u16, prm: &[u8]) {
+        match func {
+            0x020B if prm.len() >= 4 => {
+                self.dc.win_org = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32)
+            }
+            0x020C if prm.len() >= 4 => {
+                let (cx, cy) = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
+                if cx != 0.0 && cy != 0.0 {
+                    self.dc.win_ext = (cx, cy);
+                }
+            }
+            0x0201 if prm.len() >= 4 => self.dc.bk_color = colorref(u32_at(prm, 0)),
+            0x0102 if prm.len() >= 2 => self.dc.bk_mode = u16_at(prm, 0) as u32,
+            0x0209 if prm.len() >= 4 => self.dc.text_color = colorref(u32_at(prm, 0)),
+            0x012E if prm.len() >= 2 => self.dc.text_align = u16_at(prm, 0) as u32,
+            0x001E => self.dc.save(canvas),
+            0x0127 => self.dc.restore(canvas),
+            0x0416 if prm.len() >= 8 => {
+                let a = self.dc.to_canvas(i16_at(prm, 6) as f32, i16_at(prm, 4) as f32);
+                let b = self.dc.to_canvas(i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
+                let c = &mut canvas.clip;
+                c.0 = c.0.max(a[0].min(b[0]));
+                c.1 = c.1.max(a[1].min(b[1]));
+                c.2 = c.2.min(a[0].max(b[0]));
+                c.3 = c.3.min(a[1].max(b[1]));
+            }
+            0x0214 if prm.len() >= 4 => self.dc.pos = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32),
+            0x0213 | 0x0324 | 0x0325 | 0x0538 | 0x041B | 0x0418 | 0x061D => {
+                self.play_shape(canvas, func, prm)
+            }
+            0x02FA | 0x02FC | 0x02FB | 0x00F7 | 0x01F9 | 0x0142 | 0x06FF | 0x012D | 0x01F0 => {
+                self.play_object(func, prm)
+            }
+            0x0521 if prm.len() >= 2 => self.text_out(canvas, prm),
+            0x0A32 if prm.len() >= 8 => self.ext_text_out(canvas, prm),
+            0x0F43 | 0x0B41 | 0x0940 => self.play_bitmap(canvas, func, prm),
+            _ => {}
+        }
+    }
+
+    /// Lines, polygons, rectangles and ellipses.
+    fn play_shape(&mut self, canvas: &mut Canvas, func: u16, prm: &[u8]) {
+        match func {
+            0x0213 if prm.len() >= 4 => {
+                let to = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
+                if !self.dc.pen.null {
+                    let seg = self.map(&[[self.dc.pos.0, self.dc.pos.1], [to.0, to.1]]);
+                    let w = self.dc.pen_px();
+                    canvas.stroke_polyline(&seg, w, self.dc.pen.color);
+                }
+                self.dc.pos = to;
+            }
+            0x0324 | 0x0325 if prm.len() >= 2 => {
+                let n = u16_at(prm, 0) as usize;
+                if n == 0 || 2 + n * 4 > prm.len() {
+                    return;
+                }
+                let pts: Vec<[f32; 2]> = (0..n)
+                    .map(|i| [i16_at(prm, 2 + i * 4) as f32, i16_at(prm, 4 + i * 4) as f32])
+                    .collect();
+                if func == 0x0324 {
+                    self.fill_and_stroke(canvas, std::slice::from_ref(&pts));
+                } else if !self.dc.pen.null {
+                    let mapped = self.map(&pts);
+                    let w = self.dc.pen_px();
+                    canvas.stroke_polyline(&mapped, w, self.dc.pen.color);
+                }
+            }
+            0x0538 if prm.len() >= 2 => {
+                let n_polys = u16_at(prm, 0) as usize;
+                if n_polys == 0 || 2 + n_polys * 2 > prm.len() {
+                    return;
+                }
+                let mut rings = Vec::with_capacity(n_polys);
+                let mut pt_off = 2 + n_polys * 2;
+                for i in 0..n_polys {
+                    let c = u16_at(prm, 2 + i * 2) as usize;
+                    if pt_off + c * 4 > prm.len() {
+                        break;
+                    }
+                    rings.push(
+                        (0..c)
+                            .map(|j| {
+                                [
+                                    i16_at(prm, pt_off + j * 4) as f32,
+                                    i16_at(prm, pt_off + 2 + j * 4) as f32,
+                                ]
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    pt_off += c * 4;
+                }
+                self.fill_and_stroke(canvas, &rings);
+            }
+            0x041B | 0x0418 if prm.len() >= 8 => {
+                let (b, r, t, l) = (
+                    i16_at(prm, 0) as f32,
+                    i16_at(prm, 2) as f32,
+                    i16_at(prm, 4) as f32,
+                    i16_at(prm, 6) as f32,
+                );
+                let ring: Vec<[f32; 2]> = if func == 0x041B {
+                    vec![[l, t], [r, t], [r, b], [l, b]]
+                } else {
+                    let (cx, cy) = ((l + r) * 0.5, (t + b) * 0.5);
+                    let (rx, ry) = ((r - l) * 0.5, (b - t) * 0.5);
+                    (0..64)
+                        .map(|i| {
+                            let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                            [cx + rx * a.cos(), cy + ry * a.sin()]
+                        })
+                        .collect()
+                };
+                self.fill_and_stroke(canvas, std::slice::from_ref(&ring));
+            }
+            0x061D if prm.len() >= 12 => {
+                // META_PATBLT: brush fill of a rectangle.
+                let rop = u32_at(prm, 0);
+                let (h, w, y, x) = (
+                    i16_at(prm, 4) as f32,
+                    i16_at(prm, 6) as f32,
+                    i16_at(prm, 8) as f32,
+                    i16_at(prm, 10) as f32,
+                );
+                let color = match rop {
+                    0x00F0_0021 | 0x005A_0049 => Some(self.dc.brush.color),
+                    0x0000_0042 => Some(Rgba([0, 0, 0, 255])),
+                    0x00FF_0062 => Some(Rgba([255, 255, 255, 255])),
+                    _ => None,
+                };
+                if let Some(c) = color {
+                    let a = self.dc.to_canvas(x, y);
+                    let b = self.dc.to_canvas(x + w, y + h);
+                    canvas.fill_rect(
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[0].max(b[0]),
+                        a[1].max(b[1]),
+                        c,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The records that make, select and delete pens, brushes and fonts.
+    fn play_object(&mut self, func: u16, prm: &[u8]) {
+        match func {
+            0x02FA if prm.len() >= 10 => {
+                let style = u16_at(prm, 0);
+                self.create(Obj::Pen(Pen {
+                    color: colorref(u32_at(prm, 6)),
+                    width: i16_at(prm, 2) as f32,
+                    null: style & 0xF == 5,
+                }));
+            }
+            0x02FC if prm.len() >= 6 => {
+                let style = u16_at(prm, 0);
+                self.create(Obj::Brush(Brush {
+                    color: colorref(u32_at(prm, 2)),
+                    null: style == 1,
+                }));
+            }
+            0x02FB if prm.len() >= 18 => {
+                let mut name = String::new();
+                for &b in prm[18..].iter().take(32) {
+                    if b == 0 {
+                        break;
+                    }
+                    name.push(b as char);
+                }
+                self.create(Obj::Font(Font {
+                    height: i16_at(prm, 0) as f32,
+                    escapement: i16_at(prm, 4) as f32,
+                    facename: name,
+                    charset: prm[13],
+                    weight: i32::from(i16_at(prm, 8)),
+                    italic: prm[10] != 0,
+                    underline: prm[11] != 0,
+                    strikeout: prm[12] != 0,
+                }));
+            }
+            // Other object-creating records occupy a slot even when unused.
+            0x00F7 | 0x01F9 | 0x0142 | 0x06FF => self.create(Obj::Other),
+            0x012D if prm.len() >= 2 => self.select(u16_at(prm, 0)),
+            0x01F0 if prm.len() >= 2 => {
+                let i = u16_at(prm, 0) as usize;
+                if i < self.objects.len() {
+                    self.objects[i] = None;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// TEXTOUT.
+    fn text_out(&mut self, canvas: &mut Canvas, prm: &[u8]) {
+        let n = u16_at(prm, 0) as usize;
+        let str_end = 2 + n;
+        let padded = str_end + (str_end & 1);
+        if n == 0 || padded + 4 > prm.len() {
+            return;
+        }
+        let s = text::decode_ansi(&prm[2..str_end], &self.dc.font);
+        let y = i16_at(prm, padded) as f32;
+        let x = i16_at(prm, padded + 2) as f32;
+        text::draw_text(canvas, &mut self.dc, x, y, &s, None, None);
+    }
+
+    /// EXTTEXTOUT, with its optional rectangle and character advances.
+    fn ext_text_out(&mut self, canvas: &mut Canvas, prm: &[u8]) {
+        let y = i16_at(prm, 0) as f32;
+        let x = i16_at(prm, 2) as f32;
+        let n = u16_at(prm, 4) as usize;
+        let opts = u16_at(prm, 6);
+        let mut off = 8;
+        let mut opaque = None;
+        if opts & 0x0006 != 0 && prm.len() >= off + 8 {
+            let rect = [
+                i16_at(prm, off) as f32,
+                i16_at(prm, off + 2) as f32,
+                i16_at(prm, off + 4) as f32,
+                i16_at(prm, off + 6) as f32,
+            ];
+            if opts & 0x0002 != 0 {
+                opaque = Some(rect);
+            }
+            off += 8;
+        }
+        if n == 0 || off + n > prm.len() {
+            return;
+        }
+        let s = text::decode_ansi(&prm[off..off + n], &self.dc.font);
+        let str_pad = n + (n & 1);
+        let dx_off = off + str_pad;
+        let dx: Option<Vec<f32>> = if dx_off + n * 2 <= prm.len() {
+            Some((0..n).map(|i| i16_at(prm, dx_off + i * 2) as f32).collect())
+        } else {
+            None
+        };
+        text::draw_text(canvas, &mut self.dc, x, y, &s, dx.as_deref(), opaque);
+    }
+
+    /// The bitmap transfers.
+    fn play_bitmap(&mut self, canvas: &mut Canvas, func: u16, prm: &[u8]) {
+        match func {
+            0x0F43 if prm.len() >= 22 => {
+                let (sh, sw, sy, sx) = (
+                    i16_at(prm, 6) as f32,
+                    i16_at(prm, 8) as f32,
+                    i16_at(prm, 10) as f32,
+                    i16_at(prm, 12) as f32,
+                );
+                let (dh, dw, dy, dx) = (
+                    i16_at(prm, 14) as f32,
+                    i16_at(prm, 16) as f32,
+                    i16_at(prm, 18) as f32,
+                    i16_at(prm, 20) as f32,
+                );
+                blit_dib(
+                    canvas,
+                    &self.dc,
+                    &prm[22..],
+                    dx,
+                    dy,
+                    dw,
+                    dh,
+                    sx,
+                    sy,
+                    sw,
+                    sh,
+                );
+            }
+            0x0B41 if prm.len() >= 20 => {
+                let (sh, sw, sy, sx) = (
+                    i16_at(prm, 4) as f32,
+                    i16_at(prm, 6) as f32,
+                    i16_at(prm, 8) as f32,
+                    i16_at(prm, 10) as f32,
+                );
+                let (dh, dw, dy, dx) = (
+                    i16_at(prm, 12) as f32,
+                    i16_at(prm, 14) as f32,
+                    i16_at(prm, 16) as f32,
+                    i16_at(prm, 18) as f32,
+                );
+                blit_dib(
+                    canvas,
+                    &self.dc,
+                    &prm[20..],
+                    dx,
+                    dy,
+                    dw,
+                    dh,
+                    sx,
+                    sy,
+                    sw,
+                    sh,
+                );
+            }
+            0x0940 if prm.len() >= 16 => {
+                let (sy, sx) = (i16_at(prm, 4) as f32, i16_at(prm, 6) as f32);
+                let (dh, dw, dy, dx) = (
+                    i16_at(prm, 8) as f32,
+                    i16_at(prm, 10) as f32,
+                    i16_at(prm, 12) as f32,
+                    i16_at(prm, 14) as f32,
+                );
+                blit_dib(
+                    canvas,
+                    &self.dc,
+                    &prm[16..],
+                    dx,
+                    dy,
+                    dw,
+                    dh,
+                    sx,
+                    sy,
+                    dw,
+                    dh,
+                );
+            }
+            _ => {}
         }
     }
 }
@@ -218,296 +539,7 @@ pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> 
         d: data,
         off: first,
     }) {
-        match func {
-            0x020B if prm.len() >= 4 => {
-                p.dc.win_org = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32)
-            }
-            0x020C if prm.len() >= 4 => {
-                let (cx, cy) = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
-                if cx != 0.0 && cy != 0.0 {
-                    p.dc.win_ext = (cx, cy);
-                }
-            }
-            0x0201 if prm.len() >= 4 => p.dc.bk_color = colorref(u32_at(prm, 0)),
-            0x0102 if prm.len() >= 2 => p.dc.bk_mode = u16_at(prm, 0) as u32,
-            0x0209 if prm.len() >= 4 => p.dc.text_color = colorref(u32_at(prm, 0)),
-            0x012E if prm.len() >= 2 => p.dc.text_align = u16_at(prm, 0) as u32,
-            0x001E => p.dc.save(&canvas),
-            0x0127 => p.dc.restore(&mut canvas),
-            0x0416 if prm.len() >= 8 => {
-                let a = p.dc.to_canvas(i16_at(prm, 6) as f32, i16_at(prm, 4) as f32);
-                let b = p.dc.to_canvas(i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
-                let c = &mut canvas.clip;
-                c.0 = c.0.max(a[0].min(b[0]));
-                c.1 = c.1.max(a[1].min(b[1]));
-                c.2 = c.2.min(a[0].max(b[0]));
-                c.3 = c.3.min(a[1].max(b[1]));
-            }
-            0x0214 if prm.len() >= 4 => p.dc.pos = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32),
-            0x0213 if prm.len() >= 4 => {
-                let to = (i16_at(prm, 2) as f32, i16_at(prm, 0) as f32);
-                if !p.dc.pen.null {
-                    let seg = p.map(&[[p.dc.pos.0, p.dc.pos.1], [to.0, to.1]]);
-                    let w = p.dc.pen_px();
-                    canvas.stroke_polyline(&seg, w, p.dc.pen.color);
-                }
-                p.dc.pos = to;
-            }
-            0x0324 | 0x0325 if prm.len() >= 2 => {
-                let n = u16_at(prm, 0) as usize;
-                if n == 0 || 2 + n * 4 > prm.len() {
-                    continue;
-                }
-                let pts: Vec<[f32; 2]> = (0..n)
-                    .map(|i| [i16_at(prm, 2 + i * 4) as f32, i16_at(prm, 4 + i * 4) as f32])
-                    .collect();
-                if func == 0x0324 {
-                    p.fill_and_stroke(&mut canvas, std::slice::from_ref(&pts));
-                } else if !p.dc.pen.null {
-                    let mapped = p.map(&pts);
-                    let w = p.dc.pen_px();
-                    canvas.stroke_polyline(&mapped, w, p.dc.pen.color);
-                }
-            }
-            0x0538 if prm.len() >= 2 => {
-                let n_polys = u16_at(prm, 0) as usize;
-                if n_polys == 0 || 2 + n_polys * 2 > prm.len() {
-                    continue;
-                }
-                let mut rings = Vec::with_capacity(n_polys);
-                let mut pt_off = 2 + n_polys * 2;
-                for i in 0..n_polys {
-                    let c = u16_at(prm, 2 + i * 2) as usize;
-                    if pt_off + c * 4 > prm.len() {
-                        break;
-                    }
-                    rings.push(
-                        (0..c)
-                            .map(|j| {
-                                [
-                                    i16_at(prm, pt_off + j * 4) as f32,
-                                    i16_at(prm, pt_off + 2 + j * 4) as f32,
-                                ]
-                            })
-                            .collect::<Vec<_>>(),
-                    );
-                    pt_off += c * 4;
-                }
-                p.fill_and_stroke(&mut canvas, &rings);
-            }
-            0x041B | 0x0418 if prm.len() >= 8 => {
-                let (b, r, t, l) = (
-                    i16_at(prm, 0) as f32,
-                    i16_at(prm, 2) as f32,
-                    i16_at(prm, 4) as f32,
-                    i16_at(prm, 6) as f32,
-                );
-                let ring: Vec<[f32; 2]> = if func == 0x041B {
-                    vec![[l, t], [r, t], [r, b], [l, b]]
-                } else {
-                    let (cx, cy) = ((l + r) * 0.5, (t + b) * 0.5);
-                    let (rx, ry) = ((r - l) * 0.5, (b - t) * 0.5);
-                    (0..64)
-                        .map(|i| {
-                            let a = i as f32 / 64.0 * std::f32::consts::TAU;
-                            [cx + rx * a.cos(), cy + ry * a.sin()]
-                        })
-                        .collect()
-                };
-                p.fill_and_stroke(&mut canvas, std::slice::from_ref(&ring));
-            }
-            0x061D if prm.len() >= 12 => {
-                // META_PATBLT: brush fill of a rectangle.
-                let rop = u32_at(prm, 0);
-                let (h, w, y, x) = (
-                    i16_at(prm, 4) as f32,
-                    i16_at(prm, 6) as f32,
-                    i16_at(prm, 8) as f32,
-                    i16_at(prm, 10) as f32,
-                );
-                let color = match rop {
-                    0x00F0_0021 | 0x005A_0049 => Some(p.dc.brush.color),
-                    0x0000_0042 => Some(Rgba([0, 0, 0, 255])),
-                    0x00FF_0062 => Some(Rgba([255, 255, 255, 255])),
-                    _ => None,
-                };
-                if let Some(c) = color {
-                    let a = p.dc.to_canvas(x, y);
-                    let b = p.dc.to_canvas(x + w, y + h);
-                    canvas.fill_rect(
-                        a[0].min(b[0]),
-                        a[1].min(b[1]),
-                        a[0].max(b[0]),
-                        a[1].max(b[1]),
-                        c,
-                    );
-                }
-            }
-            0x02FA if prm.len() >= 10 => {
-                let style = u16_at(prm, 0);
-                p.create(Obj::Pen(Pen {
-                    color: colorref(u32_at(prm, 6)),
-                    width: i16_at(prm, 2) as f32,
-                    null: style & 0xF == 5,
-                }));
-            }
-            0x02FC if prm.len() >= 6 => {
-                let style = u16_at(prm, 0);
-                p.create(Obj::Brush(Brush {
-                    color: colorref(u32_at(prm, 2)),
-                    null: style == 1,
-                }));
-            }
-            0x02FB if prm.len() >= 18 => {
-                let mut name = String::new();
-                for &b in prm[18..].iter().take(32) {
-                    if b == 0 {
-                        break;
-                    }
-                    name.push(b as char);
-                }
-                p.create(Obj::Font(Font {
-                    height: i16_at(prm, 0) as f32,
-                    escapement: i16_at(prm, 4) as f32,
-                    facename: name,
-                    charset: prm[13],
-                    weight: i32::from(i16_at(prm, 8)),
-                    italic: prm[10] != 0,
-                    underline: prm[11] != 0,
-                    strikeout: prm[12] != 0,
-                }));
-            }
-            // Other object-creating records occupy a slot even when unused.
-            0x00F7 | 0x01F9 | 0x0142 | 0x06FF => p.create(Obj::Other),
-            0x012D if prm.len() >= 2 => p.select(u16_at(prm, 0)),
-            0x01F0 if prm.len() >= 2 => {
-                let i = u16_at(prm, 0) as usize;
-                if i < p.objects.len() {
-                    p.objects[i] = None;
-                }
-            }
-            0x0521 if prm.len() >= 2 => {
-                let n = u16_at(prm, 0) as usize;
-                let str_end = 2 + n;
-                let padded = str_end + (str_end & 1);
-                if n == 0 || padded + 4 > prm.len() {
-                    continue;
-                }
-                let s = text::decode_ansi(&prm[2..str_end], &p.dc.font);
-                let y = i16_at(prm, padded) as f32;
-                let x = i16_at(prm, padded + 2) as f32;
-                text::draw_text(&mut canvas, &mut p.dc, x, y, &s, None, None);
-            }
-            0x0A32 if prm.len() >= 8 => {
-                let y = i16_at(prm, 0) as f32;
-                let x = i16_at(prm, 2) as f32;
-                let n = u16_at(prm, 4) as usize;
-                let opts = u16_at(prm, 6);
-                let mut off = 8;
-                let mut opaque = None;
-                if opts & 0x0006 != 0 && prm.len() >= off + 8 {
-                    let rect = [
-                        i16_at(prm, off) as f32,
-                        i16_at(prm, off + 2) as f32,
-                        i16_at(prm, off + 4) as f32,
-                        i16_at(prm, off + 6) as f32,
-                    ];
-                    if opts & 0x0002 != 0 {
-                        opaque = Some(rect);
-                    }
-                    off += 8;
-                }
-                if n == 0 || off + n > prm.len() {
-                    continue;
-                }
-                let s = text::decode_ansi(&prm[off..off + n], &p.dc.font);
-                let str_pad = n + (n & 1);
-                let dx_off = off + str_pad;
-                let dx: Option<Vec<f32>> = if dx_off + n * 2 <= prm.len() {
-                    Some((0..n).map(|i| i16_at(prm, dx_off + i * 2) as f32).collect())
-                } else {
-                    None
-                };
-                text::draw_text(&mut canvas, &mut p.dc, x, y, &s, dx.as_deref(), opaque);
-            }
-            0x0F43 if prm.len() >= 22 => {
-                let (sh, sw, sy, sx) = (
-                    i16_at(prm, 6) as f32,
-                    i16_at(prm, 8) as f32,
-                    i16_at(prm, 10) as f32,
-                    i16_at(prm, 12) as f32,
-                );
-                let (dh, dw, dy, dx) = (
-                    i16_at(prm, 14) as f32,
-                    i16_at(prm, 16) as f32,
-                    i16_at(prm, 18) as f32,
-                    i16_at(prm, 20) as f32,
-                );
-                blit_dib(
-                    &mut canvas,
-                    &p.dc,
-                    &prm[22..],
-                    dx,
-                    dy,
-                    dw,
-                    dh,
-                    sx,
-                    sy,
-                    sw,
-                    sh,
-                );
-            }
-            0x0B41 if prm.len() >= 20 => {
-                let (sh, sw, sy, sx) = (
-                    i16_at(prm, 4) as f32,
-                    i16_at(prm, 6) as f32,
-                    i16_at(prm, 8) as f32,
-                    i16_at(prm, 10) as f32,
-                );
-                let (dh, dw, dy, dx) = (
-                    i16_at(prm, 12) as f32,
-                    i16_at(prm, 14) as f32,
-                    i16_at(prm, 16) as f32,
-                    i16_at(prm, 18) as f32,
-                );
-                blit_dib(
-                    &mut canvas,
-                    &p.dc,
-                    &prm[20..],
-                    dx,
-                    dy,
-                    dw,
-                    dh,
-                    sx,
-                    sy,
-                    sw,
-                    sh,
-                );
-            }
-            0x0940 if prm.len() >= 16 => {
-                let (sy, sx) = (i16_at(prm, 4) as f32, i16_at(prm, 6) as f32);
-                let (dh, dw, dy, dx) = (
-                    i16_at(prm, 8) as f32,
-                    i16_at(prm, 10) as f32,
-                    i16_at(prm, 12) as f32,
-                    i16_at(prm, 14) as f32,
-                );
-                blit_dib(
-                    &mut canvas,
-                    &p.dc,
-                    &prm[16..],
-                    dx,
-                    dy,
-                    dw,
-                    dh,
-                    sx,
-                    sy,
-                    dw,
-                    dh,
-                );
-            }
-            _ => {}
-        }
+        p.play(&mut canvas, func, prm);
     }
 
     Some(

@@ -77,4 +77,22 @@ fn colour_dialogs_give_what_was_chosen() {
         run("(vl-catch-all-error-p (vl-catch-all-apply 'acad_truecolordlg '((8 . \"0\"))))"),
         "T"
     );
+    // Color book pair (430 . "Book$Color") is accepted; non-string 430 value is rejected.
+    assert_eq!(
+        run("(acad_truecolordlg '(430 . \"RAL CLASSIC$RAL 1000\"))"),
+        "((62 . 5) (420 . 16744448))"
+    );
+    assert_eq!(
+        run("(vl-catch-all-error-p (vl-catch-all-apply 'acad_truecolordlg '((430 . 123))))"),
+        "T"
+    );
+    // alert requires a string argument; start_list rejects operation codes outside 1..=3.
+    assert_eq!(
+        run("(vl-catch-all-error-p (vl-catch-all-apply 'alert '(123)))"),
+        "T"
+    );
+    assert_eq!(
+        run("(vl-catch-all-error-p (vl-catch-all-apply 'start_list '(\"k\" 4)))"),
+        "T"
+    );
 }

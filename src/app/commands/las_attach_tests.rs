@@ -85,8 +85,8 @@ pub(super) fn drawn(app: &OpenCADStudio) -> ([[f64; 3]; 2], Vec<[u8; 4]>) {
         point_cloud::placed(document, data, [255; 3], None, &[], None).expect("points drawn");
     let mut span = [[f64::MAX; 3], [f64::MIN; 3]];
     for point in &placed.instances {
-        for k in 0..3 {
-            let at = f64::from(point.pos[k]) + f64::from(point.pos_low[k]);
+        for (k, (&pos, &low)) in point.pos.iter().zip(&point.pos_low).enumerate() {
+            let at = f64::from(pos) + f64::from(low);
             span[0][k] = span[0][k].min(at);
             span[1][k] = span[1][k].max(at);
         }
@@ -537,4 +537,129 @@ fn a_file_cut_short_is_refused() {
         );
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// A flight, a number of millimetres higher, written as `name` in `folder`.
+fn flight_above(folder: &std::path::Path, name: &str, up: i32) -> std::path::PathBuf {
+    let mut file = flight();
+    for point in &mut file.points {
+        point.at[2] += up;
+    }
+    let path = folder.join(name);
+    std::fs::write(&path, file.bytes()).expect("the scan");
+    path
+}
+
+fn saved(app: &mut OpenCADStudio, path: &std::path::Path) {
+    let reply = app.automation_op(&serde_json::json!({ "op": "save", "path": path }).to_string());
+    assert_eq!(reply["ok"], true, "{reply}");
+}
+
+/// The path stored for the scan of the current drawing, and the file read for it.
+fn scan(app: &OpenCADStudio) -> (String, Option<std::path::PathBuf>) {
+    let (document, _, data) = cloud(app);
+    let stored = point_cloud::definition(document, data).expect("its definition").source_filename.clone();
+    (stored, point_cloud::resolve_source(document, data).map(|found| found.canonicalize().expect("a file")))
+}
+
+/// A folder with a scan `same.las` and a drawing beside it that shows it.
+fn drawing_beside_its_scan(up: i32) -> (tempfile::TempDir, std::path::PathBuf) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = flight_above(folder.path(), "same.las", up);
+    let drawing = folder.path().join("survey.dwg");
+    let mut app = new_app();
+    attach(&mut app, "-POINTCLOUDATTACH", &path);
+    saved(&mut app, &drawing);
+    assert_eq!(scan(&app).0.trim_start_matches(['.', '\\']), "same.las");
+    (folder, drawing)
+}
+
+/// Opens a drawing in a tab of its own, and finds its files as opening it in
+/// the window does.
+fn open_beside(app: &mut OpenCADStudio, drawing: &std::path::Path) -> usize {
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::New));
+    let reply = app.automation_op(&serde_json::json!({ "op": "open", "path": drawing }).to_string());
+    assert_eq!(reply["ok"], true, "{reply}");
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    crate::io::xref::register_underlay_sources(document, drawing.parent().expect("its folder"));
+    app.active_tab
+}
+
+fn file_in(folder: &tempfile::TempDir) -> std::path::PathBuf {
+    folder.path().join("same.las").canonicalize().expect("the scan")
+}
+
+#[test]
+fn each_open_drawing_reads_the_scan_beside_it() {
+    let (one, two) = (drawing_beside_its_scan(0), drawing_beside_its_scan(7000));
+    let mut app = new_app();
+    let first = open_beside(&mut app, &one.1);
+    let before = drawn(&app).0;
+    let second = open_beside(&mut app, &two.1);
+    assert_ne!(first, second);
+    assert_eq!(scan(&app).1, Some(file_in(&two.0)));
+    app.active_tab = first;
+    assert_eq!(scan(&app).1, Some(file_in(&one.0)), "the first drawing reads the scan of the second");
+    assert_eq!(drawn(&app).0, before);
+}
+
+/// A scan that is gone is not found: another drawing's is no stand-in.
+#[test]
+fn a_drawing_without_its_scan_takes_no_other() {
+    let (one, two) = (drawing_beside_its_scan(0), drawing_beside_its_scan(7000));
+    std::fs::remove_file(two.0.path().join("same.las")).expect("its own scan");
+    let mut app = new_app();
+    open_beside(&mut app, &one.1);
+    open_beside(&mut app, &two.1);
+    assert_eq!(scan(&app).1, None);
+}
+
+/// Two drawings of one folder, and one in another folder that names the same
+/// file, share the scan.
+#[test]
+fn drawings_that_name_one_scan_share_it() {
+    let (folder, drawing) = drawing_beside_its_scan(0);
+    let (copy, below) = (folder.path().join("copy.dwg"), folder.path().join("below"));
+    std::fs::copy(&drawing, &copy).expect("a copy");
+    std::fs::create_dir(&below).expect("a folder");
+    let mut app = new_app();
+    let first = open_beside(&mut app, &drawing);
+    let second = open_beside(&mut app, &copy);
+    saved(&mut app, &below.join("moved.dwg"));
+    assert!(scan(&app).0.starts_with(".."), "{}", scan(&app).0);
+    for tab in [first, second] {
+        app.active_tab = tab;
+        assert_eq!(scan(&app).1, Some(file_in(&folder)));
+    }
+}
+
+/// A scan attached by its name alone is the one that was chosen, before the
+/// drawing is saved and after it, whatever another drawing calls its own.
+#[test]
+fn a_scan_attached_by_its_name_alone_stays_the_one_chosen() {
+    let folders = [0, 7000].map(|up| {
+        let folder = tempfile::tempdir().expect("a folder");
+        flight_above(folder.path(), "same.las", up);
+        folder
+    });
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let mut app = new_app();
+    let tabs = [0, 1].map(|k: usize| {
+        let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::New));
+        // both started from one template
+        app.tabs[app.active_tab].scene.session.document.source_path = Some(elsewhere.path().join("metric.dwt").to_string_lossy().into_owned());
+        run(&mut app, &format!("ATTACH \"{}\"", folders[k].path().join("same.las").display()));
+        let state = app.point_ui.point_cloud_attach.as_mut().expect("the window");
+        state.path_type.0 = crate::io::xref_model::Pathtype::None;
+        let task = app.update(Message::PdfDialog(PdfDialogMsg::CloudOk));
+        app.drive_headless_task(task).expect("the attach");
+        app.active_tab
+    });
+    for k in [0, 1] {
+        app.active_tab = tabs[k];
+        assert_eq!(scan(&app), ("same.las".to_string(), Some(file_in(&folders[k]))), "drawing {k}");
+    }
+    app.active_tab = tabs[0];
+    saved(&mut app, &elsewhere.path().join("survey.dwg"));
+    assert_eq!(scan(&app).1, Some(file_in(&folders[0])), "after it is saved");
 }

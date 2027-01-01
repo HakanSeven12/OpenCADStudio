@@ -363,21 +363,14 @@ fn qualify_bootstrap(
     reject
 }
 
-pub fn apply(
-    doc: &mut Document,
-    name: &str,
+/// The projection that was read, when it may replace what the reference shows.
+fn usable_projection<'a>(
+    doc: &Document,
     block: Handle,
-    read: &XrefRead,
+    read: &'a XrefRead,
+    pending: &PendingReload,
     mode: ApplyMode,
-) -> Result<Applied, String> {
-    let accept = mode == ApplyMode::ChooseMethod;
-    let pending = read
-        .ifc_reload
-        .as_ref()
-        .ok_or("Missing staged IFC reload")?;
-    if pending.restore_only && mode != ApplyMode::Materialize {
-        return Err("Saved IFC restoration cannot replace a live reference".into());
-    }
+) -> Result<&'a document::ReadOutcome, String> {
     use bim_drawing::output::Completion;
     // A saved partial view can be rematerialized only if staging proved the
     // same source and every accepted stroke and source key are identical.
@@ -417,6 +410,149 @@ pub fn apply(
     {
         return Err("Incomplete IFC projection cannot replace accepted state".into());
     }
+    Ok(out)
+}
+
+/// The placements of the block `name`.
+fn inserts_of(doc: &Document, name: &str) -> HashSet<Handle> {
+    doc.entities()
+        .filter_map(|e| match e {
+            EntityType::Insert(i) if i.block_name.eq_ignore_ascii_case(name) => {
+                Some(i.common.handle)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The source keys that the drawing has ever used for this reference: those of
+/// its lines, and those that its dimensions name.
+fn historical_keys(doc: &Document, name: &str, block: Handle) -> BTreeSet<u64> {
+    let mut historical = BTreeSet::new();
+    if let Some(keys) = super::super::source_keys(doc, block) {
+        historical.extend(keys.into_values().map(|h| h.value()));
+    }
+    let inserts = inserts_of(doc, name);
+    for object in doc.objects.values() {
+        let ObjectType::Associative(o) = object else {
+            continue;
+        };
+        let AssociativeData::DimensionAssociation(a) = &o.data else {
+            continue;
+        };
+        for r in a.references.iter().flatten() {
+            for (chain, paths) in [
+                (&r.xrefs, &r.xref_paths),
+                (&r.intersection_objects, &r.intersection_xref_paths),
+            ] {
+                if chain.last().is_some_and(|h| inserts.contains(h)) {
+                    historical.extend(
+                        paths
+                            .iter()
+                            .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok())
+                            .filter(|h| *h != 0),
+                    );
+                }
+            }
+        }
+    }
+    historical
+}
+
+/// Point the dimensions that measure the reference at its new lines.
+fn link_dimensions(
+    candidate: &mut Document,
+    inserts: &HashSet<Handle>,
+    copies: &HashMap<Handle, Handle>,
+) {
+    let mut valid = HashSet::new();
+    for (h, o) in &candidate.objects {
+        let ObjectType::Associative(o) = o else {
+            continue;
+        };
+        let AssociativeData::DimensionAssociation(a) = &o.data else {
+            continue;
+        };
+        for (slot, refs) in a.references.iter().enumerate() {
+            for (index, r) in refs.iter().enumerate() {
+                if r.xrefs.last().is_some_and(|h| inserts.contains(h))
+                    && chain_transform(candidate, &r.xrefs).is_some()
+                {
+                    valid.insert((*h, slot, index));
+                }
+            }
+        }
+    }
+    let mut reactors = vec![];
+    for (h, o) in &mut candidate.objects {
+        let ObjectType::Associative(o) = o else {
+            continue;
+        };
+        let AssociativeData::DimensionAssociation(a) = &mut o.data else {
+            continue;
+        };
+        for (slot, refs) in a.references.iter_mut().enumerate() {
+            for (index, r) in refs.iter_mut().enumerate() {
+                if valid.contains(&(*h, slot, index))
+                    && anchors::link_supported_reference(r, inserts, copies)
+                {
+                    if let Some(copy) = r.xrefs.last() {
+                        reactors.push((*copy, *h));
+                    }
+                }
+            }
+        }
+    }
+    for (copy, assoc) in reactors {
+        if let Some(e) = candidate.get_entity_mut(copy) {
+            if !e.common().reactors.contains(&assoc) {
+                e.common_mut().reactors.push(assoc);
+            }
+        }
+    }
+}
+
+fn reload_summary(
+    candidate: &Document,
+    block: Handle,
+    pending: &PendingReload,
+    packet: &SavedIfcXrefSnapshotV1,
+) -> ReloadSummary {
+    let old: BTreeSet<_> = pending
+        .baseline
+        .as_ref()
+        .map(|p| p.source_handles.iter().map(|h| h.value()).collect())
+        .unwrap_or_default();
+    let retained = packet
+        .source_handles
+        .iter()
+        .filter(|h| old.contains(&h.value()))
+        .count();
+    ReloadSummary {
+        retained_lines: retained,
+        fresh_lines: packet.source_handles.len() - retained,
+        unresolved_references: super::super::unresolved(candidate, None, Some(block)),
+        unresolved_dimensions: super::super::unresolved_dimensions(candidate, Some(block))
+            .len(),
+    }
+}
+
+pub fn apply(
+    doc: &mut Document,
+    name: &str,
+    block: Handle,
+    read: &XrefRead,
+    mode: ApplyMode,
+) -> Result<Applied, String> {
+    let accept = mode == ApplyMode::ChooseMethod;
+    let pending = read
+        .ifc_reload
+        .as_ref()
+        .ok_or("Missing staged IFC reload")?;
+    if pending.restore_only && mode != ApplyMode::Materialize {
+        return Err("Saved IFC restoration cannot replace a live reference".into());
+    }
+    let out = usable_projection(doc, block, read, pending, mode)?;
     let guard = pending
         .guard
         .clone()
@@ -432,41 +568,7 @@ pub fn apply(
     }
     let mut historical = BTreeSet::new();
     if pending.bootstrap || pending.baseline.is_none() {
-        if let Some(keys) = super::super::source_keys(doc, block) {
-            historical.extend(keys.into_values().map(|h| h.value()));
-        }
-        let inserts: HashSet<_> = doc
-            .entities()
-            .filter_map(|e| match e {
-                EntityType::Insert(i) if i.block_name.eq_ignore_ascii_case(name) => {
-                    Some(i.common.handle)
-                }
-                _ => None,
-            })
-            .collect();
-        for object in doc.objects.values() {
-            let ObjectType::Associative(o) = object else {
-                continue;
-            };
-            let AssociativeData::DimensionAssociation(a) = &o.data else {
-                continue;
-            };
-            for r in a.references.iter().flatten() {
-                for (chain, paths) in [
-                    (&r.xrefs, &r.xref_paths),
-                    (&r.intersection_objects, &r.intersection_xref_paths),
-                ] {
-                    if chain.last().is_some_and(|h| inserts.contains(h)) {
-                        historical.extend(
-                            paths
-                                .iter()
-                                .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok())
-                                .filter(|h| *h != 0),
-                        );
-                    }
-                }
-            }
-        }
+        historical = historical_keys(doc, name, block);
         packet.issued_handles.extend(&historical);
     } else if let Some(previous) = &pending.baseline {
         validate_loaded_copies(doc, block, previous)?;
@@ -535,60 +637,8 @@ pub fn apply(
             if copies.len() != packet.source_handles.len() {
                 return Err("Merged IFC source handle binding is incomplete".into());
             }
-            let inserts: HashSet<_> = candidate
-                .entities()
-                .filter_map(|e| match e {
-                    EntityType::Insert(i) if i.block_name.eq_ignore_ascii_case(name) => {
-                        Some(i.common.handle)
-                    }
-                    _ => None,
-                })
-                .collect();
-            let mut valid = HashSet::new();
-            for (h, o) in &candidate.objects {
-                let ObjectType::Associative(o) = o else {
-                    continue;
-                };
-                let AssociativeData::DimensionAssociation(a) = &o.data else {
-                    continue;
-                };
-                for (slot, refs) in a.references.iter().enumerate() {
-                    for (index, r) in refs.iter().enumerate() {
-                        if r.xrefs.last().is_some_and(|h| inserts.contains(h))
-                            && chain_transform(candidate, &r.xrefs).is_some()
-                        {
-                            valid.insert((*h, slot, index));
-                        }
-                    }
-                }
-            }
-            let mut reactors = vec![];
-            for (h, o) in &mut candidate.objects {
-                let ObjectType::Associative(o) = o else {
-                    continue;
-                };
-                let AssociativeData::DimensionAssociation(a) = &mut o.data else {
-                    continue;
-                };
-                for (slot, refs) in a.references.iter_mut().enumerate() {
-                    for (index, r) in refs.iter_mut().enumerate() {
-                        if valid.contains(&(*h, slot, index))
-                            && anchors::link_supported_reference(r, &inserts, &copies)
-                        {
-                            if let Some(copy) = r.xrefs.last() {
-                                reactors.push((*copy, *h));
-                            }
-                        }
-                    }
-                }
-            }
-            for (copy, assoc) in reactors {
-                if let Some(e) = candidate.get_entity_mut(copy) {
-                    if !e.common().reactors.contains(&assoc) {
-                        e.common_mut().reactors.push(assoc);
-                    }
-                }
-            }
+            let inserts = inserts_of(candidate, name);
+            link_dimensions(candidate, &inserts, &copies);
             // DWG/DXF writers retain this XDATA only with a registered APPID.
             // Register on the candidate so packet and view tag persist atomically.
             super::super::ensure_app(candidate);
@@ -617,23 +667,7 @@ pub fn apply(
             if candidate.header.retain_xref_visibility {
                 host::restore_dependent_layers(candidate, name, kept);
             }
-            let old: BTreeSet<_> = pending
-                .baseline
-                .as_ref()
-                .map(|p| p.source_handles.iter().map(|h| h.value()).collect())
-                .unwrap_or_default();
-            let retained = packet
-                .source_handles
-                .iter()
-                .filter(|h| old.contains(&h.value()))
-                .count();
-            Ok(ReloadSummary {
-                retained_lines: retained,
-                fresh_lines: packet.source_handles.len() - retained,
-                unresolved_references: super::super::unresolved(candidate, None, Some(block)),
-                unresolved_dimensions: super::super::unresolved_dimensions(candidate, Some(block))
-                    .len(),
-            })
+            Ok(reload_summary(candidate, block, pending, &packet))
         })?;
     #[cfg(target_arch = "wasm32")]
     if let Some(proof) = &pending.proof {

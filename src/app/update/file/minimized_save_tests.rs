@@ -36,12 +36,14 @@ fn a_minimized_window_saves_without_reading_the_screen_back() {
     app.thumbnail_capture_clean = true;
     let task = app.queue_native_save(
         app.active_tab,
-        path.clone(),
-        document::DxfVersion::AC1027,
-        SavePurpose::Manual,
-        SaveContinuation::None,
-        true,
-        false,
+        crate::app::NativeSave {
+            path: path.clone(),
+            version: document::DxfVersion::AC1027,
+            purpose: SavePurpose::Manual,
+            continuation: SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: false,
+        },
     );
 
     let mut asked_size = false;

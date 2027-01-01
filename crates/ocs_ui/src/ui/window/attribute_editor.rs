@@ -8,11 +8,11 @@
 //!
 //! Three tabs:
 //! * **Attribute**    — the tag / prompt / value list; the selected row's
-//!                      value is edited below it (multi-line values in the
-//!                      text editor, fields from the Field dialog).
+//!   value is edited below it (multi-line values in the
+//!   text editor, fields from the Field dialog).
 //! * **Text Options** — the selected attribute's text formatting.
 //! * **Properties**   — the selected attribute's layer, linetype, colour,
-//!                      lineweight (plot style shown, not editable).
+//!   lineweight (plot style shown, not editable).
 //!
 //! This module is layout over a working copy ([`AttrRow`]); the session lives
 //! in `app::attr_editor`.

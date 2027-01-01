@@ -122,33 +122,48 @@ impl OpenCADStudio {
         })
     }
 
-    /// A snap override typed at a point prompt (`MID`, `END`, `NON`, ...). An
-    /// option the prompt offers wins, so `CEN` where Center is offered picks
-    /// Center.
-    pub(crate) fn typed_snap_override(
+    /// Both command-line entry and scripted input go through this step.
+    /// A point option takes precedence over a one-shot snap (#4066).
+    /// Return its actual button keyword, so e.g. CEnter in PLINE feeds CE
+    /// even when the button is translated or the token was _CEN.
+    /// Ok(None) passes the original text to the normal input reader.
+    pub(crate) fn resolve_snap_word(
         &self,
         i: usize,
         token: &str,
-    ) -> Option<crate::snap::SnapOverrideKind> {
-        let kind = crate::snap::parse_snap_override(token)?;
+    ) -> Result<Option<String>, crate::snap::SnapOverrideKind> {
+        let Some(kind) = crate::snap::parse_snap_override(token) else {
+            return Ok(None);
+        };
         if !self.point_modifier_step(i) {
-            return None;
+            return Ok(None);
         }
-        let typed = token.trim().trim_start_matches('_').to_uppercase();
-        let offered = self.tabs[i]
-            .active_cmd
-            .as_ref()?
-            .options()
-            .iter()
-            .any(|option| {
-                option.keyword.eq_ignore_ascii_case(&typed)
-                    || option
-                        .label
-                        .to_uppercase()
-                        .replace(' ', "")
-                        .starts_with(&typed)
-            });
-        (!offered).then_some(kind)
+        let Some(cmd) = self.tabs[i].active_cmd.as_ref() else {
+            return Ok(None);
+        };
+        let typed = token.trim().trim_start_matches('_').to_ascii_uppercase();
+        let options = cmd.options();
+        // Keep explicit command tokens ahead of label abbreviations.
+        if let Some(opt) = options.iter().find(|o| o.keyword.eq_ignore_ascii_case(&typed)) {
+            return Ok(Some(opt.keyword.clone()));
+        }
+        for opt in options {
+            let source = opt.source_label.as_deref().unwrap_or(&opt.label);
+            let name = source.to_ascii_uppercase().replace(' ', "");
+            let matches = name.starts_with(&typed)
+                || (name == "CENTER" && "CENTRE".starts_with(&typed));
+            if matches && !opt.keyword.is_empty()
+                && crate::snap::parse_snap_override(&name) == Some(kind)
+            {
+                return Ok(Some(opt.keyword));
+            }
+            // Preserve the existing option handling for longer labels
+            // that only share a prefix with a snap (e.g. Inscribed).
+            if opt.label.to_ascii_uppercase().replace(' ', "").starts_with(&typed) {
+                return Ok(None);
+            }
+        }
+        Err(kind)
     }
 
     /// A typed coordinate under a one-shot object snap override (`END` then
@@ -596,12 +611,14 @@ impl OpenCADStudio {
             self.snapper.from_point = saved_from.map(|p| frame.paper_to_model(p));
             self.sync_osnap_z_plane(i, view_rot);
             let hit = self.snapper.snap(
-                model_cursor,
-                local,
+                crate::snap::SnapView {
+                    cursor_world: model_cursor,
+                    cursor_screen: local,
+                    view_rot,
+                    eye,
+                    bounds,
+                },
                 &candidates,
-                view_rot,
-                eye,
-                bounds,
                 glam::Vec3::ZERO,
                 (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z),
                 None,

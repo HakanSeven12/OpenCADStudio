@@ -5,7 +5,7 @@ use document::tables::{BlockRecord, Layer};
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
 
-use super::block_cache::{expand_insert, BlockCache};
+use super::block_cache::{expand_insert, BlockBuild, BlockCache, InsertDraw};
 use crate::scene::model::instance_model::expand_stubs;
 use crate::scene::view::render::{layer_render_style_viewport, render_style_for_viewport};
 
@@ -49,13 +49,7 @@ fn add_insert(
 fn cache(document: &Document) -> BlockCache {
     BlockCache::build(
         document,
-        1.0,
-        None,
-        true,
-        [0.0, 0.0, 0.0, 1.0],
-        None,
-        &crate::scene::slot_table::DrawDepthMap::default(),
-        Default::default(),
+        BlockBuild::new(&crate::scene::slot_table::DrawDepthMap::default()),
     )
 }
 
@@ -76,25 +70,19 @@ fn expanded_layers(
         cache,
         insert,
         handle,
-        color,
-        aci,
-        pat_len,
-        pat,
-        lw_px,
-        layer_render_style_viewport(document, &insert.common.layer, None),
-        0,
-        plottable,
-        false,
-        1.0,
-        None,
-        None,
-        false,
-        [0.0, 0.0, 0.0, 1.0],
-        1.0,
-        crate::scene::BlockScalePolicy::FromInsert,
-        false,
-        1.0,
-        Default::default(),
+        &InsertDraw::new(
+            crate::scene::convert::tess::BlockObjectStyle {
+                color,
+                aci,
+                pattern_length: pat_len,
+                pattern: pat,
+                line_weight_px: lw_px,
+                layer: layer_render_style_viewport(document, &insert.common.layer, None),
+                layer_aci: 0,
+                layer_plottable: plottable,
+            },
+            [0.0, 0.0, 0.0, 1.0],
+        ),
     )
     .expect("cached block expands");
     let wires = expand_stubs(&wires);

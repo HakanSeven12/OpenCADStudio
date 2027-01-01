@@ -45,6 +45,16 @@ enum Step {
         center: DVec3,
         ref_angle: f64,
     },
+    /// The Points option: the new angle runs from one picked point to another.
+    NewFirst {
+        center: DVec3,
+        ref_angle: f64,
+    },
+    NewSecond {
+        center: DVec3,
+        ref_angle: f64,
+        first: DVec3,
+    },
 }
 
 pub struct RotateCommand {
@@ -226,8 +236,10 @@ impl CadCommand for RotateCommand {
             Step::RefSecond { .. } => t!("ROTATE  Specify second reference point:").into_owned(),
             Step::RefNew { ref_angle, .. } => {
                 let a = crate::entities::prompt_values::direction(*ref_angle);
-                t!("ROTATE  Specify new absolute angle  [ref=%{a}]:", a = a).into_owned()
+                t!("ROTATE  Specify new absolute angle or [Points]  [ref=%{a}]:", a = a).into_owned()
             }
+            Step::NewFirst { .. } => t!("ROTATE  Specify first point of the new angle:").into_owned(),
+            Step::NewSecond { .. } => t!("ROTATE  Specify second point of the new angle:").into_owned(),
         }
     }
 
@@ -241,6 +253,7 @@ impl CadCommand for RotateCommand {
                 CmdOption::new(t!("Copy").as_ref(), "C"),
                 CmdOption::new(t!("Reference").as_ref(), "R"),
             ],
+            Step::RefNew { .. } => vec![CmdOption::new(t!("Points").as_ref(), "P")],
             _ => vec![],
         }
     }
@@ -285,6 +298,16 @@ impl CadCommand for RotateCommand {
                     return CmdResult::NeedPoint;
                 };
                 self.commit(center, new_angle - *ref_angle)
+            }
+            Step::NewFirst { center, ref_angle } => {
+                self.step = Step::NewSecond { center: *center, ref_angle: *ref_angle, first: pt };
+                CmdResult::NeedPoint
+            }
+            Step::NewSecond { center, ref_angle, first } => {
+                let Some(new_angle) = self.plane.angle(*first, pt) else {
+                    return CmdResult::NeedPoint;
+                };
+                self.commit(*center, new_angle - *ref_angle)
             }
         }
     }
@@ -344,15 +367,36 @@ impl CadCommand for RotateCommand {
             }
             Step::RefNew { center, ref_angle } => {
                 let (center, ref_angle) = (*center, *ref_angle);
+                if t.eq_ignore_ascii_case("p") || t.eq_ignore_ascii_case("points") {
+                    self.step = Step::NewFirst { center, ref_angle };
+                    return Some(CmdResult::NeedPoint);
+                }
                 let new_angle = crate::entities::common::parse_typed_direction(t)?;
                 Some(self.commit(center, new_angle - ref_angle))
             }
-            Step::Center | Step::RefSecond { .. } => None,
+            Step::Center
+            | Step::RefSecond { .. }
+            | Step::NewFirst { .. }
+            | Step::NewSecond { .. } => None,
         }
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
+        let mut rubber = None;
         let (center, angle_rad, guide_angle) = match &self.step {
+            Step::NewSecond { center, ref_angle, first } => {
+                let band = WireModel::solid_f64(
+                    "rubber_band".into(),
+                    vec![first.to_array(), pt.to_array()],
+                    WireModel::CYAN,
+                    false,
+                );
+                let Some(angle) = self.plane.angle(*first, pt) else {
+                    return vec![band];
+                };
+                rubber = Some(band);
+                (*center, angle - *ref_angle, angle)
+            }
             Step::Axis { center } => {
                 return vec![WireModel::solid_f64(
                     "rotate_axis".into(),
@@ -388,6 +432,10 @@ impl CadCommand for RotateCommand {
             .iter()
             .map(|w| w.rotated_about_axis(center, self.plane.z, angle_rad))
             .collect();
+        if let Some(band) = rubber {
+            previews.push(band);
+            return previews;
+        }
         let radius = self.plane.vector_to_local(pt - center).truncate().length();
         previews.extend(self.angle_guide(center, radius, guide_angle));
         previews
@@ -512,9 +560,28 @@ impl crate::command::DynamicInput for RotateCommand {
 mod tests {
     use super::*;
 
+    /// Reference, then Points: the object turns parallel to a line elsewhere.
+    #[test]
+    fn the_new_angle_can_run_between_two_points() {
+        let mut cmd = RotateCommand::new(vec![], vec![]);
+        cmd.on_point(DVec3::ZERO);
+        cmd.on_text_input("R");
+        cmd.on_point(DVec3::ZERO);
+        cmd.on_point(DVec3::X);
+        assert!(matches!(cmd.on_text_input("P"), Some(CmdResult::NeedPoint)));
+        cmd.on_point(DVec3::new(50.0, 20.0, 0.0));
+        let CmdResult::Edit(DocumentEdit::TransformSelected(_, EntityTransform::Rotate { center, angle_rad, .. })) =
+            cmd.on_point(DVec3::new(50.0, 25.0, 0.0))
+        else {
+            panic!("the second point turns the objects");
+        };
+        assert_eq!(center, DVec3::ZERO);
+        assert!((angle_rad - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    }
+
     #[test]
     fn preview_keeps_the_rotation_center_at_survey_coordinates() {
-        let center = DVec3::new(6_517_636.9466, 6_568_363.2197, 0.0);
+        let center = DVec3::new(6_517_636.946_6, 6_568_363.219_7, 0.0);
         let wire = WireModel::solid_f64(
             "line".into(),
             vec![center.to_array(), (center + DVec3::X * 0.8).to_array()],
@@ -537,7 +604,7 @@ mod tests {
 
     #[test]
     fn short_rotation_reference_keeps_both_picks_at_survey_coordinates() {
-        let first = DVec3::new(6_517_636.1566, 6_568_363.8997, 0.0);
+        let first = DVec3::new(6_517_636.156_6, 6_568_363.899_7, 0.0);
         let mut cmd = RotateCommand::new(vec![], vec![]);
         cmd.on_point(first + DVec3::X);
         cmd.on_text_input("R");

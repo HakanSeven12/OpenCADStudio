@@ -394,36 +394,3 @@ fn a_building_whose_objects_all_touch_is_cut_and_stays_closed() {
     let foot: f64 = bodies.found[1..].iter().map(|f| f.buried).sum();
     assert!((bodies.found[0].buried - foot).abs() < 1e-6, "{} {foot}", bodies.found[0].buried);
 }
-
-/// `cargo test --release -p ocs_cloud_align --test bodies -- --ignored --nocapture`
-#[test]
-#[ignore]
-fn timing() {
-    let objects = building(100_000);
-    let start = std::time::Instant::now();
-    let bodies = made(&objects);
-    println!("{} objects, {} faces, {} after cutting: {:?}", objects.len(), objects.iter().map(Vec::len).sum::<usize>(), bodies.faces.len(), start.elapsed());
-    let mut dice = Dice(3);
-    let high = bodies.found.len() as f64 / 421.0 * 3.0;
-    let points: Vec<Vec3> = (0..10_000_000)
-        .map(|k| match k % 3 {
-            // on a wall, on a slab's underside, on a column
-            0 => v((dice.next() * 20.0).floor() * 3.0 + 0.2 + 0.01 * dice.next(), dice.between(0.0, 60.0), (dice.next() * high / 3.0).floor() * 3.0 + dice.between(0.3, 3.0)),
-            1 => v(dice.between(0.0, 60.0), dice.between(0.0, 60.0), (dice.next() * high / 3.0).floor() * 3.0 - 0.01 * dice.next()),
-            _ => {
-                let turn = dice.between(0.0, 6.28);
-                v((dice.next() * 20.0).floor() * 3.0 + 1.6 + 0.255 * turn.cos(), (dice.next() * 20.0).floor() * 3.0 + 1.5 + 0.255 * turn.sin(), (dice.next() * high / 3.0).floor() * 3.0 + dice.between(0.3, 3.0))
-            }
-        })
-        .collect();
-    let normals = NormalOptions { spacing: 0.05, radius: 0.15, mean_radius: 0.05, least_places: 6, most_thickness: 0.3, least_breadth: 0.02 };
-    let all = [("square", square(0.1)), ("facing", CompareOptions { facing: Some(0.8), normals: Some(normals), ..square(0.1) }), ("normal", CompareOptions { way: Way::AlongNormal, facing: Some(0.8), normals: Some(normals), most: 0.1 })];
-    for count in [1_000_000, 10_000_000] {
-        for (name, options) in &all {
-            let start = std::time::Instant::now();
-            let found = run(&points[..count], &bodies, options, None);
-            let measured = found.values.iter().filter(|v| v.get().is_ok()).count();
-            println!("{name} {count} points: {:?}, {measured} measured", start.elapsed());
-        }
-    }
-}

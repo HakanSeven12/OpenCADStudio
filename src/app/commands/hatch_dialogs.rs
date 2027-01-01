@@ -219,12 +219,21 @@ impl OpenCADStudio {
         match self.tabs[i].scene.session.document.get_entity(handle) {
             Some(document::EntityType::Hatch(hatch)) => {
                 let picked = crate::entities::hatch::panel_settings(hatch, current.annotative);
+                let command = self.tabs[i].active_cmd.as_ref();
+                let editing = command
+                    .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
+                    .is_some();
+                let source = editing.then(|| (**hatch).clone());
                 current = crate::entities::hatch::HatchSettings {
                     method: current.method,
                     separate: current.separate,
                     keep_boundaries: current.keep_boundaries,
                     gap_tolerance: current.gap_tolerance,
                     draw_order: current.draw_order,
+                    // How an existing hatch follows and reads its boundary is
+                    // its own.
+                    associative: if editing { current.associative } else { picked.associative },
+                    islands: if editing { current.islands } else { picked.islands },
                     ..picked
                 };
                 if let Some(c) = self.tabs[i]
@@ -233,6 +242,9 @@ impl OpenCADStudio {
                     .and_then(|command| command.hatch_panel_mut())
                 {
                     c.set_hatch_settings(current);
+                    if let Some(source) = source {
+                        c.set_hatch_inherited(source);
+                    }
                 }
                 self.hatch_ui.hatch_drafts = Default::default();
                 self.refresh_area_preview(i);

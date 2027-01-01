@@ -826,7 +826,7 @@ fn a_seen_circle_is_one_circle_and_isometric_holes_are_ellipses() {
     let body = block_with_hole();
     let anchor = DVec3::new(300.0, 200.0, 150.0);
     let top = view_geometry(
-        &[body.clone()],
+        std::slice::from_ref(&body),
         &ViewSpec::new(ViewKind::Projected, Orientation::Top.frame(), anchor, 0.1),
         &|| false,
     )

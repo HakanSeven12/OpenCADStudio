@@ -64,10 +64,12 @@ impl PluginBox {
             RibbonItem::Tool(tool)
             | RibbonItem::LabeledTool(tool)
             | RibbonItem::LargeTool(tool)
+            | RibbonItem::MediumTool { tool, .. }
             | RibbonItem::PropertiesGroup { match_prop: tool } => self.add_tool(tool),
             RibbonItem::Dropdown { items, .. }
             | RibbonItem::LabeledDropdown { items, .. }
-            | RibbonItem::LargeDropdown { items, .. } => {
+            | RibbonItem::LargeDropdown { items, .. }
+            | RibbonItem::MediumDropdown { items, .. } => {
                 if let Some((id, (title, _))) = super::locate::list_face(item) {
                     self.add(id, title);
                 }

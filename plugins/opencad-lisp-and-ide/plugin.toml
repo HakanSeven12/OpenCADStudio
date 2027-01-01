@@ -1,14 +1,14 @@
 [plugin]
 id = "opencad.lisp_and_ide"
 name = "OpenCAD LISP & IDE"
-version = "0.6.0"
+version = "0.6.1"
 description = "Run OpenCAD LISP routines, commands, and OCIDE inside OpenCAD Studio"
 author = "OpenCAD Contributor"
 license = "GPL-3.0-only"
 repository = "HakanSeven12/OpenCADStudio"
 
 [opencad]
-api_version = 116
+api_version = 121
 ribbon_order = 150
 command_prefixes = ["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH", "LSPRESUME", "LSPCUISYNC"]
 xdata_apps = []

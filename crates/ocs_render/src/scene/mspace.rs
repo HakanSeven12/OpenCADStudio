@@ -1148,9 +1148,8 @@ impl Scene {
         let is_viewport = |handle: &Handle| {
             matches!(
                 self.session.document.get_entity(*handle),
-                Some(document::EntityType::Viewport(vp))
-                    if !Self::is_sheet_viewport(&self.session.document, vp)
-            )
+                Some(document::EntityType::Viewport(_))
+            ) && !self.is_sheet_viewport_handle(*handle)
         };
         match self.session.active_viewport.filter(is_viewport) {
             Some(active) => vec![active],

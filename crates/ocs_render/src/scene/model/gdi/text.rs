@@ -5,7 +5,7 @@
 // the font's device pixel size, flipped to the canvas's y-down space, rotated
 // by the font escapement, and filled.
 
-use super::raster::Canvas;
+use super::raster::{Canvas, Rgba};
 use super::{Dc, Font};
 use crate::text::{sysfont, ttf_glyph};
 
@@ -96,6 +96,93 @@ fn split_align(ta: u32) -> Align {
     }
 }
 
+/// The glyph triangles of a run in its own pixel space (x right, y down, origin
+/// at its left baseline start), and its advance in canvas pixels. `s` takes
+/// glyph units to canvas pixels and `log_to_px` the recorded advances `dx`.
+fn run_glyphs(
+    family: &str,
+    text: &str,
+    dx: Option<&[f32]>,
+    s: f32,
+    em_px: f32,
+    log_to_px: f32,
+) -> (Vec<[f32; 2]>, f32) {
+    let mut tris: Vec<[f32; 2]> = Vec::new();
+    let advance = if let Some(dx) = dx {
+        // Recorded per-char advances: place each char's glyph independently.
+        let mut pen_x = 0.0_f32;
+        for (i, ch) in text.chars().enumerate() {
+            let g = ttf_glyph::glyph(family, ch)
+                .or_else(|| ttf_glyph::ttf_fallback_glyph(family, ch));
+            if let Some(g) = g {
+                for v in &g.fill_tris {
+                    tris.push([pen_x + v[0] * s, -v[1] * s]);
+                }
+            }
+            pen_x += dx.get(i).copied().unwrap_or(0.0) * log_to_px;
+        }
+        pen_x
+    } else if let Some(run) = ttf_glyph::shape_run(family, text) {
+        for g in &run.glyphs {
+            for v in &g.fill_tris {
+                tris.push([v[0] * s, -v[1] * s]);
+            }
+        }
+        run.advance * s
+    } else {
+        // No shaping available (e.g. web build): naive per-char advances.
+        let mut pen_x = 0.0_f32;
+        for ch in text.chars() {
+            let g = ttf_glyph::glyph(family, ch)
+                .or_else(|| ttf_glyph::ttf_fallback_glyph(family, ch));
+            if let Some(g) = g {
+                for v in &g.fill_tris {
+                    tris.push([pen_x + v[0] * s, -v[1] * s]);
+                }
+                pen_x += g.advance * s;
+            } else {
+                pen_x += em_px * 0.5;
+            }
+        }
+        pen_x
+    };
+    (tris, advance)
+}
+
+/// Unhinted glyph stems thinner than one output pixel wash out to pale grey
+/// under box downsampling. Apply subtle optical stem darkening below 18 px
+/// (tapering to zero at 18 px) so small body text stays crisp and legible.
+/// `tris` are the run's triangles, already drawn once.
+fn darken_stems(
+    canvas: &mut Canvas,
+    tris: &mut [[f32; 2]],
+    em_px: f32,
+    ss: f32,
+    (sin, cos): (f32, f32),
+    color: Rgba,
+) {
+    let out_em = em_px / ss.max(1.0);
+    if out_em < 18.0 && ss >= 2.0 {
+        let t = ((18.0 - out_em) / 12.0).clamp(0.0, 1.0);
+        let d_along = 0.28 * t * ss;
+        let d_perp = 0.16 * t * ss;
+        let (dx1, dy1) = (d_along * cos, d_along * sin);
+        for v in tris.iter_mut() {
+            v[0] += dx1;
+            v[1] += dy1;
+        }
+        canvas.fill_tris(tris, color);
+        if d_perp >= 0.4 {
+            let (dx2, dy2) = (d_perp * sin - dx1, -d_perp * cos - dy1);
+            for v in tris.iter_mut() {
+                v[0] += dx2;
+                v[1] += dy2;
+            }
+            canvas.fill_tris(tris, color);
+        }
+    }
+}
+
 /// Draw one metafile text run.
 ///
 /// `xr`, `yr` — the logical-space reference point. `dx` — optional per-char
@@ -164,50 +251,10 @@ pub fn draw_text(
         );
     }
 
-    // Collect positioned glyph triangles in run-local pixel space (x right,
-    // y down, origin at the run's left baseline start).
-    let mut tris: Vec<[f32; 2]> = Vec::new();
-    let run_advance_px: f32;
+    // Positioned glyph triangles in run-local pixel space (x right, y down,
+    // origin at the run's left baseline start).
     let log_to_px = dc.scale_avg();
-
-    if let Some(dx) = dx {
-        // Recorded per-char advances: place each char's glyph independently.
-        let mut pen_x = 0.0_f32;
-        for (i, ch) in text.chars().enumerate() {
-            let g = ttf_glyph::glyph(&family, ch)
-                .or_else(|| ttf_glyph::ttf_fallback_glyph(&family, ch));
-            if let Some(g) = g {
-                for v in &g.fill_tris {
-                    tris.push([pen_x + v[0] * s, -v[1] * s]);
-                }
-            }
-            pen_x += dx.get(i).copied().unwrap_or(0.0) * log_to_px;
-        }
-        run_advance_px = pen_x;
-    } else if let Some(run) = ttf_glyph::shape_run(&family, text) {
-        for g in &run.glyphs {
-            for v in &g.fill_tris {
-                tris.push([v[0] * s, -v[1] * s]);
-            }
-        }
-        run_advance_px = run.advance * s;
-    } else {
-        // No shaping available (e.g. web build): naive per-char advances.
-        let mut pen_x = 0.0_f32;
-        for ch in text.chars() {
-            let g = ttf_glyph::glyph(&family, ch)
-                .or_else(|| ttf_glyph::ttf_fallback_glyph(&family, ch));
-            if let Some(g) = g {
-                for v in &g.fill_tris {
-                    tris.push([pen_x + v[0] * s, -v[1] * s]);
-                }
-                pen_x += g.advance * s;
-            } else {
-                pen_x += em_px * 0.5;
-            }
-        }
-        run_advance_px = pen_x;
-    }
+    let (mut tris, run_advance_px) = run_glyphs(&family, text, dx, s, em_px, log_to_px);
 
     // The lines under and through the text, as wide as the run.
     if run_advance_px > 0.0 && (font.underline || font.strikeout) {
@@ -263,29 +310,7 @@ pub fn draw_text(
     }
     canvas.fill_tris(&tris, color);
 
-    // Unhinted glyph stems thinner than one output pixel wash out to pale grey
-    // under box downsampling. Apply subtle optical stem darkening below 18 px
-    // (tapering to zero at 18 px) so small body text stays crisp and legible.
-    let out_em = em_px / dc.ss.max(1.0);
-    if out_em < 18.0 && dc.ss >= 2.0 {
-        let t = ((18.0 - out_em) / 12.0).clamp(0.0, 1.0);
-        let d_along = 0.28 * t * dc.ss;
-        let d_perp = 0.16 * t * dc.ss;
-        let (dx1, dy1) = (d_along * cos, d_along * sin);
-        for v in &mut tris {
-            v[0] += dx1;
-            v[1] += dy1;
-        }
-        canvas.fill_tris(&tris, color);
-        if d_perp >= 0.4 {
-            let (dx2, dy2) = (d_perp * sin - dx1, -d_perp * cos - dy1);
-            for v in &mut tris {
-                v[0] += dx2;
-                v[1] += dy2;
-            }
-            canvas.fill_tris(&tris, color);
-        }
-    }
+    darken_stems(canvas, &mut tris, em_px, dc.ss, (sin, cos), color);
 
     if align.update_cp {
         // Advance the current position along the run direction (logical).
@@ -303,8 +328,17 @@ pub fn decode_ansi(bytes: &[u8], font: &Font) -> String {
         .map(|&b| match b {
             0x80 => '€',
             0x82 => '‚',
+            0x83 => 'ƒ',
             0x84 => '„',
             0x85 => '…',
+            0x86 => '†',
+            0x87 => '‡',
+            0x88 => 'ˆ',
+            0x89 => '‰',
+            0x8A => 'Š',
+            0x8B => '‹',
+            0x8C => 'Œ',
+            0x8E => 'Ž',
             0x91 => '\u{2018}',
             0x92 => '\u{2019}',
             0x93 => '“',
@@ -312,6 +346,13 @@ pub fn decode_ansi(bytes: &[u8], font: &Font) -> String {
             0x95 => '•',
             0x96 => '–',
             0x97 => '—',
+            0x98 => '˜',
+            0x99 => '™',
+            0x9A => 'š',
+            0x9B => '›',
+            0x9C => 'œ',
+            0x9E => 'ž',
+            0x9F => 'Ÿ',
             0xD0 if font.charset == 162 => 'Ğ',
             0xDD if font.charset == 162 => 'İ',
             0xDE if font.charset == 162 => 'Ş',
@@ -322,3 +363,7 @@ pub fn decode_ansi(bytes: &[u8], font: &Font) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "text_tests.rs"]
+mod text_tests;

@@ -287,8 +287,13 @@ impl<'a> HostSession<'a> {
         if dxf.is_some() || path.extension().is_none() {
             path.set_extension(dxf.unwrap_or("dwg"));
         }
-        if answer == Some(false) && path.exists() {
-            return Some(Ok(()));
+        if answer == Some(false) {
+            if !crate::servers::allowed(&path.to_string_lossy()) {
+                return Some(Err(super::entities::server_refusal(&path.to_string_lossy())));
+            }
+            if path.exists() {
+                return Some(Ok(()));
+            }
         }
         Some(self.save_drawing_at(path, version))
     }

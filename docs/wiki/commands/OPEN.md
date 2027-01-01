@@ -13,4 +13,5 @@ web: In the web app OPEN always uses the browser's file picker; typed file paths
 With [`FILEDIA`](FILEDIA-System-Variable) set to 0, or while a script runs, OPEN asks on the command line: Enter name of drawing to open. You can also type `OPEN <path>` in one line. This suits scripts.
 
 ## Notes
-- If the typed file does not exist, an error is shown.
+- If the typed file does not exist, an error is shown, and a running script stops.
+- On Linux the file dialog comes from the desktop portal (`xdg-desktop-portal`), or from `zenity` where there is none. With neither of them installed OPEN says so and asks for the file on the command line.

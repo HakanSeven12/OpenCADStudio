@@ -507,105 +507,7 @@ impl OpenCADStudio {
                 | GripMenuAction::MoveWithLeader
                 | GripMenuAction::MoveIndependent
         ) {
-            let is_dimension = matches!(
-                self.tabs[i].scene.session.document.get_entity(popup.handle),
-                Some(document::EntityType::Dimension(_))
-            );
-            if is_dimension {
-                let movement = match item.action {
-                    GripMenuAction::MoveWithDimLine => Some("Keep dim line with text"),
-                    GripMenuAction::MoveWithLeader => Some("Move text, add leader"),
-                    GripMenuAction::MoveIndependent => Some("Move text, no leader"),
-                    _ => None,
-                };
-                if let Some(movement) = movement {
-                    crate::entities::dim_override::set_property(
-                        &mut self.tabs[i].scene.session.document,
-                        popup.handle,
-                        "dim_text_movement",
-                        movement,
-                    );
-                    self.tabs[i].dirty = true;
-                    self.tabs[i]
-                        .scene
-                        .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
-                }
-            }
-            // Stretch / Move = grab this grip. Engage it so the next
-            // click places it (click-move-click) — same as picking the
-            // grip directly in the viewport. Without this the menu just
-            // closed and the grip never became hot (issue #48).
-            if let Some((_, g)) = self.tabs[i]
-                .selected_grip_handles
-                .iter()
-                .zip(self.tabs[i].selected_grips.iter())
-                .find(|(owner, g)| **owner == popup.handle && g.id == popup.grip_id)
-            {
-                // Only multileaders use the whole-object grip.
-                let is_multileader = matches!(
-                    self.tabs[i].scene.session.document.get_entity(popup.handle),
-                    Some(document::EntityType::MultiLeader(_))
-                );
-                let (grip_id, is_translate) =
-                    if matches!(item.action, GripMenuAction::MoveWithLeader) && is_multileader {
-                        (crate::entities::multileader::MOVE_ALL_GRIP, true)
-                    } else {
-                        (
-                            popup.grip_id,
-                            matches!(item.action, GripMenuAction::MoveWithText)
-                                || (!is_dimension && g.is_midpoint),
-                        )
-                    };
-                if matches!(item.action, GripMenuAction::RectangleResize) {
-                    let rectangle = self.tabs[i]
-                        .scene
-                        .session.document
-                        .get_entity(popup.handle)
-                        .and_then(|entity| {
-                            let AcadEntityType::LwPolyline(polyline) = entity else {
-                                return None;
-                            };
-                            let (frame, plane) =
-                                crate::entities::lwpolyline::rectangle_frame(polyline)?;
-                            let opposite = polyline.vertices.get((popup.grip_id + 2) % 4)?.location;
-                            Some((
-                                glam::DVec3::from_array(plane.point_at([opposite.x, opposite.y])),
-                                glam::DVec3::from_array(plane.vector_at(frame.width_axis))
-                                    .try_normalize()?,
-                                glam::DVec3::from_array(plane.vector_at(frame.height_axis))
-                                    .try_normalize()?,
-                            ))
-                        });
-                    if let Some((opposite, width_axis, height_axis)) = rectangle {
-                        if self.grip_edit.grip_originals.is_empty() {
-                            self.grip_edit.grip_originals = self.tabs[i]
-                                .scene
-                                .session.document
-                                .get_entity(popup.handle)
-                                .cloned()
-                                .map(|entity| vec![(popup.handle, entity)])
-                                .unwrap_or_default();
-                        }
-                        self.tabs[i].active_grip = Some(GripEdit::rectangle_resize(
-                            popup.handle,
-                            popup.grip_id,
-                            g.world,
-                            opposite,
-                            width_axis,
-                            height_axis,
-                        ));
-                        self.sync_dyn_fields();
-                    }
-                } else {
-                    self.tabs[i].active_grip = Some(GripEdit::single(
-                        popup.handle,
-                        grip_id,
-                        is_translate,
-                        g.world,
-                    ));
-                }
-            }
-            return Task::none();
+            return self.grab_menu_grip(i, &popup, item.action);
         }
         // The pattern's origin, or the tangent at the end of a spline,
         // follows the cursor to the next click.
@@ -643,77 +545,7 @@ impl OpenCADStudio {
             .get_entity(popup.handle)
             .and_then(|e| e.grip_menu_value_prompt(popup.grip_id, item.action));
         if let Some(label) = prompt {
-            self.grip_edit.grip_pending = Some(crate::app::GripPendingValue {
-                handle: popup.handle,
-                grip_id: popup.grip_id,
-                action: item.action,
-                label,
-                diameter: false,
-            });
-            if let Some(mode) = GripEditMode::of_action(item.action) {
-                if let Some((_, grip)) = self.tabs[i]
-                    .selected_grip_handles
-                    .iter()
-                    .zip(self.tabs[i].selected_grips.iter())
-                    .find(|(owner, grip)| **owner == popup.handle && grip.id == popup.grip_id)
-                {
-                    if self.grip_edit.grip_originals.is_empty() {
-                        self.grip_edit.grip_originals = self.tabs[i]
-                            .scene
-                            .session.document
-                            .get_entity(popup.handle)
-                            .cloned()
-                            .map(|entity| vec![(popup.handle, entity)])
-                            .unwrap_or_default();
-                    }
-                    let grip_world = grip.world;
-                    self.tabs[i].active_grip = Some(GripEdit::valued(
-                        mode,
-                        popup.handle,
-                        popup.grip_id,
-                        grip.world,
-                    ));
-                    // The value is measured from the grip: start it there, so
-                    // the field reads 0 and the end stays put until the
-                    // mouse moves. The last cursor point is the raw spot the
-                    // menu was opened from, a few pixels off the grip (#337).
-                    self.tabs[i].last_cursor_world = grip_world;
-                }
-                // Popup actions do not pass through the normal grip
-                // press handler, which is where dynamic fields are
-                // usually seeded. Build the value field
-                // immediately so it is visible before the next mouse
-                // move (and so keyboard input has a field to target).
-                self.sync_dyn_fields();
-                if matches!(item.action, GripMenuAction::Radius) {
-                    self.command_line.push_info(
-                        crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
-                    );
-                } else if matches!(item.action, GripMenuAction::ArcLength) {
-                    self.command_line
-                        .push_info(crate::t!("Specify point or enter arc length:").as_ref());
-                } else if matches!(item.action, GripMenuAction::RectangleWidth) {
-                    self.command_line.push_info("Specify point or enter width:");
-                } else if matches!(item.action, GripMenuAction::RectangleHeight) {
-                    self.command_line
-                        .push_info("Specify point or enter height:");
-                } else if matches!(item.action, GripMenuAction::MoveParallel) {
-                    self.command_line
-                        .push_info("Specify point or enter parallel offset:");
-                } else if matches!(item.action, GripMenuAction::HatchAngle) {
-                    self.command_line
-                        .push_info("Specify point or enter hatch angle:");
-                } else if matches!(item.action, GripMenuAction::HatchScale) {
-                    self.command_line
-                        .push_info("Specify point or enter hatch scale:");
-                } else {
-                    self.command_line
-                        .push_info(crate::t!("Specify point or enter distance:").as_ref());
-                }
-            } else {
-                self.command_line.push_info(crate::tf!("{label}:").as_ref());
-            }
-            return self.focus_cmd_input();
+            return self.ask_grip_menu_value(i, &popup, item.action, label);
         }
         // Break at vertex replaces the entity with the split pieces —
         // structural, so it can't ride the in-place apply below.
@@ -766,68 +598,7 @@ impl OpenCADStudio {
                     target.map(|(new_gid, old_len)| (original, new_gid, old_len))
                 });
             if let Some((original, new_gid, old_len)) = placement {
-                let dirty_before = self.tabs[i].dirty;
-                if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
-                    entity.apply_grip_menu(popup.grip_id, item.action);
-                }
-                self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
-                let inserted = self.tabs[i]
-                    .scene
-                    .session.document
-                    .get_entity(popup.handle)
-                    .and_then(polyline_vertex_count)
-                    .is_some_and(|len| len == old_len + 1);
-                if !inserted {
-                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
-                        *entity = original;
-                    }
-                    self.tabs[i]
-                        .scene
-                        .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
-                    self.tabs[i].dirty = dirty_before;
-                    self.refresh_selected_grips();
-                    self.refresh_properties();
-                    self.command_line
-                        .push_error(crate::t!("Cannot add a vertex here.").as_ref());
-                    return Task::none();
-                }
-                self.tabs[i]
-                    .scene
-                    .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
-                self.tabs[i].dirty = true;
-                self.refresh_selected_grips();
-                self.refresh_properties();
-                let grip_world = self.tabs[i]
-                    .selected_grip_handles
-                    .iter()
-                    .zip(self.tabs[i].selected_grips.iter())
-                    .find(|(owner, grip)| **owner == popup.handle && grip.id == new_gid)
-                    .map(|(_, grip)| grip.world);
-                if let Some(grip_world) = grip_world {
-                    self.grip_edit.grip_originals = vec![(popup.handle, original)];
-                    self.grip_edit.grip_dirty_before = Some(dirty_before);
-                    self.tabs[i].active_grip =
-                        Some(GripEdit::single(popup.handle, new_gid, false, grip_world));
-                    if item.action == GripMenuAction::AddFitPoint {
-                        self.command_line.push_info("Specify new fit point:");
-                    } else {
-                        self.command_line
-                            .push_info(crate::t!("Specify new vertex location:").as_ref());
-                    }
-                } else {
-                    if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
-                        *entity = original;
-                    }
-                    self.tabs[i]
-                        .scene
-                        .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
-                    self.tabs[i].dirty = dirty_before;
-                    self.refresh_selected_grips();
-                    self.refresh_properties();
-                    self.command_line
-                        .push_error(crate::t!("Cannot place the new vertex.").as_ref());
-                }
-                return Task::none();
+                return self.place_new_vertex(i, &popup, item.action, original, (new_gid, old_len));
             }
         }
         // One-shot action — apply immediately.
@@ -849,9 +620,23 @@ impl OpenCADStudio {
             return Task::none();
         }
         self.push_undo_snapshot(i, item.label);
+        self.apply_grip_menu_action(i, &popup, item.action);
+        Task::none()
+    }
+
+    /// Apply a grip action that needs no value, and make the grip it leaves to
+    /// place hot: a new leader's arrow, or a segment turned into an arc.
+    fn apply_grip_menu_action(
+        &mut self,
+        i: usize,
+        popup: &crate::app::GripPopup,
+        action: crate::scene::model::object::GripMenuAction,
+    ) {
+        use crate::entities::traits::EntityTypeOps;
+        use crate::scene::model::object::GripMenuAction;
         // For Add Leader, the new arrow becomes the last grip; remember
         // its id so we can grab it for placement right after.
-        let add_leader_gid = if matches!(item.action, GripMenuAction::AddLeader) {
+        let add_leader_gid = if matches!(action, GripMenuAction::AddLeader) {
             self.tabs[i]
                 .scene
                 .session.document
@@ -870,7 +655,7 @@ impl OpenCADStudio {
         } else {
             None
         };
-        if matches!(item.action, GripMenuAction::AboveDimLine) {
+        if matches!(action, GripMenuAction::AboveDimLine) {
             crate::entities::dim_override::set_property(
                 &mut self.tabs[i].scene.session.document,
                 popup.handle,
@@ -882,7 +667,7 @@ impl OpenCADStudio {
         let mut leftovers = crate::scene::ConstraintLeftovers::default();
         if let Some(before) = scene.session.document.get_entity_arc(popup.handle) {
             let mut edited = (*before).clone();
-            edited.apply_grip_menu(popup.grip_id, item.action);
+            edited.apply_grip_menu(popup.grip_id, action);
             // Removing a vertex renumbers the segments the constraints name.
             leftovers = scene.follow_constraint_edit(&before, &edited);
             if let Some(entity) = scene.session.document.get_entity_mut(popup.handle) {
@@ -919,7 +704,7 @@ impl OpenCADStudio {
         // Convert to Arc enters placement: the segment grip goes hot
         // in Absolute mode, so the arc re-fits through the cursor as
         // it moves and the next click seats it (#339).
-        if matches!(item.action, GripMenuAction::ConvertToArc) {
+        if matches!(action, GripMenuAction::ConvertToArc) {
             if let Some((_, g)) = self.tabs[i]
                 .selected_grip_handles
                 .iter()
@@ -930,6 +715,274 @@ impl OpenCADStudio {
                     popup.handle,
                     popup.grip_id,
                     false,
+                    g.world,
+                ));
+            }
+        }
+    }
+
+    /// Insert the new vertex and make its grip hot; `original` comes back when
+    /// there is no room for one.
+    fn place_new_vertex(
+        &mut self,
+        i: usize,
+        popup: &crate::app::GripPopup,
+        action: crate::scene::model::object::GripMenuAction,
+        original: document::EntityType,
+        (new_gid, old_len): (usize, usize),
+    ) -> Task<Message> {
+        use crate::entities::traits::EntityTypeOps;
+        use crate::scene::model::object::GripMenuAction;
+        let dirty_before = self.tabs[i].dirty;
+        if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
+            entity.apply_grip_menu(popup.grip_id, action);
+        }
+        self.tabs[i].scene.note_clip_edit(popup.handle, popup.grip_id);
+        let inserted = self.tabs[i]
+            .scene
+            .session.document
+            .get_entity(popup.handle)
+            .and_then(polyline_vertex_count)
+            .is_some_and(|len| len == old_len + 1);
+        if !inserted {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
+                *entity = original;
+            }
+            self.tabs[i]
+                .scene
+                .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
+            self.tabs[i].dirty = dirty_before;
+            self.refresh_selected_grips();
+            self.refresh_properties();
+            self.command_line
+                .push_error(crate::t!("Cannot add a vertex here.").as_ref());
+            return Task::none();
+        }
+        self.tabs[i]
+            .scene
+            .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
+        self.tabs[i].dirty = true;
+        self.refresh_selected_grips();
+        self.refresh_properties();
+        let grip_world = self.tabs[i]
+            .selected_grip_handles
+            .iter()
+            .zip(self.tabs[i].selected_grips.iter())
+            .find(|(owner, grip)| **owner == popup.handle && grip.id == new_gid)
+            .map(|(_, grip)| grip.world);
+        if let Some(grip_world) = grip_world {
+            self.grip_edit.grip_originals = vec![(popup.handle, original)];
+            self.grip_edit.grip_dirty_before = Some(dirty_before);
+            self.tabs[i].active_grip =
+                Some(GripEdit::single(popup.handle, new_gid, false, grip_world));
+            if action == GripMenuAction::AddFitPoint {
+                self.command_line.push_info("Specify new fit point:");
+            } else {
+                self.command_line
+                    .push_info(crate::t!("Specify new vertex location:").as_ref());
+            }
+        } else {
+            if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
+                *entity = original;
+            }
+            self.tabs[i]
+                .scene
+                .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
+            self.tabs[i].dirty = dirty_before;
+            self.refresh_selected_grips();
+            self.refresh_properties();
+            self.command_line
+                .push_error(crate::t!("Cannot place the new vertex.").as_ref());
+        }
+        Task::none()
+    }
+
+    /// Ask for the value of a grip action: typed, or given by a point when the
+    /// action has a drag of its own.
+    fn ask_grip_menu_value(
+        &mut self,
+        i: usize,
+        popup: &crate::app::GripPopup,
+        action: crate::scene::model::object::GripMenuAction,
+        label: &'static str,
+    ) -> Task<Message> {
+        use crate::scene::model::object::GripMenuAction;
+        self.grip_edit.grip_pending = Some(crate::app::GripPendingValue {
+            handle: popup.handle,
+            grip_id: popup.grip_id,
+            action,
+            label,
+            diameter: false,
+        });
+        if let Some(mode) = GripEditMode::of_action(action) {
+            if let Some((_, grip)) = self.tabs[i]
+                .selected_grip_handles
+                .iter()
+                .zip(self.tabs[i].selected_grips.iter())
+                .find(|(owner, grip)| **owner == popup.handle && grip.id == popup.grip_id)
+            {
+                if self.grip_edit.grip_originals.is_empty() {
+                    self.grip_edit.grip_originals = self.tabs[i]
+                        .scene
+                        .session.document
+                        .get_entity(popup.handle)
+                        .cloned()
+                        .map(|entity| vec![(popup.handle, entity)])
+                        .unwrap_or_default();
+                }
+                let grip_world = grip.world;
+                self.tabs[i].active_grip = Some(GripEdit::valued(
+                    mode,
+                    popup.handle,
+                    popup.grip_id,
+                    grip.world,
+                ));
+                // The value is measured from the grip: start it there, so
+                // the field reads 0 and the end stays put until the
+                // mouse moves. The last cursor point is the raw spot the
+                // menu was opened from, a few pixels off the grip (#337).
+                self.tabs[i].last_cursor_world = grip_world;
+            }
+            // Popup actions do not pass through the normal grip
+            // press handler, which is where dynamic fields are
+            // usually seeded. Build the value field
+            // immediately so it is visible before the next mouse
+            // move (and so keyboard input has a field to target).
+            self.sync_dyn_fields();
+            if matches!(action, GripMenuAction::Radius) {
+                self.command_line.push_info(
+                    crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
+                );
+            } else if matches!(action, GripMenuAction::ArcLength) {
+                self.command_line
+                    .push_info(crate::t!("Specify point or enter arc length:").as_ref());
+            } else if matches!(action, GripMenuAction::RectangleWidth) {
+                self.command_line.push_info("Specify point or enter width:");
+            } else if matches!(action, GripMenuAction::RectangleHeight) {
+                self.command_line
+                    .push_info("Specify point or enter height:");
+            } else if matches!(action, GripMenuAction::MoveParallel) {
+                self.command_line
+                    .push_info("Specify point or enter parallel offset:");
+            } else if matches!(action, GripMenuAction::HatchAngle) {
+                self.command_line
+                    .push_info("Specify point or enter hatch angle:");
+            } else if matches!(action, GripMenuAction::HatchScale) {
+                self.command_line
+                    .push_info("Specify point or enter hatch scale:");
+            } else {
+                self.command_line
+                    .push_info(crate::t!("Specify point or enter distance:").as_ref());
+            }
+        } else {
+            self.command_line.push_info(crate::tf!("{label}:").as_ref());
+        }
+        self.focus_cmd_input()
+    }
+
+    /// Stretch / Move = grab this grip. Engage it so the next click places it
+    /// (click-move-click) — same as picking the grip directly in the viewport.
+    fn grab_menu_grip(
+        &mut self,
+        i: usize,
+        popup: &crate::app::GripPopup,
+        action: crate::scene::model::object::GripMenuAction,
+    ) -> Task<Message> {
+        use crate::scene::model::object::GripMenuAction;
+        let is_dimension = matches!(
+            self.tabs[i].scene.session.document.get_entity(popup.handle),
+            Some(document::EntityType::Dimension(_))
+        );
+        if is_dimension {
+            let movement = match action {
+                GripMenuAction::MoveWithDimLine => Some("Keep dim line with text"),
+                GripMenuAction::MoveWithLeader => Some("Move text, add leader"),
+                GripMenuAction::MoveIndependent => Some("Move text, no leader"),
+                _ => None,
+            };
+            if let Some(movement) = movement {
+                crate::entities::dim_override::set_property(
+                    &mut self.tabs[i].scene.session.document,
+                    popup.handle,
+                    "dim_text_movement",
+                    movement,
+                );
+                self.tabs[i].dirty = true;
+                self.tabs[i]
+                    .scene
+                    .bump_entities(&[(popup.handle, crate::scene::ChangeKind::Modified)]);
+            }
+        }
+        // Stretch / Move = grab this grip. Engage it so the next
+        // click places it (click-move-click) — same as picking the
+        // grip directly in the viewport. Without this the menu just
+        // closed and the grip never became hot (issue #48).
+        if let Some((_, g)) = self.tabs[i]
+            .selected_grip_handles
+            .iter()
+            .zip(self.tabs[i].selected_grips.iter())
+            .find(|(owner, g)| **owner == popup.handle && g.id == popup.grip_id)
+        {
+            // Only multileaders use the whole-object grip.
+            let is_multileader = matches!(
+                self.tabs[i].scene.session.document.get_entity(popup.handle),
+                Some(document::EntityType::MultiLeader(_))
+            );
+            let (grip_id, is_translate) =
+                if matches!(action, GripMenuAction::MoveWithLeader) && is_multileader {
+                    (crate::entities::multileader::MOVE_ALL_GRIP, true)
+                } else {
+                    (
+                        popup.grip_id,
+                        matches!(action, GripMenuAction::MoveWithText)
+                            || (!is_dimension && g.is_midpoint),
+                    )
+                };
+            if matches!(action, GripMenuAction::RectangleResize) {
+                let rectangle = self.tabs[i]
+                    .scene
+                    .session.document
+                    .get_entity(popup.handle)
+                    .and_then(|entity| {
+                        let AcadEntityType::LwPolyline(polyline) = entity else {
+                            return None;
+                        };
+                        let (frame, plane) =
+                            crate::entities::lwpolyline::rectangle_frame(polyline)?;
+                        let opposite = polyline.vertices.get((popup.grip_id + 2) % 4)?.location;
+                        Some((
+                            glam::DVec3::from_array(plane.point_at([opposite.x, opposite.y])),
+                            glam::DVec3::from_array(plane.vector_at(frame.width_axis))
+                                .try_normalize()?,
+                            glam::DVec3::from_array(plane.vector_at(frame.height_axis))
+                                .try_normalize()?,
+                        ))
+                    });
+                if let Some((opposite, width_axis, height_axis)) = rectangle {
+                    if self.grip_edit.grip_originals.is_empty() {
+                        self.grip_edit.grip_originals = self.tabs[i]
+                            .scene
+                            .session.document
+                            .get_entity(popup.handle)
+                            .cloned()
+                            .map(|entity| vec![(popup.handle, entity)])
+                            .unwrap_or_default();
+                    }
+                    self.tabs[i].active_grip = Some(GripEdit::rectangle_resize(
+                        popup.handle,
+                        popup.grip_id,
+                        g.world,
+                        opposite,
+                        width_axis,
+                        height_axis,
+                    ));
+                    self.sync_dyn_fields();
+                }
+            } else {
+                self.tabs[i].active_grip = Some(GripEdit::single(
+                    popup.handle,
+                    grip_id,
+                    is_translate,
                     g.world,
                 ));
             }

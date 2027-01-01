@@ -55,17 +55,15 @@ fn gaps_of(elements: &[AlignmentElement], pieces: &[(AlignmentPiece, f64, Vec<Ve
     let mut runs: Vec<(usize, usize, Option<f64>)> = Vec::new();
     for (i, e) in elements.iter().enumerate() {
         let before = i.checked_sub(1).and_then(|b| end_radius(&elements[b].kind));
-        let open = runs.last().is_some_and(|r| r.1 == i);
+        let open = runs.last_mut().filter(|r| r.1 == i);
         let length = match undrawn(&e.kind, before) {
             Some(length) => length,
-            None if open && !placed_on_its_own(&e.kind) => None,
+            None if open.is_some() && !placed_on_its_own(&e.kind) => None,
             None => continue,
         };
-        if open {
-            let run = runs.last_mut().expect("an open run");
-            (run.1, run.2) = (i + 1, run.2.zip(length).map(|(a, l)| a + l));
-        } else {
-            runs.push((i, i + 1, length));
+        match open {
+            Some(run) => (run.1, run.2) = (i + 1, run.2.zip(length).map(|(a, l)| a + l)),
+            None => runs.push((i, i + 1, length)),
         }
     }
     let apart = |a: Vector2, b: Vector2| (a.x - b.x).hypot(a.y - b.y) > GAP;
@@ -73,8 +71,9 @@ fn gaps_of(elements: &[AlignmentElement], pieces: &[(AlignmentPiece, f64, Vec<Ve
     let mut trailing = runs.last().filter(|r| r.1 == elements.len() && r.0 > 0).map(|r| r.2);
     // An end the library could not solve for another reason: the drawn line
     // does not reach the point the design stores for it.
-    if let (Some(first), Some(last)) = (elements.first(), elements.last()) {
-        let (from, to) = (pieces[0].2[0], *pieces[pieces.len() - 1].2.last().expect("two points"));
+    let drawn_from = pieces.first().and_then(|p| p.2.first().copied());
+    let drawn_to = pieces.last().and_then(|p| p.2.last().copied());
+    if let (Some(first), Some(last), Some(from), Some(to)) = (elements.first(), elements.last(), drawn_from, drawn_to) {
         if leading.is_none() && first.previous == 0 && stored_start(&first.kind).is_some_and(|p| apart(p, from)) {
             leading = Some(None);
         }
@@ -87,19 +86,17 @@ fn gaps_of(elements: &[AlignmentElement], pieces: &[(AlignmentPiece, f64, Vec<Ve
     if let Some(length) = leading {
         out.push(Gap { after: None, length });
     }
-    let ends: Vec<usize> = (0..pieces.len() - 1)
-        .filter(|&k| {
-            let (a, b) = (pieces[k].2.last().expect("two points"), pieces[k + 1].2[0]);
-            apart(*a, b)
+    let ends: Vec<(usize, f64)> = (0..pieces.len() - 1)
+        .filter_map(|k| {
+            let (a, b) = (*pieces[k].2.last()?, *pieces[k + 1].2.first()?);
+            apart(a, b).then(|| (k, (a.x - b.x).hypot(a.y - b.y)))
         })
         .collect();
     // Each gap between drawn pieces takes the length of the undrawn run in
     // the same place; when the two do not pair one to one (an element the
     // library could not solve), no gap's length is known.
     let paired = ends.len() == inner.len();
-    for (n, &k) in ends.iter().enumerate() {
-        let (a, b) = (pieces[k].2.last().expect("two points"), pieces[k + 1].2[0]);
-        let chord = (a.x - b.x).hypot(a.y - b.y);
+    for (n, &(k, chord)) in ends.iter().enumerate() {
         let length = if paired { inner[n].filter(|l| *l + 1e-6 >= chord) } else { None };
         out.push(Gap { after: Some(k), length });
     }
@@ -233,73 +230,10 @@ fn placed_on_its_own(kind: &Kind) -> bool {
     )
 }
 
-/// Test help: alignments with a part the library does not draw, made from
-/// drawn ones (no drawing tool writes a shape it does not decode).
 #[cfg(any(test, feature = "test-hooks"))]
-mod undrawn_for_tests {
-    use super::*;
-
-    /// A transition shape the library keeps but does not draw.
-    const UNDRAWN: i32 = 264;
-
-    /// The bit at `i` of `data`, the first bit of a byte its highest.
-    fn bit(data: &[u8], i: usize) -> bool {
-        data[i / 8] & (0x80 >> (i % 8)) != 0
-    }
-
-    /// Whether a full 32-bit long (code `00`, then four bytes low first)
-    /// holding `value` starts at bit `i`.
-    fn long_at(data: &[u8], i: usize, value: i32) -> bool {
-        if i + 34 > data.len() * 8 || bit(data, i) || bit(data, i + 1) {
-            return false;
-        }
-        value.to_le_bytes().iter().enumerate().all(|(b, byte)| (0..8).all(|k| bit(data, i + 2 + b * 8 + k) == (byte & (0x80 >> k) != 0)))
-    }
-
-    fn shapes_of(data: &ToolsetEntity) -> Vec<i32> {
-        data.alignment_elements()
-            .unwrap()
-            .iter()
-            .filter_map(|el| match &el.kind {
-                Kind::SpiralIn { shape, .. } | Kind::SpiralOut { shape, .. } | Kind::FreeSpiralCurveSpiral { shape, .. } => Some(shape.code()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Every transition of alignment `h` given the undrawn shape code: each
-    /// stored clothoid code (256) whose change turns one transition's shape
-    /// into the undrawn one, and nothing else, is changed.
-    pub fn undraw(doc: &mut document::Document, h: document::Handle) {
-        let document::EntityType::Extended(x) = doc.get_entity_mut(h).expect("the alignment") else { panic!("an alignment") };
-        let document::entities::ExtendedEntityData::Civil(data) = &mut x.data else { panic!("an alignment") };
-        let before = shapes_of(data);
-        let (start, end) = {
-            let (_, s, e) = data.main_stream().unwrap();
-            (s, e)
-        };
-        let mut changed = 0;
-        for i in start..end.saturating_sub(34) {
-            if !long_at(data.raw_dwg_data.as_ref().unwrap(), i, 256) {
-                continue;
-            }
-            let mut trial = data.clone();
-            let bytes = trial.raw_dwg_data.as_mut().unwrap();
-            // 256 to 264: the first byte 0x00 becomes 0x08.
-            let at = i + 2 + 4;
-            bytes[at / 8] |= 0x80 >> (at % 8);
-            let after = shapes_of(&trial);
-            let differing = before.iter().zip(&after).filter(|(a, b)| a != b).count();
-            if after.len() == before.len() && differing == changed + 1 && after.iter().filter(|c| **c == UNDRAWN).count() == changed + 1 {
-                *data = trial;
-                changed += 1;
-            }
-        }
-        assert_eq!(changed, before.len(), "every transition given the undrawn shape");
-    }
-}
+mod test_support;
 #[cfg(any(test, feature = "test-hooks"))]
-pub use undrawn_for_tests::undraw;
+pub use test_support::undraw;
 
 #[cfg(test)]
 #[path = "alignment_gaps_tests.rs"]

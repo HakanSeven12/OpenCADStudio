@@ -33,7 +33,7 @@
           <Name>Civil Classic</Name>
         </WorkspaceConfig>
       </WorkspaceConfigRoot>
-      <Workspace UID="wsAllTools" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsAllTools" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>All Tools</Name>
         <Description>The ribbon with every tab: 2D drawing, 3D models and civil engineering.</Description>
         <WSPopRoot>
@@ -87,7 +87,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="wsDraftingAnnotation" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsDraftingAnnotation" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>Drafting &amp; Annotation</Name>
         <Description>The ribbon with the tabs for 2D drawing, dimensions and text.</Description>
         <WSPopRoot>
@@ -133,7 +133,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="ws3dBasics" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="ws3dBasics" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>3D Basics</Name>
         <Description>The ribbon with the tabs for simple 3D models.</Description>
         <WSPopRoot>
@@ -178,7 +178,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="ws3dModeling" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="ws3dModeling" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>3D Modeling</Name>
         <Description>The ribbon with the tabs for 3D models, surfaces and meshes.</Description>
         <WSPopRoot>
@@ -228,7 +228,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
-      <Workspace UID="wsCivil" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+      <Workspace UID="wsCivil" MenuBar="off" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>Civil</Name>
         <Description>The ribbon with the tabs for civil engineering.</Description>
         <WSPopRoot>
@@ -4686,6 +4686,22 @@
           <CLICommand>DRAWORDER_UNDER</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="draworder_forward_2">
+        <Macro>
+          <Name>Bring Forward</Name>
+          <Command>^C^C_DRAWORDER_FORWARD</Command>
+          <Image ID="modify_draworder_above"/>
+          <CLICommand>DRAWORDER_FORWARD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="draworder_backward_2">
+        <Macro>
+          <Name>Send Backward</Name>
+          <Command>^C^C_DRAWORDER_BACKWARD</Command>
+          <Image ID="modify_draworder_under"/>
+          <CLICommand>DRAWORDER_BACKWARD</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="draworder">
         <Macro>
           <Name>Draw Order</Name>
@@ -5467,6 +5483,38 @@
           <CLICommand>EXIT</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="recover">
+        <Macro>
+          <Name>Recover</Name>
+          <Command>^C^C_RECOVER</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>RECOVER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="dwgconvert">
+        <Macro>
+          <Name>Convert Drawings</Name>
+          <Command>^C^C_DWGCONVERT</Command>
+          <Image ID="save"/>
+          <CLICommand>DWGCONVERT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="whohas">
+        <Macro>
+          <Name>Who Has the Drawing</Name>
+          <Command>^C^C_WHOHAS</Command>
+          <Image ID="drawing_recovery"/>
+          <CLICommand>WHOHAS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plotstamp">
+        <Macro>
+          <Name>Plot Stamp</Name>
+          <Command>^C^C_PLOTSTAMP</Command>
+          <Image ID="plot"/>
+          <CLICommand>PLOTSTAMP</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="drawingrecovery">
         <Macro>
           <Name>Drawing Recovery</Name>
@@ -6187,6 +6235,14 @@
           <CLICommand>IMAGEEMBED</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="imagebind">
+        <Macro>
+          <Name>Embed Attached Image</Name>
+          <Command>^C^C_IMAGEBIND</Command>
+          <Image ID="xref_bind"/>
+          <CLICommand>IMAGEBIND</CLICommand>
+        </Macro>
+      </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Inquiry">
       <MenuMacro UID="dist_2">
@@ -6275,6 +6331,22 @@
           <Command>^C^C_MEASUREGEOM;_AR</Command>
           <Image ID="measure_geometry"/>
           <CLICommand>MEASUREGEOM</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="measurearea">
+        <Macro>
+          <Name>Area by Point</Name>
+          <Command>^C^C_MEASUREAREA</Command>
+          <Image ID="measure-area"/>
+          <CLICommand>MEASUREAREA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="measurelength">
+        <Macro>
+          <Name>Total Length</Name>
+          <Command>^C^C_MEASURELENGTH</Command>
+          <Image ID="measure-length"/>
+          <CLICommand>MEASURELENGTH</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="measuregeom_v">
@@ -7421,6 +7493,14 @@
           <Command>^C^C_CLIP</Command>
           <Image ID="xclip"/>
           <CLICommand>CLIP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="hatchmerge">
+        <Macro>
+          <Name>Merge Hatches</Name>
+          <Command>^C^C_HATCHMERGE</Command>
+          <Image ID="modify_hatchedit"/>
+          <CLICommand>HATCHMERGE</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="hatchgenerateboundary">
@@ -10509,6 +10589,62 @@
           <CLICommand>UPDATEFIELD</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="actrecord">
+        <Macro>
+          <Name>Record Actions</Name>
+          <Command>^C^C_ACTRECORD</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTRECORD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actuserinput">
+        <Macro>
+          <Name>Ask for the Next Answer</Name>
+          <Command>'_ACTUSERINPUT</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTUSERINPUT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="actstop">
+        <Macro>
+          <Name>Stop Recording...</Name>
+          <Command>^C^C_ACTSTOP</Command>
+          <Image ID="script"/>
+          <CLICommand>ACTSTOP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bsearch">
+        <Macro>
+          <Name>Find Copies as Blocks</Name>
+          <Command>^C^C_BSEARCH</Command>
+          <Image ID="block"/>
+          <CLICommand>BSEARCH</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="standards">
+        <Macro>
+          <Name>Drawing Standards...</Name>
+          <Command>^C^C_STANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>STANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="checkstandards">
+        <Macro>
+          <Name>Check Standards...</Name>
+          <Command>^C^C_CHECKSTANDARDS</Command>
+          <Image ID="layer_translator"/>
+          <CLICommand>CHECKSTANDARDS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="exportlayout">
+        <Macro>
+          <Name>Export Layout to Model...</Name>
+          <Command>^C^C_EXPORTLAYOUT</Command>
+          <Image ID="save"/>
+          <CLICommand>EXPORTLAYOUT</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="script">
         <Macro>
           <Name>Run Script...</Name>
@@ -10873,6 +11009,46 @@
           <Command>^C^C_CHSPACE</Command>
           <Image ID="ui/swap"/>
           <CLICommand>CHSPACE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="layvpi">
+        <Macro>
+          <Name>Isolate Layer in Viewport</Name>
+          <Command>^C^C_LAYVPI</Command>
+          <Image ID="layvpfrz"/>
+          <CLICommand>LAYVPI</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="breakline">
+        <Macro>
+          <Name>Break Line</Name>
+          <Command>^C^C_BREAKLINE</Command>
+          <Image ID="polyline"/>
+          <CLICommand>BREAKLINE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="xlist">
+        <Macro>
+          <Name>List Nested Object</Name>
+          <Command>^C^C_XLIST</Command>
+          <Image ID="list"/>
+          <CLICommand>XLIST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="matchcell">
+        <Macro>
+          <Name>Match Table Cells</Name>
+          <Command>^C^C_MATCHCELL</Command>
+          <Image ID="table_cell_contents"/>
+          <CLICommand>MATCHCELL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="spacetrans">
+        <Macro>
+          <Name>Convert Length between Spaces</Name>
+          <Command>'_SPACETRANS</Command>
+          <Image ID="ui/swap"/>
+          <CLICommand>SPACETRANS</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="vplayer">
@@ -12355,6 +12531,18 @@
               <MacroRef MenuMacroID="script"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Re&amp;cord Actions</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actrecord"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>S&amp;top Recording...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="actstop"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuRef pUID="mnToolsNewUcs"/>
           <PopMenuItem>
@@ -12369,6 +12557,18 @@
             <NameRef>La&amp;yer Translator...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="laytrans"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Drawing &amp;Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="standards"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Chec&amp;k Standards...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="checkstandards"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -12751,6 +12951,12 @@
             <NameRef>Delete D&amp;uplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Find Copies as &amp;Blocks</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="bsearch"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
@@ -13798,6 +14004,11 @@
               <MacroRef MenuMacroID="hatchgenerateboundary"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="hatchmerge"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuRef pUID="cmObjectHatchScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectHatchScale">
@@ -14092,6 +14303,11 @@
             <NameRef>&amp;External References</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="imagebind"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -14505,6 +14721,16 @@
             <NameRef>Send &amp;Under Object</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_u"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -15233,6 +15459,16 @@
               <MacroRef MenuMacroID="draworder_u"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
+            </MenuItem>
+          </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
             <NameRef>All A&amp;nnotation Objects to Front</NameRef>
@@ -15271,6 +15507,18 @@
             <NameRef>Ar&amp;ea</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="measuregeom_ar"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Area by &amp;Point</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="measurearea"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Total &amp;Length</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="measurelength"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -15936,6 +16184,30 @@
             <NameRef>&amp;Drawing Recovery</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="drawingrecovery"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Recover...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="recover"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Convert Drawings...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="dwgconvert"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Export Layout to Mode&amp;l...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="exportlayout"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Who Has the Drawing...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="whohas"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -16908,6 +17180,11 @@
               <MacroRef MenuMacroID="attin"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="xlist"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressText">
           <Name>&amp;Text</Name>
@@ -16987,6 +17264,16 @@
               <MacroRef MenuMacroID="vpscale"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="layvpi"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="spacetrans"/>
+            </MenuItem>
+          </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnExpressModify">
           <Name>&amp;Modify</Name>
@@ -17006,6 +17293,11 @@
             <NameRef>&amp;Delete Duplicate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="overkill"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="breakline"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -18510,6 +18802,16 @@
           <ToolbarButton>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_under_2"/>
+            </MenuItem>
+          </ToolbarButton>
+          <ToolbarButton>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_forward_2"/>
+            </MenuItem>
+          </ToolbarButton>
+          <ToolbarButton>
+            <MenuItem>
+              <MacroRef MenuMacroID="draworder_backward_2"/>
             </MenuItem>
           </ToolbarButton>
           <ToolbarButton IsSeparator="true"/>
@@ -21590,6 +21892,8 @@
                 <RibbonCommandButton MenuMacroID="draworder_back_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_above_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_under_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_forward_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_backward_2"/>
                 <RibbonSeparator SeparatorStyle="Line"/>
                 <RibbonCommandButton MenuMacroID="texttofront_t"/>
                 <RibbonCommandButton MenuMacroID="texttofront_d"/>
@@ -22084,6 +22388,8 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurearea"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
@@ -22334,6 +22640,8 @@
                 <RibbonCommandButton MenuMacroID="draworder_back_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_above_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_under_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_forward_2"/>
+                <RibbonCommandButton MenuMacroID="draworder_backward_2"/>
                 <RibbonSeparator SeparatorStyle="Line"/>
                 <RibbonCommandButton MenuMacroID="texttofront_t"/>
                 <RibbonCommandButton MenuMacroID="texttofront_d"/>
@@ -22902,6 +23210,8 @@
                 <RibbonCommandButton MenuMacroID="measureradius_2"/>
                 <RibbonCommandButton MenuMacroID="measureangle_2"/>
                 <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measurearea"/>
+                <RibbonCommandButton MenuMacroID="measurelength"/>
                 <RibbonCommandButton MenuMacroID="measuregeom_v"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
@@ -24872,6 +25182,7 @@
               <RibbonCommandButton MenuMacroID="imagetab_show" ButtonStyle="LargeWithText" KeyTip="SI"/>
               <RibbonCommandButton MenuMacroID="imagetab_transparency" ButtonStyle="LargeWithText" KeyTip="BT"/>
               <RibbonCommandButton MenuMacroID="externalreferences" ButtonStyle="LargeWithText" KeyTip="XR"/>
+              <RibbonCommandButton MenuMacroID="imagebind" ButtonStyle="LargeWithText" KeyTip="EM"/>
             </RibbonRow>
             <RibbonPanelBreak/>
             <RibbonRow>

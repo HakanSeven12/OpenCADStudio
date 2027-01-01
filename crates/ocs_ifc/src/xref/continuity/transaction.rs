@@ -192,7 +192,10 @@ pub fn stage_materialization<T>(
 pub fn commit_candidate(doc: &mut Document, candidate: Document) {
     let old: Vec<_> = doc.entities().map(|e| e.common().handle).collect();
     for h in old {
-        let before = doc.get_entity_arc(h).expect("enumerated live entity");
+        // An entity no handle finds has no image that undo could put back.
+        let Some(before) = doc.get_entity_arc(h) else {
+            continue;
+        };
         let unchanged = candidate
             .get_entity_arc(h)
             .is_some_and(|after| std::sync::Arc::ptr_eq(&before, &after));
@@ -204,9 +207,9 @@ pub fn commit_candidate(doc: &mut Document, candidate: Document) {
         let h = e.common().handle;
         if doc.get_entity(h).is_none() {
             // This handle is absent by construction; restore records None.
-            let image = candidate
-                .get_entity_arc(h)
-                .expect("enumerated candidate entity");
+            let Some(image) = candidate.get_entity_arc(h) else {
+                continue;
+            };
             assert_eq!(doc.restore_entity_arc(image), Some(h));
         }
     }

@@ -94,12 +94,14 @@ fn save(app: &mut OpenCADStudio, path: &Path, purpose: SavePurpose) -> SaveOutco
     let version = app.tabs[i].scene.session.document.version;
     finished(app.queue_native_save(
         i,
-        path.to_path_buf(),
-        version,
-        purpose,
-        SaveContinuation::None,
-        purpose != SavePurpose::Manual,
-        false,
+        crate::app::NativeSave {
+            path: path.to_path_buf(),
+            version,
+            purpose,
+            continuation: SaveContinuation::None,
+            set_current_path: purpose != SavePurpose::Manual,
+            check_external_change: false,
+        },
     ))
 }
 
@@ -212,7 +214,17 @@ fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
         (copy.clone(), SavePurpose::SaveAs),
     ] {
         let none = SaveContinuation::None;
-        let task = app.queue_native_save(i, path, version, purpose, none, true, false);
+        let task = app.queue_native_save(
+            i,
+            crate::app::NativeSave {
+                path,
+                version,
+                purpose,
+                continuation: none,
+                set_current_path: true,
+                check_external_change: false,
+            },
+        );
         app.drive_headless_task(task).unwrap();
         assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
         let losses = &app.save_warnings.conversion_losses;
@@ -273,7 +285,7 @@ fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
     let lost = ocs_save::records_lost_in_dxf(&app.tabs[i].scene.session.document, older);
     assert!(lost.iter().any(|(name, _)| *name == "AECC_ALIGNMENT"), "{lost:?}");
     let as_filed = document::DxfReader::from_file(&drawing).unwrap().read().unwrap();
-    app.tabs[i].scene.session.document = as_filed.into();
+    app.tabs[i].scene.session.document = as_filed;
     let doc = &app.tabs[i].scene.session.document;
     assert!(ocs_save::records_lost_in_dxf(doc, older).is_empty());
     assert_eq!(app.conversion_losses_to_confirm(i, "dxf", DxfVersion::AC1021), None);
@@ -283,7 +295,15 @@ fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
 
     let target = scratch.0.join("older.dxf");
     let task = app.queue_native_save(
-        i, target.clone(), older, SavePurpose::SaveAs, SaveContinuation::None, true, false,
+        i,
+        crate::app::NativeSave {
+            path: target.clone(),
+            version: older,
+            purpose: SavePurpose::SaveAs,
+            continuation: SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: false,
+        },
     );
     app.drive_headless_task(task).unwrap();
     assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
@@ -399,12 +419,14 @@ fn a_dxf_asks_about_the_view_templates_only_when_it_is_written_as_r12() {
     let none = SaveContinuation::None;
     let _ = app.queue_native_save(
         i,
-        asked.clone(),
-        r12,
-        SavePurpose::SaveAs,
-        none,
-        true,
-        false,
+        crate::app::NativeSave {
+            path: asked.clone(),
+            version: r12,
+            purpose: SavePurpose::SaveAs,
+            continuation: none,
+            set_current_path: true,
+            check_external_change: false,
+        },
     );
     assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
     assert_eq!(app.save_warnings.conversion_losses, [TEMPLATES_LOST]);
@@ -470,12 +492,14 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
             let version = app.tabs[i].scene.session.document.version;
             let task = app.queue_native_save(
                 i,
-                target.clone(),
-                version,
-                SavePurpose::SaveAs,
-                SaveContinuation::None,
-                true,
-                false,
+                crate::app::NativeSave {
+                    path: target.clone(),
+                    version,
+                    purpose: SavePurpose::SaveAs,
+                    continuation: SaveContinuation::None,
+                    set_current_path: true,
+                    check_external_change: false,
+                },
             );
             app.drive_headless_task(task).unwrap();
             assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
@@ -790,6 +814,39 @@ fn a_drawing_in_use_at_close_stays_open_until_its_save_succeeds() {
     assert_ne!(std::fs::read(&drawing).unwrap(), before);
 }
 
+/// The other program closed the drawing: a plain save takes the lock and
+/// saves. When that program had saved it first, the message says so and not
+/// that somebody still has it (#6439).
+#[test]
+fn a_save_after_the_other_editor_closed_the_drawing_takes_its_lock() {
+    let scratch = Scratch::new("closed-elsewhere");
+    let (mut app, drawing) = app_with_saved_drawing(&scratch);
+    let i = app.active_tab;
+    let version = app.tabs[i].scene.session.document.version;
+    app.tabs[i].edit_lease = None;
+    app.tabs[i].edit_lock_conflict = true;
+    // Nobody has it any more; a process started by another test may still
+    // hold the handle it inherited for a moment.
+    when_the_lock_is_free(|| {
+        app.save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false).ok()
+    });
+    assert!(!app.tabs[i].edit_lock_conflict);
+
+    app.tabs[i].edit_lease = None;
+    let mut bytes = std::fs::read(&drawing).unwrap();
+    bytes.extend_from_slice(b"saved elsewhere");
+    std::fs::write(&drawing, &bytes).unwrap();
+    when_the_lock_is_free(|| {
+        app.tabs[i].edit_lock_conflict = true;
+        let error = app
+            .save_tab_synchronously_protected_as(i, drawing.clone(), version, true, false)
+            .expect_err("the other program's work is not overwritten")
+            .to_string();
+        (!error.contains("lock")).then_some(())
+    });
+    assert_eq!(std::fs::read(&drawing).unwrap(), bytes);
+}
+
 #[test]
 fn a_drawing_changed_outside_at_quit_is_kept_until_the_user_overwrites_it() {
     let scratch = Scratch::new("changed-outside");
@@ -855,12 +912,14 @@ fn a_save_during_an_autosave_writes_the_drawing_after_it() {
     let version = app.tabs[i].scene.session.document.version;
     let refused = app.queue_native_save(
         i,
-        drawing.clone(),
-        version,
-        SavePurpose::Manual,
-        SaveContinuation::None,
-        false,
-        false,
+        crate::app::NativeSave {
+            path: drawing.clone(),
+            version,
+            purpose: SavePurpose::Manual,
+            continuation: SaveContinuation::None,
+            set_current_path: false,
+            check_external_change: false,
+        },
     );
     assert!(iced_runtime::task::into_stream(refused).is_none());
 
@@ -923,12 +982,14 @@ fn a_save_during_a_save_of_the_same_drawing_is_refused() {
     let save = |app: &mut OpenCADStudio| {
         app.queue_native_save(
             i,
-            drawing.clone(),
-            version,
-            SavePurpose::Manual,
-            SaveContinuation::None,
-            false,
-            false,
+            crate::app::NativeSave {
+                path: drawing.clone(),
+                version,
+                purpose: SavePurpose::Manual,
+                continuation: SaveContinuation::None,
+                set_current_path: false,
+                check_external_change: false,
+            },
         )
     };
     let first = save(&mut app);

@@ -122,7 +122,7 @@ fn every_format_is_copied_to_the_last_bit() {
             for k in 0..3 {
                 assert_eq!([f64_at(187 + k * 16), f64_at(179 + k * 16)], [cloud.bounds[0][k], cloud.bounds[1][k]], "{which}");
             }
-            assert!((cloud.bounds[0][0] - 500_012.3457).abs() < 1e-9 && (cloud.bounds[1][1] - 6_900_045.6789).abs() < 1e-9);
+            assert!((cloud.bounds[0][0] - 500_012.345_7).abs() < 1e-9 && (cloud.bounds[1][1] - 6_900_045.678_9).abs() < 1e-9);
         }
     }
 }

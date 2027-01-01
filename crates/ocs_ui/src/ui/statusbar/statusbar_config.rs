@@ -169,7 +169,26 @@ pub struct StatusBarConfig {
     hidden: HashSet<StatusPill>,
     /// The workspace's name beside the Workspace Switching gear.
     pub workspace_label: bool,
+    /// The revision of the default set this bar has been given. A file saved
+    /// before the field existed reads as 0, not as the struct's default.
+    #[serde(default)]
+    defaults_revision: u32,
 }
+
+/// Raise when more pills become hidden by default, and hide them in `migrate`.
+const DEFAULTS_REVISION: u32 = 1;
+
+/// Hidden from revision 1 on. All but the last two repeat what the viewport
+/// controls bar and the ViewCube already offer; the pills are for those who
+/// hide these (#3181).
+const HIDDEN_SINCE_1: [StatusPill; 6] = [
+    StatusPill::Grid,
+    StatusPill::Snap,
+    StatusPill::VisualStyle,
+    StatusPill::ViewDirection,
+    StatusPill::Quad,
+    StatusPill::Lasso,
+];
 
 impl Default for StatusBarConfig {
     /// The out-of-the-box bar: a few informational / niche pills are hidden by
@@ -185,23 +204,29 @@ impl Default for StatusBarConfig {
             StatusPill::Units,
             StatusPill::Transparency,
             StatusPill::SelCycle,
-            StatusPill::Lasso,
             StatusPill::Vp,
-            StatusPill::Quad,
-            // The viewport controls bar already shows it; the pill is for
-            // those who hide that bar (#3181).
-            StatusPill::VisualStyle,
         ]
         .into_iter()
+        .chain(HIDDEN_SINCE_1)
         .collect();
         Self {
             hidden,
             workspace_label: false,
+            defaults_revision: DEFAULTS_REVISION,
         }
     }
 }
 
 impl StatusBarConfig {
+    /// Hide, once, the pills that became hidden by default after this bar was
+    /// saved. One turned back on afterwards stays on.
+    pub fn migrate(&mut self) {
+        if self.defaults_revision < 1 {
+            self.hidden.extend(HIDDEN_SINCE_1);
+        }
+        self.defaults_revision = self.defaults_revision.max(DEFAULTS_REVISION);
+    }
+
     pub fn is_visible(&self, pill: StatusPill) -> bool {
         !self.hidden.contains(&pill)
     }

@@ -45,6 +45,10 @@ impl PathPick {
     }
 }
 
+/// A command's own keyword at the prompt: its label, the keyword and what it
+/// does.
+type OwnKeyword = (&'static str, &'static str, fn() -> CmdResult);
+
 pub struct SelectObjectsCommand {
     prompt_cmd: String,
     pending_cmd: String,
@@ -77,7 +81,7 @@ pub struct SelectObjectsCommand {
     settings: Option<fn() -> CmdResult>,
     /// A command's own keyword at the prompt (its label, the keyword and
     /// what it does).
-    keyword: Option<(&'static str, &'static str, fn() -> CmdResult)>,
+    keyword: Option<OwnKeyword>,
 }
 
 impl SelectObjectsCommand {

@@ -516,8 +516,8 @@ fn pick_lisp_files(group: Option<String>) -> Task<Message> {
                 if paths.is_empty() {
                     return Message::Noop;
                 }
-                Message::Cui(crate::ui::cui::Msg::Editor(Msg::Lisp(LispEdit::Added(
-                    group, paths,
+                Message::Cui(crate::ui::cui::Msg::Editor(Box::new(Msg::Lisp(
+                    LispEdit::Added(group, paths),
                 ))))
             },
         )

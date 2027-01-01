@@ -417,29 +417,7 @@ impl OpenCADStudio {
         let mut committed = None;
         let pending =
             if association_mode == 0 {
-                let layer = self.new_variable_layer(i, "DIMLAYER");
-                if layer != "0" || entity.as_entity().layer().is_empty() {
-                    entity.as_entity_mut().set_layer(layer);
-                }
-                self.apply_current_appearance(i, &mut entity);
-                crate::scene::creation_style::apply_current_creation_styles(
-                    &self.tabs[i].scene.session.document,
-                    &mut entity,
-                );
-                if let (Some((layer, style_name)), document::EntityType::Dimension(dimension)) =
-                    (inherited_dimension, &mut entity)
-                {
-                    dimension.base_mut().common.layer = layer;
-                    dimension.base_mut().style_name = style_name;
-                }
-                let pieces = crate::modules::draw::modify::explode::explode_entity(
-                    &entity,
-                    &self.tabs[i].scene.session.document,
-                );
-                let delta_safe = pieces.iter().all(|piece| self.delta_add_safe(i, piece));
-                let pending = self.begin_undo(i, label, pieces.len(), delta_safe);
-                self.tabs[i].scene.add_entities(pieces);
-                pending
+                self.commit_exploded_dimension(i, label, entity, inherited_dimension)
             } else {
                 let mut entity = entity;
                 if !preserve_base_style {
@@ -460,49 +438,7 @@ impl OpenCADStudio {
                 {
                     committed = Some(handle);
                     if association_mode == 2 && association_allowed {
-                        let mut changes = vec![(handle, crate::scene::ChangeKind::Modified)];
-                        match association {
-                            crate::command::DimensionAssociationInput::Infer(source) => {
-                                let sources: Vec<_> = source.map_or_else(
-                                    || self.infer_dimension_sources_guarded(i, handle),
-                                    |source| {
-                                        if single_source_dimension {
-                                            vec![Some(source)]
-                                        } else {
-                                            vec![Some(source), Some(source)]
-                                        }
-                                    },
-                                );
-                                // A point snapped to a midpoint, a centre or a
-                                // crossing has no end point to infer from.
-                                let snaps = self.accepted_snaps().to_vec();
-                                let scene = &mut self.tabs[i].scene;
-                                if source.is_some()
-                                    || !scene.attach_snapped_dimension_association(
-                                        handle, &sources, &snaps,
-                                    )
-                                {
-                                    scene.attach_dimension_association(handle, sources.clone());
-                                }
-                                changes.extend(
-                                    sources
-                                        .into_iter()
-                                        .flatten()
-                                        .map(|source| (source, crate::scene::ChangeKind::Modified)),
-                                );
-                            }
-                            crate::command::DimensionAssociationInput::Explicit(sources) => {
-                                self.tabs[i]
-                                    .scene
-                                    .attach_dimension_association_sources(handle, sources.clone());
-                                changes.extend(sources.into_iter().flatten().map(|source| {
-                                    (source.handle, crate::scene::ChangeKind::Modified)
-                                }));
-                            }
-                        }
-                        changes.sort_by_key(|(handle, _)| handle.value());
-                        changes.dedup_by_key(|(handle, _)| handle.value());
-                        self.tabs[i].scene.bump_entities(&changes);
+                        self.associate_committed_dimension(i, handle, association, single_source_dimension);
                     } else if association_mode == 2 {
                         // Preserve the acquired viewport and source paths.
                         self.attach_viewport_dimension_association(i, handle);
@@ -546,20 +482,8 @@ impl OpenCADStudio {
             .as_ref()
             .is_some_and(|command| command.name() == "DIM");
         if let (true, Some(handle)) = (continue_command && in_dim, committed) {
-            let overlapped = super::dim_edit::overlapping_dimensions(&self.tabs[i].scene, handle);
-            if !overlapped.is_empty() {
-                let asked = self.tabs[i]
-                    .active_cmd
-                    .as_mut()
-                    .is_some_and(|command| command.dimension_input_mut().is_some_and(|c| c.ask_dim_overlap(handle, overlapped)));
-                if asked {
-                    if let Some(command) = self.tabs[i].active_cmd.as_ref() {
-                        let (prompt, options) = (command.prompt(), command.options());
-                        self.command_line.push_info(&prompt);
-                        self.command_line.set_step_options(options);
-                    }
-                    return None;
-                }
+            if self.ask_about_overlap(i, handle) {
+                return None;
             }
         }
         if continue_command {
@@ -575,6 +499,116 @@ impl OpenCADStudio {
             self.restore_pre_cmd_tangent();
         }
         None
+    }
+
+    /// Add the pieces of a dimension that keeps no object of its own
+    /// (association off): on the dimension layer, in the current appearance,
+    /// `inherited` being the layer and style it keeps from its base.
+    fn commit_exploded_dimension(
+        &mut self,
+        i: usize,
+        label: String,
+        mut entity: document::EntityType,
+        inherited: Option<(String, String)>,
+    ) -> Option<crate::app::history::PendingDelta> {
+        let layer = self.new_variable_layer(i, "DIMLAYER");
+        if layer != "0" || entity.as_entity().layer().is_empty() {
+            entity.as_entity_mut().set_layer(layer);
+        }
+        self.apply_current_appearance(i, &mut entity);
+        crate::scene::creation_style::apply_current_creation_styles(
+            &self.tabs[i].scene.session.document,
+            &mut entity,
+        );
+        if let (Some((layer, style_name)), document::EntityType::Dimension(dimension)) =
+            (inherited, &mut entity)
+        {
+            dimension.base_mut().common.layer = layer;
+            dimension.base_mut().style_name = style_name;
+        }
+        let pieces = crate::modules::draw::modify::explode::explode_entity(
+            &entity,
+            &self.tabs[i].scene.session.document,
+        );
+        let delta_safe = pieces.iter().all(|piece| self.delta_add_safe(i, piece));
+        let pending = self.begin_undo(i, label, pieces.len(), delta_safe);
+        self.tabs[i].scene.add_entities(pieces);
+        pending
+    }
+
+    /// Tie dimension `handle` to the objects it measures, given or found under
+    /// its points.
+    fn associate_committed_dimension(
+        &mut self,
+        i: usize,
+        handle: Handle,
+        association: crate::command::DimensionAssociationInput,
+        single_source: bool,
+    ) {
+        let mut changes = vec![(handle, crate::scene::ChangeKind::Modified)];
+        match association {
+            crate::command::DimensionAssociationInput::Infer(source) => {
+                let sources: Vec<_> = source.map_or_else(
+                    || self.infer_dimension_sources_guarded(i, handle),
+                    |source| {
+                        if single_source {
+                            vec![Some(source)]
+                        } else {
+                            vec![Some(source), Some(source)]
+                        }
+                    },
+                );
+                // A point snapped to a midpoint, a centre or a
+                // crossing has no end point to infer from.
+                let snaps = self.accepted_snaps().to_vec();
+                let scene = &mut self.tabs[i].scene;
+                if source.is_some()
+                    || !scene.attach_snapped_dimension_association(
+                        handle, &sources, &snaps,
+                    )
+                {
+                    scene.attach_dimension_association(handle, sources.clone());
+                }
+                changes.extend(
+                    sources
+                        .into_iter()
+                        .flatten()
+                        .map(|source| (source, crate::scene::ChangeKind::Modified)),
+                );
+            }
+            crate::command::DimensionAssociationInput::Explicit(sources) => {
+                self.tabs[i]
+                    .scene
+                    .attach_dimension_association_sources(handle, sources.clone());
+                changes.extend(sources.into_iter().flatten().map(|source| {
+                    (source.handle, crate::scene::ChangeKind::Modified)
+                }));
+            }
+        }
+        changes.sort_by_key(|(handle, _)| handle.value());
+        changes.dedup_by_key(|(handle, _)| handle.value());
+        self.tabs[i].scene.bump_entities(&changes);
+    }
+
+    /// Ask what to do with the dimensions `handle` was placed over; `false`
+    /// when there are none or the command does not ask.
+    fn ask_about_overlap(&mut self, i: usize, handle: Handle) -> bool {
+        let overlapped = super::dim_edit::overlapping_dimensions(&self.tabs[i].scene, handle);
+        if !overlapped.is_empty() {
+            let asked = self.tabs[i]
+                .active_cmd
+                .as_mut()
+                .is_some_and(|command| command.dimension_input_mut().is_some_and(|c| c.ask_dim_overlap(handle, overlapped)));
+            if asked {
+                if let Some(command) = self.tabs[i].active_cmd.as_ref() {
+                    let (prompt, options) = (command.prompt(), command.options());
+                    self.command_line.push_info(&prompt);
+                    self.command_line.set_step_options(options);
+                }
+                return true;
+            }
+        }
+        false
     }
 
     pub(super) fn handle_commit_dimensions_and_exit(
@@ -1395,32 +1429,8 @@ impl OpenCADStudio {
         let i = self.active_tab;
         // When active space is a block editor session (BEDIT), refuse inserting
         // any block that would create a circular nesting dependency.
-        if let Some(edit_handle) = self.tabs[i].scene.block_edit.block_edit_block {
-            let container_name = self.tabs[i]
-                .scene
-                .session.document
-                .block_records
-                .iter()
-                .find(|br| br.handle == edit_handle)
-                .map(|br| br.name.clone());
-            if let Some(container) = container_name {
-                if crate::scene::block_service::would_create_cycle(
-                    &self.tabs[i].scene.session.document,
-                    &container,
-                    &block_name,
-                ) {
-                    self.command_line.push_error(
-                        &crate::scene::block_service::circular_dependency_error(
-                            &container,
-                            &block_name,
-                        ),
-                    );
-                    self.tabs[i].active_cmd = None;
-                    self.tabs[i].snap_result = None;
-                    self.tabs[i].scene.clear_preview_wire();
-                    return None;
-                }
-            }
+        if self.refuse_circular_insert(i, &block_name) {
+            return None;
         }
         {
             let tab = &mut self.tabs[i];
@@ -1477,37 +1487,7 @@ impl OpenCADStudio {
                 }
             }
             if let Some(entity) = entity {
-                let insert_name = match &entity {
-                    document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
-                    _ => None,
-                };
-                let label = self.history_label_from_active_cmd(i, "INSERT");
-                let delta_safe = self.delta_add_safe(i, &entity);
-                let pending = self.begin_undo(i, label, 1, delta_safe);
-                self.commit_entity(entity);
-                self.tabs[i].dirty = true;
-                self.tabs[i].scene.clear_preview_wire();
-                // A repeating insertion keeps its command for the next block.
-                let keep = self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_continue()));
-                if keep {
-                    let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
-                    if let Some(p) = prompt {
-                        self.command_line.push_info(&p);
-                    }
-                } else {
-                    self.tabs[i].active_cmd = None;
-                }
-                self.tabs[i].snap_result = None;
-                if let Some(n) = insert_name {
-                    self.record_block_insert(&n);
-                }
-                self.restore_pre_cmd_tangent();
-                if let Some(pd) = pending {
-                    self.commit_undo_delta(i, pd);
-                }
+                self.commit_plain_insert(i, entity);
             }
         } else {
             // Attributes are placed through the same base-point convention as
@@ -1571,6 +1551,75 @@ impl OpenCADStudio {
             }
         }
         None
+    }
+
+    /// Refuse to insert `block_name` into the block being edited when that
+    /// block would then hold itself.
+    fn refuse_circular_insert(&mut self, i: usize, block_name: &str) -> bool {
+        if let Some(edit_handle) = self.tabs[i].scene.block_edit.block_edit_block {
+            let container_name = self.tabs[i]
+                .scene
+                .session.document
+                .block_records
+                .iter()
+                .find(|br| br.handle == edit_handle)
+                .map(|br| br.name.clone());
+            if let Some(container) = container_name {
+                if crate::scene::block_service::would_create_cycle(
+                    &self.tabs[i].scene.session.document,
+                    &container,
+                    block_name,
+                ) {
+                    self.command_line.push_error(
+                        &crate::scene::block_service::circular_dependency_error(
+                            &container,
+                            block_name,
+                        ),
+                    );
+                    self.tabs[i].active_cmd = None;
+                    self.tabs[i].snap_result = None;
+                    self.tabs[i].scene.clear_preview_wire();
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Add an insertion that has no attributes; a repeating one keeps its
+    /// command for the next block.
+    fn commit_plain_insert(&mut self, i: usize, entity: document::EntityType) {
+        let insert_name = match &entity {
+            document::EntityType::Insert(ins) => Some(ins.block_name.clone()),
+            _ => None,
+        };
+        let label = self.history_label_from_active_cmd(i, "INSERT");
+        let delta_safe = self.delta_add_safe(i, &entity);
+        let pending = self.begin_undo(i, label, 1, delta_safe);
+        self.commit_entity(entity);
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.clear_preview_wire();
+        // A repeating insertion keeps its command for the next block.
+        let keep = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .is_some_and(|c| c.attribute_request().is_some_and(|c| c.attreq_continue()));
+        if keep {
+            let prompt = self.tabs[i].active_cmd.as_ref().map(|c| c.prompt());
+            if let Some(p) = prompt {
+                self.command_line.push_info(&p);
+            }
+        } else {
+            self.tabs[i].active_cmd = None;
+        }
+        self.tabs[i].snap_result = None;
+        if let Some(n) = insert_name {
+            self.record_block_insert(&n);
+        }
+        self.restore_pre_cmd_tangent();
+        if let Some(pd) = pending {
+            self.commit_undo_delta(i, pd);
+        }
     }
 
     pub(super) fn handle_commit_live_entity(&mut self, entity: document::EntityType) {
@@ -1736,7 +1785,7 @@ mod hatch_current_appearance_tests {
         let mut settings =
             command.hatch_panel().and_then(|c| c.hatch_settings()).expect("panel settings");
         settings.color = Some(Color::Index(3));
-        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+        command.hatch_panel_mut().expect("HATCH has a panel").set_hatch_settings(settings);
         let _ = app.feed_command(StepInput::Point(glam::DVec3::new(21.0, 1.0, 0.0)));
         if app.tabs[i].active_cmd.is_some() {
             let _ = app.feed_command(StepInput::Enter);
@@ -1776,7 +1825,7 @@ mod hatch_transparency_tests {
         let command = app.tabs[i].active_cmd.as_mut().expect("HATCH runs");
         let mut settings = command.hatch_panel().and_then(|c| c.hatch_settings()).expect("HATCH has panel settings");
         settings.transparency = Some(50);
-        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+        command.hatch_panel_mut().expect("HATCH has a panel").set_hatch_settings(settings);
         let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, 5.0, 0.0)));
         if app.tabs[i].active_cmd.is_some() {
             let _ = app.feed_command(StepInput::Enter);

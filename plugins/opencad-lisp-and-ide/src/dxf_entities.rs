@@ -1246,6 +1246,62 @@ mod tests {
         assert_all_host_valid(&host);
     }
 
+    /// What belongs to an object goes with it: the vertices of a heavy polyline
+    /// and the attributes of a block, in a copy and in place.
+    #[test]
+    fn activex_moves_and_copies_an_object_with_its_parts() {
+        let (out, host) = run_with_host(
+            r#"
+            (setq ms (vla-get-ModelSpace (vla-get-ActiveDocument (vlax-get-acad-object))))
+            (setq flat (vla-AddPolyline ms '(0.0 0.0 5.0 10.0 0.0 5.0 10.0 10.0 5.0)))
+            (setq p (vla-Add3DPoly ms '(0.0 0.0 0.0 10.0 0.0 0.0 10.0 10.0 4.0)))
+            (vla-Move p '(0.0 0.0 0.0) '(1.0 2.0 3.0))
+            (show "MOVED" (vlax-curve-getEndPoint p))
+            (show "MADE" (length (vlax-safearray->list (vla-ArrayRectangular p 2 2 1 100.0 100.0 0.0))))
+            (setq m (vla-Mirror3D p '(0.0 0.0 0.0) '(1.0 0.0 0.0) '(0.0 1.0 0.0)))
+            (show "MIRROR" (vlax-curve-getEndPoint m))
+            (setq c (vla-Copy p))
+            (vla-ScaleEntity c '(0.0 0.0 0.0) 2.0)
+            (show "SCALED" (vlax-curve-getEndPoint c))
+            (setq l (vla-AddLine ms '(0.0 7.0 5.0) '(20.0 7.0 5.0)))
+            (show "MEET" (vlax-safearray->list (vla-IntersectWith p l 0)))
+            (entmake '((0 . "BLOCK") (2 . "B") (70 . 2) (10 0.0 0.0 0.0)))
+            (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
+            (entmake '((0 . "ENDBLK")))
+            (entmake '((0 . "INSERT") (2 . "B") (66 . 1) (10 0.0 0.0 0.0)))
+            (entmake '((0 . "ATTRIB") (2 . "T") (1 . "v") (10 1.0 0.0 0.0) (40 . 1.0)))
+            (entmake '((0 . "SEQEND")))
+            (setq b (vlax-ename->vla-object (entlast)))
+            (vla-ArrayRectangular b 1 3 1 0.0 50.0 0.0)
+            (vla-Move b '(0.0 0.0 0.0) '(0.0 7.0 0.0))
+            "#,
+        );
+        assert!(out.contains("MOVED=(11.0 12.0 7.0)"), "{out}");
+        assert!(out.contains("MADE=3"), "{out}");
+        assert!(out.contains("MIRROR=(11.0 12.0 -7.0)"), "{out}");
+        assert!(out.contains("SCALED=(22.0 24.0 14.0)"), "{out}");
+        assert!(out.contains("MEET=(11.0 7.0 5.0)"), "{out}");
+        let doc = host.document();
+        let (mut polylines, mut tags) = (0, Vec::new());
+        for ent in doc.entities() {
+            match ent {
+                EntityType::Polyline2D(p) => assert_eq!((p.elevation, p.vertices.len()), (5.0, 3)),
+                EntityType::Polyline3D(p) => {
+                    polylines += 1;
+                    assert_eq!(p.vertices.len(), 3);
+                }
+                EntityType::Insert(i) => {
+                    tags.extend(i.attributes.iter().map(|a| (a.insertion_point.x, a.insertion_point.y)));
+                }
+                _ => {}
+            }
+        }
+        tags.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(polylines, 6, "{out}");
+        assert_eq!(tags, [(1.0, 7.0), (51.0, 0.0), (101.0, 0.0)], "{out}");
+        assert_all_host_valid(&host);
+    }
+
     #[test]
     fn all_dimension_subtypes_entmake_entget_entmod() {
         let (out, host) = run_with_host(
@@ -1304,10 +1360,10 @@ mod tests {
     }
 
     #[test]
-    fn plugin_version_bumped_to_0_6_0() {
-        assert_eq!(crate::MANIFEST.version, "0.6.0");
+    fn plugin_version_bumped_to_0_6_1() {
+        assert_eq!(crate::MANIFEST.version, "0.6.1");
         let manifest_toml = include_str!("../plugin.toml");
-        assert!(manifest_toml.contains("version = \"0.6.0\""));
+        assert!(manifest_toml.contains("version = \"0.6.1\""));
     }
 
     #[test]

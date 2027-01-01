@@ -267,7 +267,7 @@ fn copy_from_library(
                 if !*block && crate::catalog::linetypes::ensure_catalog_linetype(doc, name) {
                     continue;
                 }
-                if *block && crate::catalog::survey_symbols::ensure_survey_symbol(doc, name) {
+                if *block && crate::entities::survey_symbols::ensure_survey_symbol(doc, name) {
                     continue;
                 }
                 let what = if *block { "block" } else { "linetype" };
@@ -520,6 +520,78 @@ fn start_processlinework(
     }
 }
 
+/// The line as a feature line of the drawing's site.
+fn add_feature_line(
+    doc: &mut document::Document,
+    line: &linework::Line,
+    site: &mut Option<Handle>,
+    site_name: &str,
+    taken: &mut std::collections::HashSet<String>,
+    warnings: &mut Vec<Warning>,
+) -> Result<Handle, String> {
+    let (vertices, dropped) = linework::path_vertices(line);
+    if dropped > 0 {
+        warnings.push(warn(
+            line,
+            format!("{dropped} shot(s) at the plan position of the one before left out of the feature line"),
+        ));
+    }
+    let vertices: Vec<c3d::FeatureLineVertex> = vertices
+        .iter()
+        .map(|v| c3d::FeatureLineVertex {
+            point: Vector3::new(v.at[0], v.at[1], v.at[2]),
+            bulge: v.bulge,
+            elevation_point: false,
+        })
+        .collect();
+    let name = linework::unique_name(&line.name, taken);
+    let made =
+        super::super::civil::add_on_site(doc, site, site_name, |doc, s| {
+            c3d::add_feature_line_vertices(doc, s, &name, &vertices, Some(line.layer.as_str()))
+        })
+        .map_err(|e| e.to_string());
+    if made.is_err() {
+        taken.remove(&name.to_uppercase());
+    }
+    made
+}
+
+/// Point symbols: the code's block at each point, at its paper size.
+fn insert_symbols(
+    scene: &mut crate::scene::Scene,
+    work: &linework::Linework,
+    added: &mut Vec<(Handle, crate::scene::ChangeKind)>,
+) {
+    // The annotation scale is already drawing units per paper unit (a
+    // metre drawing's 1:500 is 1 mm = 0.5 m), as annotative text uses it.
+    let paper_to_model = f64::from(scene.display_settings.annotation_scale);
+    let positions: std::collections::HashMap<u32, Vector3> = c3d::cogo_points(&scene.session.document)
+        .into_iter()
+        .map(|p| (p.number, p.position))
+        .collect();
+    for p in work.points.iter().filter(|p| !p.style.symbol.is_empty()) {
+        let doc = &scene.session.document;
+        let Some(block) = doc
+            .block_records
+            .get(&p.style.symbol)
+            .map(|b| b.name.clone())
+        else {
+            continue;
+        };
+        let Some(&at) = positions.get(&p.number) else {
+            continue;
+        };
+        let s = p.style.symbol_size * paper_to_model;
+        let mut insert = document::entities::Insert::new(block, at).with_scale(s, s, s);
+        insert.common.layer = p.layer.clone();
+        if let Some(c) = p.style.colour {
+            insert.common.color = colour(c);
+        }
+        let h = scene.add_entity(EntityType::Insert(Box::new(insert)));
+        added.push((h, crate::scene::ChangeKind::Added));
+    }
+}
+
 impl OpenCADStudio {
     /// The output PROCESSLINEWORK writes: the user's last choice, else 3D
     /// polylines.
@@ -579,10 +651,8 @@ impl OpenCADStudio {
         // own layer below): a survey database the writer cannot join refuses it with nothing
         // changed, and the choice stops there.
         let mut first_figure: Option<(usize, Handle)> = None;
-        if let (Some(db), Some(k)) = (&survey, shapes.iter().position(Result::is_ok)) {
-            let Ok(shape) = &shapes[k] else {
-                unreachable!()
-            };
+        let first_shape = shapes.iter().enumerate().find_map(|(k, shape)| Some((k, shape.as_ref().ok()?)));
+        if let (Some(db), Some((k, shape))) = (&survey, first_shape) {
             let name = linework::unique_name(&work.lines[k].name, &mut taken);
             let doc = &mut self.tabs[i].scene.session.document;
             match write_figure(doc, db, &name, shape, None) {
@@ -646,31 +716,7 @@ impl OpenCADStudio {
                     }
                 },
                 (Output::FeatureLines, _) => {
-                    let (vertices, dropped) = linework::path_vertices(line);
-                    if dropped > 0 {
-                        warnings.push(warn(
-                            line,
-                            format!("{dropped} shot(s) at the plan position of the one before left out of the feature line"),
-                        ));
-                    }
-                    let vertices: Vec<c3d::FeatureLineVertex> = vertices
-                        .iter()
-                        .map(|v| c3d::FeatureLineVertex {
-                            point: Vector3::new(v.at[0], v.at[1], v.at[2]),
-                            bulge: v.bulge,
-                            elevation_point: false,
-                        })
-                        .collect();
-                    let name = linework::unique_name(&line.name, &mut taken);
-                    let made =
-                        super::super::civil::add_on_site(doc, &mut site, &site_name, |doc, s| {
-                            c3d::add_feature_line_vertices(doc, s, &name, &vertices, layer)
-                        })
-                        .map_err(|e| e.to_string());
-                    if made.is_err() {
-                        taken.remove(&name.to_uppercase());
-                    }
-                    made
+                    add_feature_line(doc, line, &mut site, &site_name, &mut taken, &mut warnings)
                 }
                 _ => Ok(add_polyline(scene, line)),
             };
@@ -687,38 +733,8 @@ impl OpenCADStudio {
             style_entity(&mut scene.session.document, h, &line.style);
             added.push((h, crate::scene::ChangeKind::Added));
         }
-        // Point symbols: the code's block at each point, at its paper size.
-        // The annotation scale is already drawing units per paper unit (a
-        // metre drawing's 1:500 is 1 mm = 0.5 m), as annotative text uses it.
-        let paper_to_model = f64::from(scene.display_settings.annotation_scale);
-        let positions: std::collections::HashMap<u32, Vector3> = if symbols {
-            c3d::cogo_points(&scene.session.document)
-                .into_iter()
-                .map(|p| (p.number, p.position))
-                .collect()
-        } else {
-            Default::default()
-        };
-        for p in work.points.iter().filter(|p| !p.style.symbol.is_empty()) {
-            let doc = &scene.session.document;
-            let Some(block) = doc
-                .block_records
-                .get(&p.style.symbol)
-                .map(|b| b.name.clone())
-            else {
-                continue;
-            };
-            let Some(&at) = positions.get(&p.number) else {
-                continue;
-            };
-            let s = p.style.symbol_size * paper_to_model;
-            let mut insert = document::entities::Insert::new(block, at).with_scale(s, s, s);
-            insert.common.layer = p.layer.clone();
-            if let Some(c) = p.style.colour {
-                insert.common.color = colour(c);
-            }
-            let h = scene.add_entity(EntityType::Insert(Box::new(insert)));
-            added.push((h, crate::scene::ChangeKind::Added));
+        if symbols {
+            insert_symbols(scene, work, &mut added);
         }
         work.warnings.extend(warnings);
         scene.bump_entities(&added);

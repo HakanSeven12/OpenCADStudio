@@ -12,6 +12,8 @@ mod follow_line;
 mod follow_line_tests;
 mod survey_label;
 mod topo_grid;
+mod cell_and_space_tools;
+mod layer_targets;
 mod legend;
 mod attdef;
 mod attout;
@@ -78,6 +80,19 @@ mod audit_erased_tests;
 mod cutbase_tests;
 mod dash;
 mod dash_group;
+mod dash_settings;
+pub(in crate::app) mod block_search;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) mod dwg_convert;
+pub(in crate::app) mod export_layout;
+pub(in crate::app) mod export_layouts;
+#[cfg(test)]
+mod export_layouts_tests;
+pub(in crate::app) mod measure_area;
+pub(in crate::app) mod measure_length;
+pub(in crate::app) mod measure_list;
+pub(in crate::app) mod standards;
+mod plot_stamp;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
@@ -128,6 +143,7 @@ mod repeat_internal_tests;
 pub(in crate::app) use cui_files::pick_import;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;
+pub(in crate::app) use image_bind::IMAGE_BIND_TASK;
 pub(in crate::app) use named_selections::{
     set_target_caption, NamedSelectionSaveError, SetTargetRow,
 };
@@ -158,7 +174,7 @@ mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
 pub(crate) mod change_elevation;
-mod corridor_panels;
+pub(in crate::app) mod corridor_panels;
 pub(crate) mod section_volumes;
 pub(crate) mod section_sheets;
 pub(crate) mod pointcloud_classify;
@@ -199,6 +215,7 @@ pub(crate) mod grading;
 mod dem_files;
 mod drape_image;
 mod hyperlink;
+mod image_bind;
 mod inquiry;
 pub(crate) mod layer_file_reads;
 mod layerprops;
@@ -605,6 +622,10 @@ impl OpenCADStudio {
     }
 
     fn dispatch_command_from(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
+        self.recorded(|_| Some(cmd.trim().to_string()), |app| app.dispatch_command_now(cmd, source))
+    }
+
+    fn dispatch_command_now(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
         // A command started from a grip mode is set up again after this.
         self.grip_edit.grip_mode_cycle = None;
         // A Text Editor tool works on the open editor, which stays open.
@@ -730,7 +751,8 @@ impl OpenCADStudio {
         if self.refuse_typed_internal_step(cmd) {
             return Task::none();
         }
-        let task = self.dispatch_command_inner(cmd, CommandSource::Typed);
+        let task = self
+            .recorded(|_| Some(cmd.trim().to_string()), |app| app.dispatch_command_inner(cmd, CommandSource::Typed));
         self.ask_annotation_scale_if_first();
         self.clear_idle_tool_highlight();
         task
@@ -921,16 +943,220 @@ impl OpenCADStudio {
                 return Some(task);
             }
         }
-        // What plugins are told ran, should it start and end before they
-        // look (#4659); an internal step is part of the command that sent it.
         #[cfg(not(target_arch = "wasm32"))]
         if !quoted {
-            let word = cmd.split([' ', ':']).next().unwrap_or(cmd).trim();
-            let name = word.trim_start_matches(['_', '.']).to_ascii_uppercase();
-            if command_names().binary_search(&name.as_str()).is_ok() {
-                self.plugins.dispatched_command = Some((self.tabs[i].id, name));
+            self.note_command_for_plugins(cmd, i);
+        }
+        if self.block_editor_refuses(cmd, i) {
+            return Some(Task::none());
+        }
+        if is_spacemouse_command(cmd) {
+            return Some(self.run_action(cmd));
+        }
+        // A drafting aid only flips a flag, so it must not disturb whatever is
+        // already running: pressing F8 partway through a LINE means "constrain
+        // the rest of this line", not "abandon it". Everything below tears the
+        // running command down, so a transparent one skips straight past it.
+        // (#677) A quoted navigation command does the same; an interactive
+        // one (ZOOM Window) parks the running command and resumes it when the
+        // zoom ends, as does a ZOOM the zoom prompt itself hands off to.
+        // 'FILTER and 'QSELECT work for the command asking for objects; they
+        // park it and hand it what they find (#2611).
+        if quoted && matches!(cmd, "FILTER" | "QSELECT") {
+            return Some(self.start_transparent_select(i, cmd));
+        }
+        let transparent = is_transparent(cmd)
+            || (cmd == "PARAMETERS" && self.tabs[i].active_block_edit_session().is_some())
+            || (quoted && (is_transparent_capable(cmd) || cmd == "SPACETRANS"))
+            || (self.tabs[i].transparent_resume && cmd.starts_with("ZOOM"));
+        if transparent {
+            return Some(self.run_transparent(cmd, i));
+        }
+        // A walk is only a temporary hide, and these commands take ownership of
+        // layer visibility from here on: starting one puts the drawing back
+        // first, so the override never swallows the result it is hiding.
+        if self.tabs[i].layer_walk.is_some() && Self::layer_walk_conflicts_with(cmd) {
+            self.abandon_layer_walk_on(i);
+        }
+        self.abandon_running_input(i);
+        self.reset_command_start_state(i);
+
+        if let Some(rows) = self.user_command_rows(cmd) {
+            return Some(self.run_user_command(cmd, rows));
+        }
+
+        if let Some(path_str) = cmd.strip_prefix("OPEN_RECENT:") {
+            let path = PathBuf::from(path_str);
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, size))))));
+        }
+
+        if self.start_tab_refuses(cmd, i) {
+            return Some(Task::none());
+        }
+
+        // Light the ribbon button of the command now starting, however it was
+        // started (typed, alias, shortcut, Repeat), so the user sees where it
+        // lives. A transparent command returned above and leaves the running
+        // command's highlight alone.
+        self.ribbon
+            .show_command(strip_command_prefixes(cmd).unwrap_or(cmd));
+
+        if let Some(task) = self.dispatch_to_plugin(cmd, i) {
+            return Some(task);
+        }
+
+        if self.toggle_plugin_panel_named(cmd, i) {
+            return Some(self.finish_dispatch(cmd));
+        }
+
+        // Command families are dispatched in source order (see
+        // `dispatch_families`); the first whose `match` arm matches handles it.
+        let tab_id = self.tabs[i].id;
+        if let Some(t) = self.dispatch_families(cmd, i) {
+            self.record_dispatched(cmd, source, i, tab_id);
+            return Some(t);
+        }
+
+        // Scripts and typed input may carry the international (`_`) and
+        // built-in (`.`) name prefixes (`_LINE`, `._LINE`). Ribbon tools
+        // dispatch internal names that start with `_` themselves
+        // (`_PCCROPPOLY`), so a name is tried as written first and loses its
+        // prefixes only when nothing handles it.
+        if let Some(bare) = strip_command_prefixes(cmd) {
+            return self.try_dispatch_command(bare, source);
+        }
+
+        if source == CommandSource::Typed {
+            return self.run_closest_command(cmd);
+        }
+        None
+    }
+
+    /// No family matched. From the interactive command line, run the
+    /// closest autocomplete suggestion instead of erroring, so a partial
+    /// command completes on Enter (`BAC` → `BACKGROUND`). The verb's own
+    /// input was already cleared, so rank against `cmd` directly.
+    fn run_closest_command(&mut self, cmd: &str) -> Option<Task<Message>> {
+        if let Some(top) = self.command_line.ranked(cmd).into_iter().next() {
+            if !top.eq_ignore_ascii_case(cmd) {
+                return self.try_dispatch_command(&top, CommandSource::User);
             }
         }
+        None
+    }
+
+    /// Whether `cmd` needs a drawing and tab `i` is the Start tab; the reason
+    /// is on the command line.
+    fn start_tab_refuses(&mut self, cmd: &str, i: usize) -> bool {
+        // The Start (welcome) tab has no drawing to act on, so a drawing
+        // command would silently do nothing. Allow only the commands that
+        // make sense there (create / open a document, or quit) and tell the
+        // user otherwise instead of running a no-op. See #96.
+        // Anything that acts on the application rather than a drawing belongs
+        // here: document lifecycle, the links, and the app-wide configuration
+        // editors (shortcuts, aliases) — none of them read the scene. This is
+        // the single place that decides; `on_ribbon_tool_click` defers to it
+        // rather than keeping a second, blunter copy (#388, #389).
+        if self.tabs[i].is_start && !start_allowed(strip_command_prefixes(cmd).unwrap_or(cmd)) {
+            // An error: a script or a program that sent the command has to
+            // learn that it did not run.
+            self.command_line.push_error(
+                crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").as_ref(),
+            );
+            return true;
+        }
+        false
+    }
+
+    /// Remembers a command that a family answered, for the Repeat menu and
+    /// for Enter; `tab_id` is the drawing it was given in.
+    fn record_dispatched(&mut self, cmd: &str, source: CommandSource, i: usize, tab_id: u64) {
+        // A command resolved — record it for the right-click Repeat menu so
+        // commands from every source (command line, ribbon, context menu,
+        // shortcuts) appear there, not only typed ones. Recorded after
+        // resolution so a partial verb completed via the suggestion
+        // fallback (`BAC`) stores the real command (`BACKGROUND`).
+        self.command_line.record_recent(cmd);
+        // Enter repeats a user's command that ended at once too (`U`,
+        // #5934), in the drawing it was given in: CLOSE leaves another.
+        if source != CommandSource::Program
+            && self.tabs.get(i).is_some_and(|tab| tab.id == tab_id)
+        {
+            self.tabs[i].remember_command(cmd);
+        }
+    }
+
+    /// What plugins are told ran, should it start and end before they look
+    /// (#4659); an internal step is part of the command that sent it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn note_command_for_plugins(&mut self, cmd: &str, i: usize) {
+        let word = cmd.split([' ', ':']).next().unwrap_or(cmd).trim();
+        let name = word.trim_start_matches(['_', '.']).to_ascii_uppercase();
+        if command_names().binary_search(&name.as_str()).is_ok() {
+            self.plugins.dispatched_command = Some((self.tabs[i].id, name));
+        }
+    }
+
+    /// Runs `cmd` in the middle of the running command, which goes on
+    /// afterwards.
+    fn run_transparent(&mut self, cmd: &str, i: usize) -> Task<Message> {
+        if (zoom_prompts(cmd) || cmd == "SPACETRANS") && self.tabs[i].active_cmd.is_some() {
+            // One command waits at a time: parking this one too would
+            // drop the one already waiting.
+            if self.tabs[i].suspended_cmd.is_some() {
+                self.command_line.push_error(
+                    crate::tf!("'{} cannot run while another command is waiting.", cmd)
+                        .as_ref(),
+                );
+                return Task::none();
+            }
+            self.tabs[i].suspended_cmd = self.tabs[i].active_cmd.take();
+            self.tabs[i].transparent_resume = true;
+            self.tabs[i].scene.clear_preview_wire();
+        }
+        let task = self.dispatch_families(cmd, i).unwrap_or_else(Task::none);
+        // A one-shot zoom is over already — resume straight away.
+        self.resume_transparent_parent(i);
+        task
+    }
+
+    /// Runs `cmd` with the plugin that answers to it, if one does.
+    fn dispatch_to_plugin(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
+        // A plugin command draws one frame first, naming it, then runs beside
+        // the window where it can (#3650).
+        let frame_drawn = self.plugins.plugin_frame_drawn;
+        if !self.plugin_ui.suppress_plugin_dispatch {
+            if let Some(task) = self.defer_plugin_line(cmd, || {
+                super::plugin_frame::Resume::Command(cmd.to_string())
+            }) {
+                return Some(task);
+            }
+            if let Some(task) = self.begin_plugin_run(i, cmd, frame_drawn) {
+                self.tabs[i].remember_command(cmd);
+                self.command_line.record_recent(cmd);
+                return Some(task);
+            }
+        }
+        if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
+            // try_dispatch returns true for both finished commands and interactive
+            // commands that it just installed. If no command is now active, the
+            // tool was a one-shot and we must turn the ribbon highlight off here —
+            // normally apply_cmd_result does that, but plugin dispatch can return
+            // without producing a CmdResult.
+            self.tabs[i].remember_command(cmd);
+            self.command_line.record_recent(cmd);
+            if self.tabs[i].active_cmd.is_none() {
+                self.ribbon.deactivate_tool();
+            }
+            return Some(self.finish_dispatch(cmd));
+        }
+        None
+    }
+
+    /// Whether the Block Editor or its test window keeps `cmd` from running;
+    /// the reason is on the command line.
+    fn block_editor_refuses(&mut self, cmd: &str, i: usize) -> bool {
         let verb = cmd
             .split([' ', ':'])
             .next()
@@ -941,87 +1167,10 @@ impl OpenCADStudio {
         {
             self.command_line
                 .push_error(crate::t!("The Block Editor is locked by BLOCKEDITLOCK.").as_ref());
-            return Some(Task::none());
+            return true;
         }
-        if cmd == "BACTIONSET" {
-            if let Some(error) = self.action_set_error() {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
-        }
-        if cmd == "BASSOCIATE" {
-            if let Some(error) = self.action_association_error() {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
-        }
-        if cmd == "BACTIONBAR" || cmd.starts_with("BACTIONBAR ") {
-            if let Some(error) = self.action_bar_error() {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
-        }
-        if self.prefs.block_editor.action_bars
-            && self.tabs[i].active_block_edit_session().is_some()
-            && matches!(verb, "BACTIONSET" | "BASSOCIATE" | "BLOOKUPTABLE")
-        {
-            self.command_line.push_error(
-                crate::t!("Use the action bar to edit this action, or set BACTIONBARMODE to 0.")
-                    .as_ref(),
-            );
-            return Some(Task::none());
-        }
-        if matches!(
-            cmd.split(' ').next(),
-            Some("BACTION" | "BACTIONTOOL" | "BARRAY")
-        ) {
-            let args = if cmd == "BARRAY" || cmd.starts_with("BARRAY ") {
-                "ARRAY"
-            } else {
-                cmd.split_once(' ').map_or("", |(_, a)| a.trim())
-            };
-            if crate::app::block_actions::lookup_action_arg(args) {
-                if let Some(error) = self.lookup_table_error() {
-                    self.command_line.push_error(crate::t!(error).as_ref());
-                    return Some(Task::none());
-                }
-            } else {
-                if !args.is_empty() && crate::scene::block_actions::Kind::parse(args).is_none() {
-                    self.command_line.push_error(
-                        crate::t!(
-                            "Supported actions: Move, Scale, Stretch, Polar Stretch, Rotate, Flip, Array, Lookup."
-                        )
-                        .as_ref(),
-                    );
-                    return Some(Task::none());
-                }
-                if let Some(error) =
-                    self.action_error(crate::scene::block_actions::Kind::parse(args))
-                {
-                    self.command_line.push_error(crate::t!(error).as_ref());
-                    return Some(Task::none());
-                }
-            }
-        }
-        if cmd == "BPARAMETER" || cmd.starts_with("BPARAMETER ") {
-            if let Some(error) =
-                self.parameter_placement_error(cmd.strip_prefix("BPARAMETER").unwrap().trim())
-            {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
-        }
-        if cmd == "BLOOKUPTABLE" || cmd.starts_with("BLOOKUPTABLE ") {
-            if let Some(error) = self.lookup_table_error() {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
-        }
-        if cmd == "BTABLE" || cmd == "BPROPERTIESTABLE" || cmd.starts_with("BPROPERTIESTABLE ") {
-            if let Some(error) = self.properties_table_error() {
-                self.command_line.push_error(crate::t!(error).as_ref());
-                return Some(Task::none());
-            }
+        if self.block_authoring_refuses(cmd, verb, i) {
+            return true;
         }
         if matches!(cmd, "RESETBLOCK" | "RESETBLOCK APPLY")
             && self.tabs[i].active_block_edit_session().is_some()
@@ -1029,7 +1178,7 @@ impl OpenCADStudio {
             self.command_line.push_error(
                 crate::t!("RESETBLOCK is not available inside the Block Editor.").as_ref(),
             );
-            return Some(Task::none());
+            return true;
         }
         if self.tabs[i].block_test.is_some() {
             let name = cmd.split([' ', ':']).next().unwrap_or(cmd);
@@ -1056,7 +1205,7 @@ impl OpenCADStudio {
                     crate::t!("Close Test Block before saving or opening another block editor.")
                         .as_ref(),
                 );
-                return Some(Task::none());
+                return true;
             }
         }
         // V7 (reference check): inside a block editor session a set of
@@ -1086,54 +1235,100 @@ impl OpenCADStudio {
                 self.command_line.push_error(
                     crate::tf!("{} command not allowed in block editor", name).as_ref(),
                 );
-                return Some(Task::none());
+                return true;
             }
         }
-        if is_spacemouse_command(cmd) {
-            return Some(self.run_action(cmd));
+        false
+    }
+
+    /// Whether an action, parameter or table command cannot start now; the
+    /// reason is on the command line.
+    fn block_authoring_refuses(&mut self, cmd: &str, verb: &str, i: usize) -> bool {
+        if cmd == "BACTIONSET" {
+            if let Some(error) = self.action_set_error() {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
         }
-        // A drafting aid only flips a flag, so it must not disturb whatever is
-        // already running: pressing F8 partway through a LINE means "constrain
-        // the rest of this line", not "abandon it". Everything below tears the
-        // running command down, so a transparent one skips straight past it.
-        // (#677) A quoted navigation command does the same; an interactive
-        // one (ZOOM Window) parks the running command and resumes it when the
-        // zoom ends, as does a ZOOM the zoom prompt itself hands off to.
-        // 'FILTER and 'QSELECT work for the command asking for objects; they
-        // park it and hand it what they find (#2611).
-        if quoted && matches!(cmd, "FILTER" | "QSELECT") {
-            return Some(self.start_transparent_select(i, cmd));
+        if cmd == "BASSOCIATE" {
+            if let Some(error) = self.action_association_error() {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
         }
-        let transparent = is_transparent(cmd)
-            || (cmd == "PARAMETERS" && self.tabs[i].active_block_edit_session().is_some())
-            || (quoted && is_transparent_capable(cmd))
-            || (self.tabs[i].transparent_resume && cmd.starts_with("ZOOM"));
-        if transparent {
-            if zoom_prompts(cmd) && self.tabs[i].active_cmd.is_some() {
-                // One command waits at a time: parking this one too would
-                // drop the one already waiting.
-                if self.tabs[i].suspended_cmd.is_some() {
-                    self.command_line.push_error(
-                        crate::tf!("'{} cannot run while another command is waiting.", cmd)
-                            .as_ref(),
-                    );
-                    return Some(Task::none());
+        if cmd == "BACTIONBAR" || cmd.starts_with("BACTIONBAR ") {
+            if let Some(error) = self.action_bar_error() {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
+        }
+        if self.prefs.block_editor.action_bars
+            && self.tabs[i].active_block_edit_session().is_some()
+            && matches!(verb, "BACTIONSET" | "BASSOCIATE" | "BLOOKUPTABLE")
+        {
+            self.command_line.push_error(
+                crate::t!("Use the action bar to edit this action, or set BACTIONBARMODE to 0.")
+                    .as_ref(),
+            );
+            return true;
+        }
+        if matches!(
+            cmd.split(' ').next(),
+            Some("BACTION" | "BACTIONTOOL" | "BARRAY")
+        ) {
+            let args = if cmd == "BARRAY" || cmd.starts_with("BARRAY ") {
+                "ARRAY"
+            } else {
+                cmd.split_once(' ').map_or("", |(_, a)| a.trim())
+            };
+            if crate::app::block_actions::lookup_action_arg(args) {
+                if let Some(error) = self.lookup_table_error() {
+                    self.command_line.push_error(crate::t!(error).as_ref());
+                    return true;
                 }
-                self.tabs[i].suspended_cmd = self.tabs[i].active_cmd.take();
-                self.tabs[i].transparent_resume = true;
-                self.tabs[i].scene.clear_preview_wire();
+            } else {
+                if !args.is_empty() && crate::scene::block_actions::Kind::parse(args).is_none() {
+                    self.command_line.push_error(
+                        crate::t!(
+                            "Supported actions: Move, Scale, Stretch, Polar Stretch, Rotate, Flip, Array, Lookup."
+                        )
+                        .as_ref(),
+                    );
+                    return true;
+                }
+                if let Some(error) =
+                    self.action_error(crate::scene::block_actions::Kind::parse(args))
+                {
+                    self.command_line.push_error(crate::t!(error).as_ref());
+                    return true;
+                }
             }
-            let task = self.dispatch_families(cmd, i).unwrap_or_else(Task::none);
-            // A one-shot zoom is over already — resume straight away.
-            self.resume_transparent_parent(i);
-            return Some(task);
         }
-        // A walk is only a temporary hide, and these commands take ownership of
-        // layer visibility from here on: starting one puts the drawing back
-        // first, so the override never swallows the result it is hiding.
-        if self.tabs[i].layer_walk.is_some() && Self::layer_walk_conflicts_with(cmd) {
-            self.abandon_layer_walk_on(i);
+        if cmd == "BPARAMETER" || cmd.starts_with("BPARAMETER ") {
+            if let Some(error) = self.parameter_placement_error(words_after_verb(cmd)) {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
         }
+        if cmd == "BLOOKUPTABLE" || cmd.starts_with("BLOOKUPTABLE ") {
+            if let Some(error) = self.lookup_table_error() {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
+        }
+        if cmd == "BTABLE" || cmd == "BPROPERTIESTABLE" || cmd.starts_with("BPROPERTIESTABLE ") {
+            if let Some(error) = self.properties_table_error() {
+                self.command_line.push_error(crate::t!(error).as_ref());
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Ends what the drawing was asking for, before a new command starts:
+    /// a grip edit, an open ribbon list, the selection keywords and the
+    /// running command.
+    fn abandon_running_input(&mut self, i: usize) {
         // A new command abandons any grip edit and its numeric input.
         let had_pending_grip_input = self.grip_edit.grip_pending.take().is_some();
         let had_active_grip = self.cancel_active_grip_edit();
@@ -1171,73 +1366,11 @@ impl OpenCADStudio {
             // template-property override too (#239).
             self.restore_add_selected_defaults();
         }
-        self.reset_command_start_state(i);
+    }
 
-        if let Some(rows) = self.user_command_rows(cmd) {
-            return Some(self.run_user_command(cmd, rows));
-        }
-
-        if let Some(path_str) = cmd.strip_prefix("OPEN_RECENT:") {
-            let path = PathBuf::from(path_str);
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            return Some(Task::done(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, size))))));
-        }
-
-        // The Start (welcome) tab has no drawing to act on, so a drawing
-        // command would silently do nothing. Allow only the commands that
-        // make sense there (create / open a document, or quit) and tell the
-        // user otherwise instead of running a no-op. See #96.
-        // Anything that acts on the application rather than a drawing belongs
-        // here: document lifecycle, the links, and the app-wide configuration
-        // editors (shortcuts, aliases) — none of them read the scene. This is
-        // the single place that decides; `on_ribbon_tool_click` defers to it
-        // rather than keeping a second, blunter copy (#388, #389).
-        if self.tabs[i].is_start && !start_allowed(strip_command_prefixes(cmd).unwrap_or(cmd)) {
-            // An error: a script or a program that sent the command has to
-            // learn that it did not run.
-            self.command_line.push_error(
-                crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").as_ref(),
-            );
-            return Some(Task::none());
-        }
-
-        // Light the ribbon button of the command now starting, however it was
-        // started (typed, alias, shortcut, Repeat), so the user sees where it
-        // lives. A transparent command returned above and leaves the running
-        // command's highlight alone.
-        self.ribbon
-            .show_command(strip_command_prefixes(cmd).unwrap_or(cmd));
-
-        // A plugin command draws one frame first, naming it, then runs beside
-        // the window where it can (#3650).
-        let frame_drawn = self.plugins.plugin_frame_drawn;
-        if !self.plugin_ui.suppress_plugin_dispatch {
-            if let Some(task) = self.defer_plugin_line(cmd, || {
-                super::plugin_frame::Resume::Command(cmd.to_string())
-            }) {
-                return Some(task);
-            }
-            if let Some(task) = self.begin_plugin_run(i, cmd, frame_drawn) {
-                self.tabs[i].remember_command(cmd);
-                self.command_line.record_recent(cmd);
-                return Some(task);
-            }
-        }
-        if !self.plugin_ui.suppress_plugin_dispatch && crate::plugin::try_dispatch(self, i, cmd) {
-            // try_dispatch returns true for both finished commands and interactive
-            // commands that it just installed. If no command is now active, the
-            // tool was a one-shot and we must turn the ribbon highlight off here —
-            // normally apply_cmd_result does that, but plugin dispatch can return
-            // without producing a CmdResult.
-            self.tabs[i].remember_command(cmd);
-            self.command_line.record_recent(cmd);
-            if self.tabs[i].active_cmd.is_none() {
-                self.ribbon.deactivate_tool();
-            }
-            return Some(self.finish_dispatch(cmd));
-        }
-
-        // Direct plugin panel toggle command matching
+    /// Shows or hides the plugin panel that `cmd` names; `false` when it
+    /// names none.
+    fn toggle_plugin_panel_named(&mut self, cmd: &str, i: usize) -> bool {
         let cmd_upper = cmd.trim().to_uppercase();
         let stripped_cmd = cmd_upper.replace([' ', '_', '-'], "");
         // A panel answers to its name, but a name never takes a command over: a
@@ -1280,57 +1413,15 @@ impl OpenCADStudio {
                         .push_info(&format!("{title} palette toggled."));
                     self.tabs[i].remember_command(cmd);
                     self.command_line.record_recent(cmd);
-                    return Some(self.finish_dispatch(cmd));
+                    return true;
                 }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let _ = (panel_id, title);
+                let _ = (panel_id, title, i);
             }
         }
-
-        // Command families are dispatched in source order (see
-        // `dispatch_families`); the first whose `match` arm matches handles it.
-        let tab_id = self.tabs[i].id;
-        if let Some(t) = self.dispatch_families(cmd, i) {
-            // A command resolved — record it for the right-click Repeat menu so
-            // commands from every source (command line, ribbon, context menu,
-            // shortcuts) appear there, not only typed ones. Recorded after
-            // resolution so a partial verb completed via the suggestion
-            // fallback (`BAC`) stores the real command (`BACKGROUND`).
-            self.command_line.record_recent(cmd);
-            // Enter repeats a user's command that ended at once too (`U`,
-            // #5934), in the drawing it was given in: CLOSE leaves another.
-            if source != CommandSource::Program
-                && self.tabs.get(i).is_some_and(|tab| tab.id == tab_id)
-            {
-                self.tabs[i].remember_command(cmd);
-            }
-            return Some(t);
-        }
-
-        // Scripts and typed input may carry the international (`_`) and
-        // built-in (`.`) name prefixes (`_LINE`, `._LINE`). Ribbon tools
-        // dispatch internal names that start with `_` themselves
-        // (`_PCCROPPOLY`), so a name is tried as written first and loses its
-        // prefixes only when nothing handles it.
-        if let Some(bare) = strip_command_prefixes(cmd) {
-            return self.try_dispatch_command(bare, source);
-        }
-
-        // No family matched. From the interactive command line, run the
-        // closest autocomplete suggestion instead of erroring, so a partial
-        // command completes on Enter (`BAC` → `BACKGROUND`). The verb's own
-        // input was already cleared, so rank against `cmd` directly.
-        if source == CommandSource::Typed {
-            if let Some(top) = self.command_line.ranked(cmd).into_iter().next()
-            {
-                if !top.eq_ignore_ascii_case(cmd) {
-                    return self.try_dispatch_command(&top, CommandSource::User);
-                }
-            }
-        }
-        None
+        false
     }
 
     /// Try each command family in source order, returning the first that
@@ -1377,6 +1468,11 @@ impl OpenCADStudio {
                 }
             }
         }
+        // The same names in another letter case, or with words that the
+        // command does not take.
+        if let Some(line) = registered_line(cmd) {
+            return self.dispatch_families(&line, i);
+        }
         // The families, in their registered order: handlers that read the
         // command text themselves (a verb and its words, a variable of their
         // own), the system variables last.
@@ -1416,6 +1512,106 @@ pub(in crate::app) enum CommandSource {
     Typed,
 }
 
+/// Whether `cmd` is one of the steps `names`, in any letter case and with
+/// any words after it. For a step that a script may also send: typed input
+/// refuses only the registrations marked internal.
+pub(super) fn is_step(cmd: &str, names: &[&str]) -> bool {
+    let verb = cmd.split_whitespace().next().unwrap_or_default();
+    names.iter().any(|name| name.eq_ignore_ascii_case(verb))
+}
+
+/// Commands and steps whose name is read in any letter case, and that pass
+/// over the words after it when they take none.
+const LENIENT_VERBS: &[&str] = &[
+    "COUNT",
+    "COUNTAREA",
+    "COUNTCLOSE",
+    "COUNTFIELD",
+    "COUNTLIST",
+    "COUNTLISTCLOSE",
+    "COUNTTABLE",
+    "UPDATEFIELD",
+    "_UPDATEFIELDRUN",
+    "_COUNTRUN",
+    "_COUNTAREASET",
+    "_COUNTTABLEPLACE",
+    "BSCALE",
+    "_BSCALEAPPLY",
+    "DIM",
+    "POWERDIM",
+    "_DIM_LAYER",
+    "_POWERDIM_LAYER",
+    "DIMINSPECT",
+    "-DIMINSPECT",
+    "_DIMINSPECT_SELECT",
+    "_DIMINSPECT_PICKED",
+    "_DIMINSPECT_APPLY",
+    "GEOMETRYCLEANUPOPEN",
+    "GEOMETRYCLEANUPCLOSE",
+    "GEOMETRYERRORREVIEWCLOSE",
+    "_GEOMETRYCLEANUPSCAN",
+    "HYPERLINK",
+    "-HYPERLINK",
+    "HYPERLINKOPTIONS",
+    "PASTEASHYPERLINK",
+    "_PASTEASHYPERLINKAPPLY",
+    "_HYPERLINKDIALOG",
+    "_HYPERLINKAPPLY",
+    "_HYPERLINKREMOVELIST",
+    "_HYPERLINKREMOVE",
+    "_HYPERLINKOPTIONSSET",
+    "NAMEDSEL",
+    "NAMEDSELOPEN",
+    "NAMEDSELCLOSE",
+    "SHEETSET",
+    "SSM",
+    "SHEETSETHIDE",
+    "NEWSHEETSET",
+    "OPENSHEETSET",
+    "_SSMPLACEPOINT",
+    "JUSTIFYTEXT",
+    "SCALETEXT",
+    "TEXTALIGN",
+    "_JUSTIFYTEXTAPPLY",
+    "_SCALETEXTAPPLY",
+    "_TEXTALIGNAPPLY",
+    "XLA",
+    "XLAYER",
+    "_XLAPICK",
+    "_XLAPICKPT",
+    "ATTIN",
+    "ATTOUT",
+];
+
+/// The line that a registration of a [`LENIENT_VERBS`] command answers to,
+/// for a `cmd` written another way: `countclose now` is `COUNTCLOSE`.
+fn registered_line(cmd: &str) -> Option<String> {
+    let (verb, words) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
+    let name = LENIENT_VERBS.iter().find(|name| name.eq_ignore_ascii_case(verb))?;
+    // These two are commands only on a line of their own.
+    if matches!(*name, "ATTIN" | "ATTOUT") && !words.trim().is_empty() {
+        return None;
+    }
+    let with_words = format!("{name} ");
+    let takes_words = inventory::iter::<AppCommandPrefix>
+        .into_iter()
+        .any(|start| start.prefix == with_words);
+    let alone = inventory::iter::<AppCommandStart>
+        .into_iter()
+        .any(|start| start.names.contains(name));
+    let line = if takes_words && !(alone && words.trim().is_empty()) {
+        with_words + words
+    } else {
+        name.to_string()
+    };
+    (line != cmd).then_some(line)
+}
+
+/// The words of the line `cmd` after its command name.
+pub(super) fn words_after_verb(cmd: &str) -> &str {
+    cmd.split_once(char::is_whitespace).map_or("", |(_, words)| words.trim())
+}
+
 /// The command a line starts, in capitals and without its prefixes (`_`, `.`, `-`, `+`).
 pub(in crate::app) fn command_word(line: &str) -> String {
     line.trim()
@@ -1434,6 +1630,20 @@ pub(in crate::app) fn command_word(line: &str) -> String {
 /// point, so F8 during a MOVE both ended the move and made the dragged ghost
 /// vanish. Nothing here starts a command, opens a document or reads geometry,
 /// so there is nothing for the teardown to protect. (#677)
+impl OpenCADStudio {
+    /// Whether `line` (`'ZOOM`), typed at the prompt of a running command,
+    /// names one that leaves it running. Text a step asks for is text.
+    pub(in crate::app) fn runs_inside_a_command(&self, line: &str) -> bool {
+        let reads_text = self.tabs[self.active_tab].active_cmd.as_ref().is_some_and(|command| command.is_free_text_step());
+        let Some(name) = line.strip_prefix('\'').filter(|_| !reads_text) else {
+            return false;
+        };
+        let name = name.split(' ').next().unwrap_or(name).trim_start_matches(['_', '.']).to_ascii_uppercase();
+        let name = self.resolve_alias(&name).unwrap_or(name);
+        is_transparent_capable(&name) || matches!(name.as_str(), "ACTRECORD" | "ACTSTOP" | "ACTUSERINPUT")
+    }
+}
+
 /// Commands that may run transparently (`'PAN`, `'ZOOM …`): the navigation
 /// set, which never edits the drawing.
 fn is_transparent_capable(cmd: &str) -> bool {
@@ -1514,6 +1724,13 @@ pub fn start_allowed(cmd: &str) -> bool {
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
+        // They read files by name and leave the open drawings alone.
+        || matches!(
+            verb,
+            "RECOVER" | "RECOVERALL" | "WHOHAS" | "DWGCONVERT" | "-DWGCONVERT" | "DWGCONVERTSTEP"
+        )
+        // A setting of the program.
+        || matches!(verb, "PLOTSTAMP" | "-PLOTSTAMP")
         || matches!(
             cmd,
             "NEW"
@@ -2074,6 +2291,9 @@ inventory::submit!(crate::command::CommandRegistration {
         "DRAWORDER_BACK",
         "DRAWORDER_ABOVE",
         "DRAWORDER_UNDER",
+        "DRAWORDER_FORWARD",
+        "DRAWORDER_BACKWARD",
+        "DRAWORDER_CLEAR",
         "DWGPROP",
         "DWGPROPS",
         "EATTEXT",
@@ -2247,404 +2467,7 @@ inventory::submit!(crate::command::CommandRegistration {
 });
 
 #[cfg(test)]
-mod marquee_cancel_tests {
-    use crate::app::{GripPendingValue, Message, OpenCADStudio};
-    use crate::scene::model::object::GripMenuAction;
-    use crate::scene::pick::grip::GripEdit;
-    use document::Handle;
-    use iced::time::Instant;
-
-    fn fresh() -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        app
-    }
-
-    /// Arm a held box drag.
-    fn arm_marquee(app: &mut OpenCADStudio) {
-        let i = app.active_tab;
-        let mut sel = app.tabs[i].scene.selection.borrow_mut();
-        sel.input.left_down = true;
-        sel.input.left_press_pos = Some(iced::Point::new(10.0, 10.0));
-        sel.input.left_press_time = Some(Instant::now());
-        sel.input.left_dragging = true;
-        sel.gesture.box_anchor = Some(iced::Point::new(10.0, 10.0));
-        sel.gesture.box_anchor_world = Some(glam::DVec3::new(1.0, 2.0, 0.0));
-        sel.gesture.box_current = Some(iced::Point::new(40.0, 40.0));
-        sel.gesture.box_crossing = true;
-        sel.gesture.box_crossing_locked = true;
-    }
-
-    /// Arm a held lasso drag.
-    fn arm_lasso(app: &mut OpenCADStudio) {
-        let i = app.active_tab;
-        let mut sel = app.tabs[i].scene.selection.borrow_mut();
-        sel.input.left_down = true;
-        sel.input.left_press_pos = Some(iced::Point::new(10.0, 10.0));
-        sel.input.left_press_time = Some(Instant::now());
-        sel.input.left_dragging = true;
-        sel.gesture.poly_active = true;
-        sel.gesture.poly_points = vec![iced::Point::new(10.0, 10.0), iced::Point::new(20.0, 30.0)];
-        sel.gesture.poly_crossing = true;
-    }
-
-    #[test]
-    fn typing_a_command_cancels_a_half_drawn_marquee() {
-        let mut app = fresh();
-        arm_marquee(&mut app);
-        let i = app.active_tab;
-
-        let _ = app.dispatch_command("LINE");
-
-        let sel = app.tabs[i].scene.selection.borrow();
-        assert!(!sel.input.left_down);
-        assert!(sel.input.left_press_pos.is_none());
-        assert!(sel.input.left_press_time.is_none());
-        assert!(!sel.input.left_dragging);
-        assert!(sel.gesture.box_anchor.is_none());
-        assert!(sel.gesture.box_anchor_world.is_none());
-        assert!(sel.gesture.box_current.is_none());
-        assert!(!sel.gesture.box_crossing);
-        assert!(!sel.gesture.box_crossing_locked);
-    }
-
-    #[test]
-    fn typing_a_command_cancels_a_held_lasso() {
-        let mut app = fresh();
-        arm_lasso(&mut app);
-        let i = app.active_tab;
-
-        let _ = app.dispatch_command("LINE");
-
-        let sel = app.tabs[i].scene.selection.borrow();
-        assert!(!sel.input.left_down);
-        assert!(sel.input.left_press_pos.is_none());
-        assert!(sel.input.left_press_time.is_none());
-        assert!(!sel.input.left_dragging);
-        assert!(!sel.gesture.poly_active);
-        assert!(sel.gesture.poly_points.is_empty());
-        assert!(!sel.gesture.poly_crossing);
-    }
-
-    #[test]
-    fn an_aliased_command_cancels_it_as_well() {
-        let mut app = fresh();
-        arm_marquee(&mut app);
-        let i = app.active_tab;
-
-        let _ = app.dispatch_command("L");
-
-        assert_eq!(
-            app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
-            Some("LINE")
-        );
-        let sel = app.tabs[i].scene.selection.borrow();
-        assert!(sel.gesture.box_anchor.is_none());
-        assert!(sel.gesture.box_anchor_world.is_none());
-    }
-
-    #[test]
-    fn a_transparent_command_leaves_the_marquee_alone() {
-        let mut app = fresh();
-        arm_marquee(&mut app);
-        let i = app.active_tab;
-
-        let _ = app.dispatch_command("ORTHO");
-
-        let sel = app.tabs[i].scene.selection.borrow();
-        assert!(sel.input.left_down);
-        assert!(sel.input.left_press_pos.is_some());
-        assert!(sel.input.left_press_time.is_some());
-        assert!(sel.input.left_dragging);
-        assert!(sel.gesture.box_anchor.is_some());
-        assert!(sel.gesture.box_anchor_world.is_some());
-        assert!(sel.gesture.box_current.is_some());
-        assert!(sel.gesture.box_crossing);
-        assert!(sel.gesture.box_crossing_locked);
-    }
-
-    #[test]
-    fn starting_a_command_cancels_a_grip_value_edit() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        let handle = Handle::new(42);
-        app.tabs[i].active_grip =
-            Some(GripEdit::radius(handle, 1, glam::DVec3::new(2.0, 0.0, 0.0)));
-        app.grip_edit.grip_pending = Some(GripPendingValue {
-            handle,
-            grip_id: 1,
-            action: GripMenuAction::Radius,
-            label: "New radius",
-            diameter: false,
-        });
-        app.command_line.input = "5".to_string();
-
-        let _ = app.dispatch_command("LINE");
-
-        assert!(app.tabs[i].active_grip.is_none());
-        assert!(app.grip_edit.grip_pending.is_none());
-        assert!(app.command_line.input.is_empty());
-        assert_eq!(
-            app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
-            Some("LINE")
-        );
-    }
-
-    #[test]
-    fn command_finalize_repeats_last_cmd() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        assert_eq!(app.tabs[i].last_cmd, None);
-
-        // Run LINE command
-        let _ = app.dispatch_command("LINE");
-        assert_eq!(app.tabs[i].last_cmd.as_deref(), Some("LINE"));
-
-        // Cancel LINE with Escape
-        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
-        assert!(app.tabs[i].active_cmd.is_none());
-        assert_eq!(app.tabs[i].last_cmd.as_deref(), Some("LINE"));
-
-        // Press Enter (CommandFinalize) on empty command line repeats LINE
-        let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Finalize));
-        assert_eq!(
-            app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
-            Some("LINE")
-        );
-    }
-
-    #[test]
-    fn plugin_panel_toggle_by_command_and_title() {
-        use ocs_plugin_api::dialog::PanelDef;
-        use ocs_plugin_api::host::HostApi;
-
-        let mut app = fresh();
-        let i = app.active_tab;
-
-        // Register a panel
-        let panel_def = PanelDef::new("sample_palette", "Sample Palette")
-            .with_width(360.0)
-            .with_command("SAMPLEPALETTE");
-
-        {
-            let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-            assert!(host.register_panel(panel_def));
-        }
-
-        // Initially panel is registered and not visible
-        assert!(!app.plugin_panels.get("sample_palette").unwrap().visible);
-        assert!(app
-            .command_line
-            .dynamic_commands
-            .contains(&"SAMPLEPALETTE".to_string()));
-
-        // A name a LISP file registers runs from the menus until it goes;
-        // an expression always, answered at the command line without LISP.
-        use crate::ui::runnable::runs;
-        assert!(runs("SAMPLEPALETTE") && runs("_ENDP") && !runs("^C^CMYLISPCMD"));
-        crate::app::plugin_host::HostSession::new(&mut app, i).register_command_name("mylispcmd");
-        assert!(runs("^C^CMYLISPCMD"));
-        app.rebuild_ribbon_modules();
-        assert!(runs("^C^CMYLISPCMD"));
-        crate::app::plugin_host::HostSession::new(&mut app, i).unregister_command_name("mylispcmd");
-        assert!(!runs("^C^CMYLISPCMD"));
-        for line in ["(princ)", "(alert \"hi\")", "^C^C(princ);LINE"] {
-            assert!(runs(line));
-        }
-        let before = app.command_line.history.len();
-        let _ = app.update(Message::MenuCommand("(princ)".into()));
-        assert!(app.command_line.history.len() > before);
-
-        // Dispatch SAMPLEPALETTE command to toggle on
-        let _ = app.dispatch_command("SAMPLEPALETTE");
-        assert!(app.plugin_panels.get("sample_palette").unwrap().visible);
-
-        // Dispatch SAMPLEPALETTE command to toggle off
-        let _ = app.dispatch_command("SAMPLEPALETTE");
-        assert!(!app.plugin_panels.get("sample_palette").unwrap().visible);
-
-        // Dispatch with spaces or lowercase "sample palette"
-        let _ = app.dispatch_command("sample palette");
-        assert!(app.plugin_panels.get("sample_palette").unwrap().visible);
-
-        let _ = app.dispatch_command("samplepalette");
-        assert!(!app.plugin_panels.get("sample_palette").unwrap().visible);
-    }
-
-    #[test]
-    fn plugin_show_dialog_opens_modal() {
-        use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogResponse, DialogRow};
-        use ocs_plugin_api::host::HostApi;
-
-        let mut app = fresh();
-        let i = app.active_tab;
-
-        let dialog =
-            DialogDef::new("Test Modal").with_row(DialogRow::single(DialogControl::Text {
-                id: "name".to_string(),
-                label: "Name".to_string(),
-                default: "DefaultVal".to_string(),
-            }));
-
-        {
-            let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-            let resp = host.show_dialog(dialog);
-            assert!(matches!(resp, DialogResponse::Cancelled));
-        }
-
-        assert!(app.plugins.plugin_dialog_state.is_some());
-        assert_eq!(app.active_modal, Some(crate::app::ModalKind::PluginDialog));
-        assert_eq!(
-            app.plugins.plugin_dialog_state.as_ref().unwrap().title(),
-            "Test Modal"
-        );
-    }
-
-    #[test]
-    fn plugin_quad_pick_delivers_to_owner_and_unknown_panel_errors() {
-        use ocs_plugin_api::dialog::{QuadActionDef, QuadItemDef, QuadPanelDef};
-        use ocs_plugin_api::host::CustomGripResponse;
-        use ocs_plugin_api::ribbon::owned::OwnedIconKind;
-
-        let mut app = fresh();
-        let i = app.active_tab;
-        // Test liveness: the in-process sink marks the plugin loaded+alive in
-        // the grips' visibility predicate (thread-local, so no cross-test
-        // bleed), and the global quad store keys the registration by plugin.
-        crate::plugin::grip_points::install_in_process_sink("quadtest.plugin", |_, _| {
-            CustomGripResponse::default()
-        });
-        let plugin_id = "quadtest.plugin";
-        let callback_panel = QuadPanelDef::new("align", "Align").with_item(QuadItemDef {
-            control_id: "flip".to_string(),
-            label: "Flip".to_string(),
-            icon: OwnedIconKind::Glyph("F".to_string()),
-            action: QuadActionDef::Callback,
-        });
-        let command_panel = QuadPanelDef::new("cmds", "Commands").with_item(QuadItemDef {
-            control_id: "line".to_string(),
-            label: "Line".to_string(),
-            icon: OwnedIconKind::Glyph("L".to_string()),
-            action: QuadActionDef::Command("LINE".to_string()),
-        });
-
-        // Register through the host session (the wire path's storage).
-        {
-            let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-            assert_eq!(
-                host.register_quad_panels(plugin_id, &[callback_panel, command_panel]),
-                vec![true, true]
-            );
-        }
-
-        // The model feed: namespaced id, the title as tab label, and the
-        // `quadplugin:` command on the item.
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
-        let registered = feed
-            .iter()
-            .find(|panel| panel.id == "plugin:quadtest.plugin:align")
-            .expect("registered quad panel joins the model feed");
-        assert_eq!(registered.label, "Align");
-        assert_eq!(
-            registered.items[0].command,
-            "quadplugin:quadtest.plugin:align:flip"
-        );
-
-        // The pick dispatch: a Callback item is delivered to the owner as a
-        // quad action notification and never started as a command.
-        let _ = app.quad_plugin_action("quadplugin:quadtest.plugin:align:flip");
-        let log = crate::plugin::v4_support::take_test_dispatch_log();
-        assert_eq!(
-            log.iter()
-                .filter(|entry| entry.starts_with("QuadAction"))
-                .count(),
-            1,
-            "exactly one owner-targeted quad action: {log:?}"
-        );
-        assert!(log
-            .iter()
-            .any(|entry| entry == "QuadAction(align.flip, 0 handles)"));
-        assert!(app.tabs[i].active_cmd.is_none());
-
-        // The dead-tile fix: a Command item's verb dispatches host-side,
-        // exactly like a plain quad item.
-        let _ = app.quad_plugin_action("quadplugin:quadtest.plugin:cmds:line");
-        assert_eq!(
-            app.tabs[i].active_cmd.as_deref().map(|cmd| cmd.name()),
-            Some("LINE")
-        );
-        let _ = app.update(crate::app::Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
-        assert!(app.tabs[i].active_cmd.is_none());
-
-        // The scheme is the pick path's own: the generic dispatcher treats
-        // even a REGISTERED triple as an unknown command (no notification),
-        // so command line / automation / script can never reach the surface.
-        let _ = app.dispatch_command("quadplugin:quadtest.plugin:align:flip");
-        let log = crate::plugin::v4_support::take_test_dispatch_log();
-        assert!(
-            log.iter().all(|entry| !entry.starts_with("QuadAction")),
-            "the dispatcher must not deliver quad actions: {log:?}"
-        );
-        assert!(
-            app.command_line
-                .last_error
-                .as_deref()
-                .is_some_and(|error| error.contains("Unknown command")),
-            "a dispatcher quadplugin: line must answer the unknown-command error"
-        );
-
-        // An unknown panel answers the same way on both doors.
-        let _ = app.dispatch_command("quadplugin:quadtest.plugin:nope:flip");
-        let log = crate::plugin::v4_support::take_test_dispatch_log();
-        assert!(
-            log.iter().all(|entry| !entry.starts_with("QuadAction")),
-            "an unknown panel must deliver nothing: {log:?}"
-        );
-        assert!(
-            app.command_line
-                .last_error
-                .as_deref()
-                .is_some_and(|error| error.contains("Unknown command")),
-            "unknown panel must answer the unknown-command error"
-        );
-
-        // The raw dispatch probe: None, no notification, no error.
-        assert!(app
-            .try_dispatch_command("quadplugin:a:b:c", super::CommandSource::Program)
-            .is_none());
-        assert!(crate::plugin::v4_support::take_test_dispatch_log().is_empty());
-
-        // A pick whose owner turned invisible (died/disabled since the quad
-        // was built) delivers nothing but the honest error.
-        crate::plugin::grip_points::remove_in_process_sink(plugin_id);
-        let _ = app.quad_plugin_action("quadplugin:quadtest.plugin:align:flip");
-        let log = crate::plugin::v4_support::take_test_dispatch_log();
-        assert!(
-            log.iter().all(|entry| !entry.starts_with("QuadAction")),
-            "an invisible owner must deliver nothing: {log:?}"
-        );
-        assert!(
-            app.command_line
-                .last_error
-                .as_deref()
-                .is_some_and(|error| error.contains("Unknown command")),
-            "an invisible owner's pick must answer the unknown-command error"
-        );
-
-        // Teardown parity: unregister removes only the owner's ids.
-        {
-            let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
-            assert_eq!(
-                host.unregister_quad_panels(plugin_id, &["align", "nope"]),
-                vec![true, false]
-            );
-        }
-        let feed = crate::app::plugin_host::plugin_quad_panels(&app.plugin_ui.disabled_plugins);
-        assert!(feed
-            .iter()
-            .all(|panel| panel.id != "plugin:quadtest.plugin:align"));
-    }
-}
+mod marquee_cancel_tests;
 
 /// `cmd` without its leading `_` / `.` name prefixes (`_LINE`, `.LINE`,
 /// `._LINE`), or `None` when it carries none.
@@ -2654,322 +2477,7 @@ fn strip_command_prefixes(cmd: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod ribbon_highlight_tests {
-    use crate::app::OpenCADStudio;
-
-    fn fresh() -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        app
-    }
-
-    #[test]
-    fn a_typed_alias_lights_the_button_of_the_command_it_starts() {
-        let mut app = fresh();
-        let _ = app.dispatch_command_or_suggest("O");
-        assert!(app.tabs[app.active_tab].active_cmd.is_some());
-        assert_eq!(app.ribbon.active_tool(), Some("OFFSET"));
-        let _ = app.dispatch_command_or_suggest("L");
-        assert_eq!(app.ribbon.active_tool(), Some("LINE"));
-    }
-
-    #[test]
-    fn a_transparent_command_keeps_the_running_command_lit() {
-        let mut app = fresh();
-        let _ = app.dispatch_command_or_suggest("LINE");
-        let _ = app.dispatch_command_or_suggest("'ZOOM E");
-        assert!(app.tabs[app.active_tab].active_cmd.is_some());
-        assert_eq!(app.ribbon.active_tool(), Some("LINE"));
-    }
-
-    #[test]
-    fn a_one_shot_command_leaves_nothing_lit() {
-        // REGEN cancels the running LINE and finishes at once, so neither
-        // its own button nor LINE's may stay lit.
-        let mut app = fresh();
-        let _ = app.dispatch_command_or_suggest("LINE");
-        let _ = app.dispatch_command_or_suggest("REGEN");
-        assert!(app.tabs[app.active_tab].active_cmd.is_none());
-        assert_eq!(app.ribbon.active_tool(), None);
-    }
-}
+mod ribbon_highlight_tests;
 
 #[cfg(test)]
-mod stretch_preselection_tests {
-    use super::*;
-    use document::entities::Line;
-    use document::types::Vector3;
-    use glam::DVec3;
-
-    fn fresh() -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        app
-    }
-
-    #[test]
-    fn narrow_crossing_at_survey_coordinates_only_stretches_the_picked_end() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        let start = DVec3::new(6_517_635.8866, 6_568_362.4997, 0.0);
-        let end = start + DVec3::new(2.51, 0.29, 0.0);
-        let line =
-            document::EntityType::Line(Line::from_coords(start.x, start.y, 0.0, end.x, end.y, 0.0));
-        let handle = app.tabs[i].scene.add_entity(line);
-        app.tabs[i].scene.select_entities(&[handle]);
-        app.tabs[i].last_crossing_window = Some((
-            [start.x - 0.04, start.y - 0.04],
-            [start.x + 0.04, start.y + 0.04],
-        ));
-        let _ = app.dispatch_command("STRETCH");
-        let target = start + DVec3::new(0.12, 0.16, 0.0);
-        let tab = &mut app.tabs[i];
-        let cmd = tab.active_cmd.as_mut().unwrap();
-        cmd.on_point(start);
-        let preview = cmd
-            .preview_extras_mut()
-            .unwrap()
-            .preview_entities(&tab.scene.session.document, target);
-        let check = |entity: &document::EntityType| {
-            let document::EntityType::Line(line) = entity else {
-                panic!("expected line");
-            };
-            assert_eq!(line.start, Vector3::new(target.x, target.y, 0.0));
-            assert_eq!(line.end, Vector3::new(end.x, end.y, 0.0));
-        };
-        check(&preview[0]);
-        let result = cmd.on_point(target);
-        let _ = app.apply_cmd_result(result);
-        let document = &app.tabs[i].scene.session.document;
-        check(document.get_entity(handle).unwrap());
-    }
-
-    #[test]
-    fn preselected_crossing_window_stretches_only_contained_endpoints() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        let line = document::EntityType::Line(Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        ));
-        let handle = app.tabs[i].scene.session.document.add_entity(line).unwrap();
-        app.tabs[i].scene.select_entities(&[handle]);
-        app.tabs[i].last_crossing_window = Some(([5.0, -2.0], [15.0, 2.0]));
-
-        let _ = app.dispatch_command("STRETCH");
-
-        assert!(app.tabs[i].active_cmd.is_some());
-        let cmd_prompt = app.tabs[i].active_cmd.as_ref().unwrap().prompt();
-        assert_eq!(cmd_prompt, "STRETCH  Specify base point:");
-
-        // Pick base point
-        let res = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .unwrap()
-            .on_point(DVec3::new(10.0, 0.0, 0.0));
-        let _ = app.apply_cmd_result(res);
-
-        // Pick destination point
-        let res = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .unwrap()
-            .on_point(DVec3::new(15.0, 0.0, 0.0));
-        let _ = app.apply_cmd_result(res);
-
-        // Check line: start (0,0,0) didn't move; end (10,0,0) moved to (15,0,0)
-        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
-        let document::EntityType::Line(l) = ent else {
-            panic!("expected line");
-        };
-        assert_eq!(l.start, Vector3::new(0.0, 0.0, 0.0));
-        assert_eq!(l.end, Vector3::new(15.0, 0.0, 0.0));
-    }
-
-    #[test]
-    fn a_crossing_window_stretches_a_wipeout_frame() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        let wipeout = document::EntityType::Wipeout(Box::new(document::entities::Wipeout::rectangular(
-            Vector3::new(0.0, 0.0, 0.0),
-            4.0,
-            2.0,
-        )));
-        let handle = app.tabs[i].scene.session.document.add_entity(wipeout).unwrap();
-        app.tabs[i].scene.select_entities(&[handle]);
-        app.tabs[i].last_crossing_window = Some(([3.0, -1.0], [5.0, 3.0]));
-
-        let _ = app.dispatch_command("STRETCH");
-        for point in [DVec3::new(4.0, 0.0, 0.0), DVec3::new(6.0, 0.0, 0.0)] {
-            let res = app.tabs[i].active_cmd.as_mut().unwrap().on_point(point);
-            let _ = app.apply_cmd_result(res);
-        }
-
-        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
-        let document::EntityType::Wipeout(w) = ent else {
-            panic!("expected wipeout");
-        };
-        let xs: Vec<f64> = w
-            .world_boundary_vertices()
-            .iter()
-            .map(|p| (p.x * 1e6).round() / 1e6)
-            .collect();
-        assert!(xs.contains(&0.0), "left side stays: {xs:?}");
-        assert!(xs.contains(&6.0), "right side moves to x = 6: {xs:?}");
-        assert!(!xs.contains(&4.0), "no corner left at x = 4: {xs:?}");
-    }
-
-    /// STRETCH's crossing window keeps its first corner on the drawing when
-    /// the view pans before the second corner: the marquee was left at the
-    /// pixel the corner had, so it covered other objects than the window
-    /// that the second pick selects.
-    #[test]
-    fn the_crossing_window_marquee_follows_the_drawing_on_pan() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let _ = app.dispatch_command("STRETCH");
-        let first = DVec3::new(3.0, 4.0, 0.0);
-        let res = app.tabs[i].active_cmd.as_mut().unwrap().on_point(first);
-        let _ = app.apply_cmd_result(res);
-        assert_eq!(
-            app.tabs[i]
-                .active_cmd
-                .as_ref()
-                .and_then(|cmd| cmd.drag_selection().and_then(|c| c.window_first_corner())),
-            Some(first),
-            "STRETCH waits for the second corner"
-        );
-        let bounds = iced::Rectangle {
-            x: 0.0,
-            y: 0.0,
-            width: 800.0,
-            height: 600.0,
-        };
-        let on_screen = |app: &OpenCADStudio| {
-            let p = app.tabs[i]
-                .scene
-                .view_state.camera
-                .borrow()
-                .project(first, bounds)
-                .unwrap();
-            iced::Point::new(p.x, p.y)
-        };
-        let before = on_screen(&app);
-        // the marquee as the last cursor move drew it
-        app.tabs[i].scene.selection.borrow_mut().gesture.preview_box =
-            Some((before, iced::Point::new(700.0, 500.0), true));
-
-        app.pan_active_view(i, 120.0, -80.0, std::time::Instant::now());
-
-        let after = on_screen(&app);
-        assert!(
-            (after.x - before.x).abs() > 50.0,
-            "the pan moved the drawing: {before:?} {after:?}"
-        );
-        let (anchor, _, _) = app.tabs[i]
-            .scene
-            .selection
-            .borrow()
-            .gesture
-            .preview_box
-            .unwrap();
-        assert!(
-            (anchor.x - after.x).abs() < 0.5 && (anchor.y - after.y).abs() < 0.5,
-            "marquee corner {anchor:?}, first corner now at {after:?}"
-        );
-    }
-
-    /// The window's far corner is the cursor: a pan or zoom before the next
-    /// cursor move leaves it at the cursor's place, not where the last
-    /// move drew it.
-    #[test]
-    fn the_crossing_window_far_corner_stays_at_the_cursor_on_pan() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
-        let _ = app.dispatch_command("STRETCH");
-        let first = DVec3::new(3.0, 4.0, 0.0);
-        let res = app.tabs[i].active_cmd.as_mut().unwrap().on_point(first);
-        let _ = app.apply_cmd_result(res);
-        let cursor = iced::Point::new(300.0, 200.0);
-        app.tabs[i].scene.selection.borrow_mut().input.last_move_pos = Some(cursor);
-        app.tabs[i].scene.selection.borrow_mut().gesture.preview_box = Some((
-            iced::Point::new(10.0, 10.0),
-            iced::Point::new(700.0, 500.0),
-            true,
-        ));
-
-        app.pan_active_view(i, 120.0, -80.0, std::time::Instant::now());
-
-        let (_, far, _) = app.tabs[i]
-            .scene
-            .selection
-            .borrow()
-            .gesture
-            .preview_box
-            .unwrap();
-        assert!(
-            (far.x - cursor.x).abs() < 0.5 && (far.y - cursor.y).abs() < 0.5,
-            "far corner {far:?}, cursor {cursor:?}"
-        );
-    }
-
-    #[test]
-    fn preselected_without_crossing_window_moves_rigidly() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        let line = document::EntityType::Line(Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 0.0, 0.0),
-        ));
-        let handle = app.tabs[i].scene.session.document.add_entity(line).unwrap();
-        app.tabs[i].scene.select_entities(&[handle]);
-        app.tabs[i].last_crossing_window = None;
-
-        let _ = app.dispatch_command("S");
-
-        assert!(app.tabs[i].active_cmd.is_some());
-        let cmd_prompt = app.tabs[i].active_cmd.as_ref().unwrap().prompt();
-        assert_eq!(cmd_prompt, "STRETCH  Specify base point:");
-
-        // Pick base point
-        let res = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .unwrap()
-            .on_point(DVec3::new(0.0, 0.0, 0.0));
-        let _ = app.apply_cmd_result(res);
-
-        // Pick destination point
-        let res = app.tabs[i]
-            .active_cmd
-            .as_mut()
-            .unwrap()
-            .on_point(DVec3::new(5.0, 3.0, 0.0));
-        let _ = app.apply_cmd_result(res);
-
-        // Check line: start moved to (5,3,0); end moved to (15,3,0)
-        let ent = app.tabs[i].scene.session.document.get_entity(handle).unwrap();
-        let document::EntityType::Line(l) = ent else {
-            panic!("expected line");
-        };
-        assert_eq!(l.start, Vector3::new(5.0, 3.0, 0.0));
-        assert_eq!(l.end, Vector3::new(15.0, 3.0, 0.0));
-    }
-
-    #[test]
-    fn stretch_without_preselection_starts_in_crossing_window_step() {
-        let mut app = fresh();
-        let i = app.active_tab;
-        app.tabs[i].scene.session.deselect_all();
-        let _ = app.dispatch_command("STRETCH");
-        assert!(app.tabs[i].active_cmd.is_some());
-        let cmd_prompt = app.tabs[i].active_cmd.as_ref().unwrap().prompt();
-        assert_eq!(
-            cmd_prompt,
-            "STRETCH  Specify first corner of crossing window:"
-        );
-    }
-}
+mod stretch_preselection_tests;

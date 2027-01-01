@@ -26,8 +26,10 @@ pub(crate) fn jpeg_source(path: &str, rgba: &[u8], width: u32, height: u32) -> O
     let same = decoded.as_raw().len() / 3 == rgba.len() / 4
         && decoded
             .as_raw()
-            .chunks_exact(3)
-            .zip(rgba.chunks_exact(4))
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(rgba.as_chunks::<4>().0)
             .all(|(file, shown)| file == &shown[..3] && shown[3] == 255);
     same.then_some(JpegSource { bytes, gray })
 }
@@ -99,7 +101,7 @@ fn plain_jpeg(jpeg: &[u8], width: u32, height: u32) -> Option<(Vec<u8>, bool)> {
                 if *body.first()? != 8 || size(1)? != height || size(3)? != width {
                     return None;
                 }
-                let ids: Vec<u8> = body.get(6..)?.chunks_exact(3).map(|c| c[0]).collect();
+                let ids: Vec<u8> = body.get(6..)?.as_chunks::<3>().0.iter().map(|c| c[0]).collect();
                 gray = Some(match ids.as_slice() {
                     [_] => true,
                     [_, _, _] if ids != b"RGB" => false,

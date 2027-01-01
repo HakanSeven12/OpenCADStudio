@@ -208,6 +208,7 @@
 - The dialog of a plugin's command closes when you start another command. It stayed open without its command (#6225).
 - A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
 - A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).
+- **Medium ribbon buttons** for plugins: a 24 px icon with or without its name, two in the height of a panel, as a button or as a split button with a list (`RibbonItem::MediumTool` and `MediumDropdown`, plugin API v117, #6432).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
 - A map in a dialog that replaces another one with the same map asks for its pictures again. It stayed grey until you moved it (#6263).
 
@@ -261,6 +262,9 @@
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
+- **Corridors in other programs:** a drawing made with the civil tools of another program, with a corridor rebuilt here, opens there again; the record lacked a reference to the alignment. A corridor already saved is repaired when it is rebuilt and saved (hakanaktt/acadrust#2031).
+- **Ellipses that are tilted or only an arc:** zoom, selection and the extents of a new drawing use the part that is drawn. The box was that of a full circle, and flat (hakanaktt/acadrust#2035).
+- **Copying a dynamic block** keeps its parameters and actions when its definition also holds data of another program. If they can't be copied, the command line says so (#6504).
 - **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
 - **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
 - **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).
@@ -350,11 +354,12 @@
 - `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
 - **LISP:** `getdist`, `getangle` and the other input functions without a prompt of their own ask with the line the routine printed before, such as *Height <2.5>:*, no longer with *Specify second point:* (#6358).
 - **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- **LISP reactors:** a routine that changes the layer, color, linetype or lineweight when a command starts, such as a layer director, works: `setvar` no longer ends the command you are in. Reactors hear `RECTANG`, `CIRCLE` or `POLYGON` for every way to draw one, and `TEXT` and `MTEXT` end when the text is there. `S::STARTUP` runs once the files of a drawing are loaded (#6470).
 - **KATEB and routines like it** take text from the **Persian keyboard**: you see Persian in the box while you type, and the routine gets the keys you pressed. There is no need to switch to the English keyboard (#6368).
 - Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
 - A **large plan** that is in view almost as a whole pans past its edge and zooms back in with less waiting. *([@zeber05](https://github.com/zeber05))*
 - Moving the mouse over a **large plan with references** after a switch to a layout or into a viewport no longer waits for a list of all its hatches when a line is under the cursor, and that list is made faster. *([@zeber05](https://github.com/zeber05))* (#6367)
-- **`PERF`:** the copied log also lists the frames that a pan or zoom waited for longest, with the time of each step, also of the steps between the update and the drawing (#6142).
+- **`PERF`:** the copied log also lists the frames that a pan or zoom waited for longest, with the time of each step, also of the steps between the update and the drawing, and the steps in it that took 5 ms or more (#6142).
 - `CREATESURFACEPROFILE`: a profile view draws the ground also at an offset from the alignment and on a surface with holes, open where the surface is missing. The line follows edits of the surface and the alignment, also after the drawing is saved and opened again. *([@david-oliveira88](https://github.com/david-oliveira88))* (#6268)
 - An **arrow drawn as one polyline** (`PLINE` with `Width`) shows a thin shaft and a head that narrows to its tip, also when it is drawn towards the tip. It was a bar as wide as the head. Its dashes plot too, and a Hidden plot ends the shaft where a solid begins. *([@jespinolao](https://github.com/jespinolao))* (#6269)
 - **XCLIP** applies its front and back plane (**Clipdepth**), and cuts solids and meshes. An inverted clip shows the same however its boundary was drawn and is saved so that other programs open the file; one saved before is mended as it opens. Gradients keep their colours, all four sides of a frame along the boundary show, and a wide line ends along a slanting side. *([@jespinolao](https://github.com/jespinolao))* (#6270)
@@ -444,6 +449,20 @@
 - **Ctrl+A selects the objects when the pointer is in the drawing**, also after a click in the Layer Manager; before, it selected the layers until you clicked in the drawing. While a command asks for objects, it adds them all to that command; before, it ended the command (#6372).
 - **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
 - **Tracking lines:** a thin X marks the point where two tracking lines cross, when that point holds the cursor (#6412).
+- **LAYFRZ**, **LAYLCK** and **LAYOFF** act on the layer that shows the clicked part of a block or an external reference, not on that of the whole reference. **Settings** of `LAYFRZ` and `LAYOFF` choose this and whether a viewport or the whole drawing changes (#6435).
+- **LAYDEL** takes layers by clicking their objects, with Undo and a question before it deletes. **LAYDEL**, **LAYMCH** and **COPYTOLAYER** have a **Name** option with the list of layers (#6436).
+- **LAYVPI** freezes the layer of a clicked object in every other viewport. **VPLAYER** has **Reset** and **?**, and works from the sheet, where it asks which viewports to change (#6437).
+- **BREAKLINE** draws a line with a break symbol in it (#6438).
+- **ROTATE** and **SCALE**: **Points** after Reference takes the new angle or length from two points. **DIST**: **Multiple points** adds up along any number of points (#6441).
+- **HATCH**: **Origin** and **Pick origin** in the panel take the start of the pattern from a click (#6442).
+- **ARRAY** asks for the type first, **ARRAYRECT** has **Levels**, and **ARRAYEDIT** has **Replace**, **Rows**, **Columns** and **Levels** (#6443).
+- **XLIST** tells the type, layer, color, linetype and block of a part inside a block or a reference. **MATCHCELL** gives table cells the format of another cell. **SPACETRANS** converts a length between model and paper space, also inside another command (#6445).
+- The list of matching commands at the cursor stays where it opened, wherever the pointer goes. **Options › Display › Command Line** can list them above the command line while it is shown; Ctrl+9 then switches between the two places (#6454, #6455). *([@insanedps](https://github.com/insanedps))*
+- **Interface text:** on a computer whose desktop font is missing or has no Latin letters, the interface takes another installed font instead of showing empty boxes (#6430).
+- **REFEDIT** keeps texts, dimensions, attributes, curved boundaries and associative hatches of a reference in place when it is scaled unevenly, mirrored or holds turned blocks, in the edit and after `REFCLOSE` (#6429). *([@zeber05](https://github.com/zeber05))*
+- **Grading groups:** a rebuilt group surface has no extra points along the ends of a grading (#6427), and a long side of a face is always kept as a breakline (#6428). With rows picked in the Grading Elevation Editor, only their points are marked in the drawing (#6425). The names of the tools under a pallet no longer run into each other (#6426). *([@ramox81](https://github.com/ramox81))*
+- **Gradings in a drawing from elsewhere:** a grading group that could be read but not written back stays as the drawing has it, so opening and saving no longer turns it into blocks. *([@ramox81](https://github.com/ramox81))*
+- **Dimensions at a height:** an angular dimension that lies above or below zero draws its arc where it belongs, not far outside. A dimension whose saved picture lies at another height than its points shows that picture (#6423).
 - **DXF files other programs refused:** a block with a dimensional constraint (#6376) and a multiline text with the drawing window's colour behind it (#6377) open now. The vertices of 3D polylines and polygon meshes have the linetype and true colour of their polyline (#6386), and a new object no longer gets a handle the draw order uses (#6384).
 - **Dimensional constraints** made here stay in the drawing when another program opens it (#6378). A dynamic block keeps the text property its size list reads (#6379).
 - **Block from a dimension:** the dimension in the block has its own copy of the data attached to it (#6385).
@@ -453,3 +472,40 @@
 - **Shaded view:** solids of colour 7 inside blocks show their shading on a white background (#6388), and `REFEDIT` fades the solids outside the working set as it does lines (#6389).
 - **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
 - **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).
+- **Gradients:** a one-colour gradient from another program shows the second colour its file holds, on screen and in a plot, instead of a shade made up from the first. *([@ohagmann](https://github.com/ohagmann))* (#6431)
+- **Scripts stop at an `OPEN` that fails** (#6452). The next rows ran in the drawing that was open instead, and could erase or save over it. A damaged drawing now says so in batch mode, with the exit code 1.
+- **`RECOVER`** and **`RECOVERALL`** open a drawing in recovery mode at once, also from a script (#6440).
+- **`WHOHAS`** says who has a drawing open, on which computer and since when. The read-only message names them too. For this each DWG opened for editing gets a `.dwl` and a `.dwl2` file beside it until it is closed (#6439).
+- **`DWGCONVERT`** saves many drawings in another DWG or DXF version in one run, with a list of what was converted, skipped and failed. `-DWGCONVERT` does it from a script (#6446).
+- **`PLOTSTAMP`** chooses what the plot stamp says (drawing, layout, scale, paper and more, or your own text), its corner, direction, font and height. `-PLOTSTAMP` sets it from a script (#6447).
+- **Script forms:** `-COLOR`, `-UNITS` and `-HATCHEDIT`, and `SAveas` in `-LAYOUT`, which writes one layout to a template file. `COLOR` takes a true color as `255,128,0` (#6444).
+- **OpenCAD LISP:** `vla-GetBoundingBox` and `textbox` measure text with its real font instead of a fixed width for each character. *([@yztink](https://github.com/yztink))* (#6453)
+- **OpenCAD LISP, errors:** an error names the file and the line, as in *(box.lsp, line 12)*, while a file loads and later when one of its functions runs.
+- **OpenCAD LISP, civil surfaces:** a TIN surface is found with `ssget` by its type and answers through `vlax-get` and `vlax-invoke`: its name, levels and areas, the level at a point (`FindElevationAtXY`), and the cut, fill and net volume of a volume surface. `entget` gives other toolset objects their real type too.
+- **`ACTRECORD`** records what you do, clicks and picks included, and **`ACTSTOP`** writes it as a script that `SCRIPT` runs again. `'ACTUSERINPUT` makes the script ask for an answer instead of repeating it (#6451).
+- **`EXPORTLAYOUT`** writes a sheet, as it looks, to the model space of a new drawing: viewports at their scale and trimmed at their border, with their frozen layers and layer colors, and dimensions with their values. It is also in the right-click menu of a layout tab (#6449).
+- **`BSEARCH`** finds the copies of a group of objects, also moved, turned, mirrored or scaled, and replaces them with references of a new block or of one the drawing has (#6450).
+- **`STANDARDS`** attaches standards files (`.dws`), and **`CHECKSTANDARDS`** shows where layers, linetypes, text styles and dimension styles differ from them and fixes it. `-CHECKSTANDARDS` reports or fixes from a script (#6448).
+- **`IMAGEBIND`** puts attached images into the drawing as pictures: the selected ones, or all with `ALL`. Embedded pictures are now stored in a form that AutoCAD plots too, and `OLEEXPORT` saves one as a file again. *([@kerubiyan](https://github.com/kerubiyan))* (#6462, #6433, #6434)
+- **`TRANSPARENCY` has White and Source:** White also hides the near-white pixels of an image, for aerial photos whose empty margin is painted white, and is saved with the image. Source ends it. It works at every zoom, in PDF output and for images stored in the drawing. *([@david-oliveira88](https://github.com/david-oliveira88))*
+- **Total length:** `MEASURELENGTH`, also **Length** in `MEASUREGEOM` and in the Measure menu, adds up picked polyline segments and whole objects in a list you can correct, also converted to another unit (#6463).
+- **Areas by point:** `MEASUREAREA`, also **Area by point** in `MEASUREGEOM` and in the Measure menu, lists the area and perimeter of each closed region you click in, with the totals, also converted to another unit. A second click or the × takes a region out (#6468).
+- **Areas by point and hatches:** a click in the gap around a hatch takes the gap alone, whatever the order of the clicks, and hatches in blocks are regions too (#6507).
+- **Keyboard shortcuts and Command aliases in `CUI`:** the page was empty when the window opened on it, and **Reset to default** there changed nothing (#6510, #6512).
+- **Where a `LINE` starts:** with **Perpendicular** or **Tangent** on as running snaps, the first point stays where you click. `PER` and `TAN` typed or picked for that point start the line perpendicular or tangent, as before (#6408).
+- **`HATCHEDIT`, remove boundaries:** a click on the last boundary says at once that a hatch keeps at least one (#6513).
+- **Split model views:** moving the pointer into a pane of another visual style no longer rebuilds the drawing, and a pan or selection that leaves its pane stays with it. *([@ohagmann](https://github.com/ohagmann), #6514)*
+- **`TEXTEDIT`:** the box for a single-line text opens on the text itself and is as wide as the line, so a long note can be read whole while you edit it, also in a viewport and for annotative text. *([@david-oliveira88](https://github.com/david-oliveira88), #6515)*
+- **Gradings of other programs:** a drawing with many grading groups that can't be taken over opens faster. *([@ramox81](https://github.com/ramox81), #6511)*
+- **`LIST`** writes one property per line, with the attributes of a block and the name of a dynamic block, and opens the command history so that the text can be copied (#6505).
+- **Russian:** the interface, the command help and OpenCAD LISP are translated. *([@ArtemChalov](https://github.com/ArtemChalov))* (#6503)
+- **The main window can open as you left it**, with its size and place, instead of maximized: **Options › Display › Window Elements › Remember the size of the main window** (#6469).
+- **SVG and DWF export:** gradient fills are written in their shades, not as one middle colour. In SVG they are real gradients that other programs can edit. *([@ohagmann](https://github.com/ohagmann))* (#6471)
+- **Diameter dimensions:** with horizontal text outside the circle (the **ISO standard** text alignment), the text stands on a landing at the end of its leader, as that of a radius does. The leader ran through it (#6474).
+- **Text editor:** choosing another justification leaves the text box where you drew it and puts the text in its place there, so **Middle Center** over a title block cell puts the text in the middle of the cell. The frame shows the drawn box exactly (#6473).
+- **Gradient hatches look on the screen as they plot:** curved, cylindrical, spherical and hemispherical ones, and any with shifted light, were shaded differently in the window than on paper. The preview in the gradient editor and the Hatch panel follows too. *([@ohagmann](https://github.com/ohagmann))* (#6475)
+- **Check standards:** a text style that is as the standard has it is no longer listed, a standard without linetypes of its own now lists the drawing's linetypes, and the report names `DIMTXSTY` and the other linked variables. The dimension styles of a new drawing follow the metric template: `DIMTXSTY` Standard, `DIMTOLJ` 0 and a jog angle of 45° (#6478, #6448).
+- **Select Color over a small dialog:** the dialog's window grows while the panel is open, so **OK** and **Cancel** are always in reach, and a plugin's own colour list closes when the panel opens (#6476).
+- **Plugins:** a single row of a list or tree can have a tooltip of its own (plugin API v120) (#6477).
+- **Arrays with replaced items:** `ARRAYEDIT` → **REPlace** now writes the list of the replaced items that AutoCAD keeps, so **Reset** there brings the source back, also in a copy of the array (#6467).
+- **Dimension styles:** **None** and **Background** can be chosen again as the **Fill color** of the text; the choice was ignored, so a color once set stayed (#6480).

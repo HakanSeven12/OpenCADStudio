@@ -502,6 +502,10 @@ pub struct UserSettings {
     /// Whether the command line follows the active tab into detached drawing
     /// windows and hides from the main window while a detached tab is active.
     pub command_line_follow_active_tab: bool,
+    /// With dynamic prompts on, the matches for a typed command are listed at
+    /// the command line while it shows, not at the cursor.
+    #[serde(default)]
+    pub suggestions_at_command_line: bool,
     /// Whether the Quad cursor menu exists at all (F12, the status-bar QUAD
     /// field, `SETVAR QUAD`). Off by default: with a target present the quad
     /// takes over the right-click, so existing users keep their habit until
@@ -727,6 +731,18 @@ pub struct UserSettings {
     pub ncopy_bind: bool,
     /// LAYOFF closes each picked object's layer immediately when enabled.
     pub layoff_instant: bool,
+    /// What a click on a part of a block or an external reference means for
+    /// LAYFRZ, LAYLCK and LAYOFF: 0 the layer that shows the part, 1 that
+    /// only in an external reference and else the block's, 2 the reference's.
+    #[serde(default)]
+    pub layer_pick_nesting: u8,
+    /// LAYFRZ in a viewport of a layout freezes in the whole drawing, not in
+    /// that viewport only.
+    #[serde(default)]
+    pub layfrz_all_viewports: bool,
+    /// LAYOFF in a viewport of a layout hides the layer in that viewport only.
+    #[serde(default)]
+    pub layoff_current_viewport: bool,
     /// How the node graph shows links (wires, labels, or labels with the
     /// selected node's wires); unknown names fall back to wires.
     #[serde(default, deserialize_with = "deserialize_link_display")]
@@ -820,6 +836,10 @@ pub struct UserSettings {
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
     pub check_updates_at_startup: bool,
+    /// The main window opens as it was left (size, place, maximized or not)
+    /// instead of always maximized (#6469).
+    #[serde(default)]
+    pub remember_window: bool,
     /// A newer release found at startup is downloaded and put in place
     /// without the notice, where this install takes updates in place; it
     /// starts with the next launch (#5582).
@@ -1313,6 +1333,7 @@ impl Default for UserSettings {
             command_descriptions: true,
             suggestion_kinds_hidden: 0,
             command_line_follow_active_tab: true,
+            suggestions_at_command_line: false,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,
             // and the layout matches the commercial default of 6 columns.
@@ -1410,6 +1431,9 @@ impl Default for UserSettings {
             dgn_import: Default::default(),
             ncopy_bind: false,
             layoff_instant: false,
+            layer_pick_nesting: 0,
+            layfrz_all_viewports: false,
+            layoff_current_viewport: false,
             cursor_type: CursorType::Crosshair,
             crosshair_color: None,
             snap_marker_color: None,
@@ -1426,6 +1450,7 @@ impl Default for UserSettings {
             trusted_servers: Vec::new(),
             allow_all_servers: false,
             check_updates_at_startup: true,
+            remember_window: false,
             install_updates_automatically: false,
             app_menu_recent: true,
             start_recent: true,
@@ -1768,15 +1793,17 @@ mod tests {
     /// readers below exist for the out-of-domain, hand-written ones.
     #[test]
     fn quad_settings_round_trip_and_clamp_their_width() {
-        let mut set = UserSettings::default();
-        set.quad = true;
-        set.quad_on_hover = false;
-        set.quad_on_select = false;
-        set.quad_on_right_click = false;
-        set.quad_suppress_hover_when_selection = false;
-        set.quad_width = 9;
-        set.quad_command_launch = true;
-        set.quad_hover_delay_ms = 450;
+        let set = UserSettings {
+            quad: true,
+            quad_on_hover: false,
+            quad_on_select: false,
+            quad_on_right_click: false,
+            quad_suppress_hover_when_selection: false,
+            quad_width: 9,
+            quad_command_launch: true,
+            quad_hover_delay_ms: 450,
+            ..Default::default()
+        };
         let text = serde_json::to_string(&set).unwrap();
         let back: UserSettings = serde_json::from_str(&text).unwrap();
         assert_eq!(back, set);
@@ -1888,8 +1915,7 @@ mod tests {
         // diagonal arms) back on every launch for every drawing. The flag is
         // session-only now: it is dropped when saving and ignored when a
         // settings file still carries it.
-        let mut settings = UserSettings::default();
-        settings.isometric_drafting = true;
+        let settings = UserSettings { isometric_drafting: true, ..Default::default() };
         let json = serde_json::to_string(&settings).expect("serialize settings");
         assert!(
             !json.contains("isometric_drafting"),
@@ -1939,6 +1965,7 @@ impl UserSettings {
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
+            M::RememberWindowChanged(on) => self.remember_window = on,
             M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,

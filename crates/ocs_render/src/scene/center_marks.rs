@@ -52,7 +52,8 @@ impl Scene {
         &self,
         changed: &rustc_hash::FxHashSet<Handle>,
     ) -> Vec<Handle> {
-        if self.caches.associative_centermark_source_cache.borrow().is_none() {
+        let mut cache = self.caches.associative_centermark_source_cache.borrow_mut();
+        let index = cache.get_or_insert_with(|| {
             let mut index: HashMap<Handle, Vec<Handle>> = HashMap::default();
             for entity in self.session.document.entities() {
                 let EntityType::Line(line) = entity else {
@@ -70,10 +71,8 @@ impl Scene {
                     carriers.push(line.common.handle);
                 }
             }
-            *self.caches.associative_centermark_source_cache.borrow_mut() = Some(index);
-        }
-        let cache = self.caches.associative_centermark_source_cache.borrow();
-        let index = cache.as_ref().expect("associative centre mark index");
+            index
+        });
         let mut handles = rustc_hash::FxHashSet::default();
         for source in changed {
             if let Some(carriers) = index.get(source) {

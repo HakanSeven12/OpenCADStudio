@@ -14,13 +14,16 @@ pub const ELEMENT_TAG: &str = "AcDbBlockRepETag";
 pub const REPRESENTATION_TAG: &str = "AcDbBlockRepBTag";
 pub const TRUE_NAME: &str = "AcDbDynamicBlockTrueName";
 pub const GUID: &str = "AcDbDynamicBlockGUID";
+pub const PURGE_PREVENTER: &str = "AcDbDynamicBlockRoundTripPurgePreventer";
 
 /// Re-key a definition in place, keeping its handle, table order and BLOCK
 /// marker. Callers validate which definitions can be edited and repoint the
 /// affected instances (one block, or a reference and its dependent blocks).
 pub fn rename_definition(doc: &mut Document, old: &str, new: &str) -> Result<Handle, String> {
     doc.block_records.rename(old, new).map_err(|e| e.to_string())?;
-    let br = doc.block_records.get(new).expect("just renamed");
+    let Some(br) = doc.block_records.get(new) else {
+        return Err(format!("Entry '{new}' does not exist in table"));
+    };
     let (record, block_marker) = (br.handle, br.block_entity_handle);
     // Every reader resolves the definition's authored name through this
     // XData first, so its name slot must not keep spelling the old name.
@@ -114,7 +117,7 @@ pub fn graph(
         || graph
             .nodes
             .iter()
-            .any(|node| node.id < 0 || document.objects.get(&node.expression).is_none())
+            .any(|node| node.id < 0 || !document.objects.contains_key(&node.expression))
         || live().any(|edge| {
             edge.id < 0
                 || !nodes.contains(&edge.source_node)
@@ -168,11 +171,12 @@ pub fn prepare(
     definition: Handle,
 ) -> Result<(Handle, Slots), &'static str> {
     if let Some(handle) = graph(document, definition)? {
-        let ObjectType::DynamicBlock(object) = &document.objects[&handle] else {
-            unreachable!()
-        };
-        let DynamicBlockData::EvaluationGraph(graph) = &object.data else {
-            unreachable!()
+        let Some(ObjectType::DynamicBlock(DynamicBlockObject {
+            data: DynamicBlockData::EvaluationGraph(graph),
+            ..
+        })) = document.objects.get(&handle)
+        else {
+            return Err("The authoring graph is unavailable.");
         };
         return Ok((handle, slots(Some(graph))?));
     }
@@ -194,7 +198,7 @@ pub fn prepare(
         .block_records
         .iter()
         .find(|record| record.handle == definition)
-        .unwrap()
+        .ok_or("The block definition is no longer available.")?
         .name
         .clone();
     let dictionary = document.ensure_extension_dictionary(definition);
@@ -227,7 +231,7 @@ pub fn prepare(
         .insert(preventer, ObjectType::DynamicBlock(object));
     if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&dictionary) {
         dictionary.add_entry("ACAD_ENHANCEDBLOCK", handle);
-        dictionary.add_entry("AcDbDynamicBlockRoundTripPurgePreventer", preventer);
+        dictionary.add_entry(PURGE_PREVENTER, preventer);
     }
     let mut name_record = ExtendedDataRecord::new(TRUE_NAME);
     name_record.add_value(XDataValue::String(name));
@@ -271,8 +275,8 @@ pub fn append(
     handle: Handle,
     slots: Slots,
     expressions: [Handle; 4],
-) {
-    append_components(document, handle, slots, &expressions, &[2, 3]);
+) -> Result<(), &'static str> {
+    append_components(document, handle, slots, &expressions, &[2, 3])
 }
 
 /// Basepoint parameters and action objects can be standalone expressions.
@@ -281,13 +285,8 @@ pub fn append_single(
     handle: Handle,
     slots: Slots,
     expression: Handle,
-) {
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&handle).unwrap() else {
-        unreachable!()
-    };
-    let DynamicBlockData::EvaluationGraph(graph) = &mut object.data else {
-        unreachable!()
-    };
+) -> Result<(), &'static str> {
+    let graph = graph_mut(document, handle)?;
     graph.nodes.push(document::objects::BlockEvaluationNode {
         id: slots.node,
         next_id: slots.eval,
@@ -298,6 +297,21 @@ pub fn append_single(
     });
     graph.first_node_id = slots.eval;
     graph.first_node_id_copy = slots.eval;
+    Ok(())
+}
+
+/// The graph `handle` holds, to append to.
+fn graph_mut(
+    document: &mut Document,
+    handle: Handle,
+) -> Result<&mut document::objects::BlockEvaluationGraph, &'static str> {
+    match document.objects.get_mut(&handle) {
+        Some(ObjectType::DynamicBlock(DynamicBlockObject {
+            data: DynamicBlockData::EvaluationGraph(graph),
+            ..
+        })) => Ok(graph),
+        _ => Err("The authoring graph is unavailable."),
+    }
 }
 
 /// Append a parameter and grip, followed by its location/state expressions.
@@ -308,14 +322,9 @@ pub fn append_components(
     slots: Slots,
     expressions: &[Handle],
     components: &[usize],
-) {
+) -> Result<(), &'static str> {
     use document::objects::{BlockEvaluationEdge, BlockEvaluationNode};
-    let ObjectType::DynamicBlock(object) = document.objects.get_mut(&handle).unwrap() else {
-        unreachable!()
-    };
-    let DynamicBlockData::EvaluationGraph(graph) = &mut object.data else {
-        unreachable!()
-    };
+    let graph = graph_mut(document, handle)?;
     let n = slots.node;
     let e = slots.edge;
     let mut links = vec![[-1; 4]; expressions.len()];
@@ -364,6 +373,7 @@ pub fn append_components(
     }
     graph.first_node_id = slots.eval + (expressions.len() as i32 - 1);
     graph.first_node_id_copy = graph.first_node_id;
+    Ok(())
 }
 
 pub fn register_classes(document: &mut Document, classes: &[(&str, &str, i32)]) {
@@ -429,11 +439,11 @@ pub fn dynamic(
     object
 }
 
-/// `definition`'s object graph, for a copy of the definition to carry. A
-/// draw-order table or associative network beside a dynamic block's graph
-/// holds objects the export cannot move, and one of them used to drop the
-/// whole graph, parameters and actions included; leave those two behind
-/// instead.
+/// `definition`'s object graph, for a copy of the definition to carry. An
+/// object the export cannot move (an associative network, data of another
+/// program) used to drop the whole graph of a dynamic block,
+/// parameters and actions included; the dictionary entry it hangs on is left
+/// behind instead.
 pub fn export_graph(
     document: &Document,
     definition: Handle,
@@ -445,20 +455,24 @@ pub fn export_graph(
     let Some(ObjectType::Dictionary(dictionary)) = document.objects.get(&root) else {
         return None;
     };
-    if !dictionary
-        .entries
-        .iter()
-        .any(|(key, _)| key == "ACAD_ENHANCEDBLOCK")
-    {
+    let dynamic = |key: &str| key == "ACAD_ENHANCEDBLOCK";
+    let entries = dictionary.entries.clone();
+    if !entries.iter().any(|(key, _)| dynamic(key)) {
         return None;
     }
-    let left = |key: &str| matches!(key, "ACAD_SORTENTS" | "ACAD_ASSOCNETWORK");
-    let dropped: Vec<Handle> = dictionary
-        .entries
-        .iter()
-        .filter(|(key, _)| left(key))
-        .map(|(_, handle)| *handle)
-        .collect();
+    let mut document = document.clone();
+    let hang = |document: &mut Document, entries: Vec<(String, Handle)>| {
+        if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) {
+            dictionary.entries = entries;
+        }
+    };
+    // An entry that cannot be exported on its own is the one in the way.
+    let (kept, dropped): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| {
+        dynamic(&entry.0) || {
+            hang(&mut document, vec![entry.clone()]);
+            document.export_block_graph(definition).is_some()
+        }
+    });
     // Other graph objects may still name them (reactors), so drop the
     // objects themselves, not just their entries.
     let gone: Vec<Handle> = document
@@ -468,17 +482,60 @@ pub fn export_graph(
         .filter(|handle| {
             dropped
                 .iter()
-                .any(|top| document.owner_chain_reaches(*handle, *top))
+                .any(|(_, top)| document.owner_chain_reaches(*handle, *top))
         })
         .collect();
-    let mut document = document.clone();
     for handle in gone {
         document.objects.remove(&handle);
     }
-    if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) {
-        dictionary.entries.retain(|(key, _)| !left(key));
-    }
+    hang(&mut document, kept);
     document.export_block_graph(definition)
+}
+
+/// Whether `definition` holds parameters or other data of its own that a copy
+/// carries. A draw order alone is not that: any block may have one.
+pub fn carries_data(document: &Document, definition: Handle) -> bool {
+    let order_only = document.object_xdata(definition).is_none()
+        && document
+            .extension_dictionary_handle(definition)
+            .and_then(|root| match document.objects.get(&root) {
+                Some(ObjectType::Dictionary(dictionary)) => Some(&dictionary.entries),
+                _ => None,
+            })
+            .is_some_and(|entries| {
+                let order = document::objects::SortEntitiesTable::DICTIONARY_KEY;
+                !entries.is_empty() && entries.iter().all(|(key, _)| key.eq_ignore_ascii_case(order))
+            });
+    !order_only && export_graph(document, definition).is_some()
+}
+
+/// Take the dynamic parameters, actions and states off `definition`: they name
+/// members that a redefinition replaced.
+pub fn detach_graph(document: &mut Document, definition: Handle) {
+    let Some(root) = document.extension_dictionary_handle(definition) else {
+        return;
+    };
+    let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) else {
+        return;
+    };
+    let Some(at) = dictionary
+        .entries
+        .iter()
+        .position(|(key, _)| key == "ACAD_ENHANCEDBLOCK")
+    else {
+        return;
+    };
+    let (_, graph) = dictionary.entries.remove(at);
+    let gone: Vec<Handle> = document
+        .objects
+        .keys()
+        .copied()
+        .filter(|handle| document.owner_chain_reaches(*handle, graph))
+        .collect();
+    for handle in gone {
+        document.objects.remove(&handle);
+        document.block_visibility_params.remove(&handle);
+    }
 }
 
 pub fn members(document: &Document, definition: Handle) -> Vec<Handle> {
@@ -643,12 +700,13 @@ pub fn tag_members(document: &mut Document, definition: Handle) {
     }
     let mut seen = std::collections::BTreeSet::new();
     for handle in members {
-        let id = match document.get_entity(handle).and_then(element_id) {
-            Some(id)
+        let stored = document
+            .get_entity(handle)
+            .and_then(|entity| Some((element_id(entity)?, entity)));
+        let id = match stored {
+            Some((id, entity))
                 if id >= 0
-                    && document
-                        .get_entity(handle)
-                        .unwrap()
+                    && entity
                         .common()
                         .extended_data
                         .get_record(ELEMENT_TAG)

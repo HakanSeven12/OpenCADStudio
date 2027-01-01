@@ -17,6 +17,7 @@ pub mod point_group_query;
 pub mod point_convert;
 pub mod point_pick;
 pub mod surface_pick;
+pub mod corridor_string_pick;
 pub mod cloud_adjust;
 pub mod cloud_align;
 pub mod cloud_compare;
@@ -416,6 +417,69 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
     use Filter::*;
     Some(match name {
         "CREATEPOINTS" => vec![Step::Points { prompt: "Specify location of point (x,y,z) or press Enter to end:" }],
+        "EDITFEATURELINE" => vec![
+            Step::Objects { prompt: "Select a feature line to edit:", filter: FeatureLines, slot: 0 },
+            Step::Points { prompt: "Specify point (x,y,elevation) or press Enter to end:" },
+            Step::Accept { prompt: "Press Enter to edit the feature line or [Mode]:", options: FEATURE_LINE_OPTIONS },
+        ],
+        "CREATEPOINTLABELSTYLE" => vec![
+            Step::Objects { prompt: "Select COGO points to give the label style or press Enter for none:", filter: CogoPoints, slot: 0 },
+            Step::Accept { prompt: "Press Enter to create the label style or [Name/Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
+        ],
+        "-CREATESURFACE" => vec![
+            Step::Objects { prompt: "Select COGO points or points to make the surface of or press Enter for none:", filter: SurfacePoints, slot: 0 },
+            Step::Objects { prompt: "Select lines or polylines to use as breaklines or press Enter for none:", filter: OptionalPaths, slot: 1 },
+            Step::Objects { prompt: "Select a closed polyline as the outer boundary or press Enter for none:", filter: OptionalPaths, slot: 2 },
+        ],
+        "ADDSURFACEBREAKLINES" => vec![
+            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select lines, polylines or feature lines to add as breaklines:", filter: OptionalPaths, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the breaklines or [Type]:", options: BREAKLINE_OPTIONS },
+        ],
+        "ADDSURFACEBOUNDARIES" => vec![
+            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select a closed polyline to add as a boundary:", filter: OptionalPaths, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the boundary or [Type/Non-destructive]:", options: BOUNDARY_OPTIONS },
+        ],
+        "SURFACEINTERSECT" => vec![
+            Step::Objects { prompt: "Select the first surface:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select the second surface:", filter: TinSurfaces, slot: 1 },
+            Step::Accept { prompt: "Press Enter to create the intersection or [Minimum length]:", options: INTERSECT_OPTIONS },
+        ],
+        "SURFACETIE" => vec![
+            Step::Objects { prompt: "Select the base string (3D polyline, feature line or survey figure):", filter: BaseStrings, slot: 0 },
+            Step::Objects { prompt: "Select the target surface:", filter: TinSurfaces, slot: 1 },
+            Step::Objects { prompt: "Select an alignment for the chainages, or Enter for the base string's own:", filter: OptionalAlignments, slot: 2 },
+            Step::Value { prompt: "Interval between batters along the base string", key: "interval", default: 1.0 },
+            Step::Value { prompt: "Longest batter (plan distance)", key: "max_distance", default: 50.0 },
+            Step::Accept { prompt: "Press Enter to create the tie or [Side/Cut slope/Fill slope/Corners/Start chainage/End chainage/Batter lines/Surface]:", options: TIE_OPTIONS },
+        ],
+        "CREATEPARCEL" => vec![Step::Objects { prompt: "Select lines or polylines to make lot lines of:", filter: Paths, slot: 0 }],
+        "CREATEPARCELFROMOBJECTS" => vec![Step::Objects { prompt: "Select lines, arcs, or polylines to convert into parcels or [Xref]:", filter: LotLineSources, slot: 0 }],
+        "CREATEPARCELROW" => vec![Step::Objects { prompt: "Select parcels:", filter: Parcels, slot: 0 }],
+        "CREATEFEATURELINES" | "CREATEFEATURELINE" => vec![Step::Objects { prompt: "Select lines, arcs, polylines or 3d polylines to convert to feature lines or [Xref]:", filter: LotLineSources, slot: 0 }],
+        "CREATESITE" => vec![Step::Accept { prompt: "Press Enter to create the site or [Description]:", options: SITE_OPTIONS }],
+        "CREATESURVEYFIGURE" => vec![
+            Step::Objects { prompt: "Select closed polylines to make survey figures of:", filter: Paths, slot: 0 },
+            Step::Accept { prompt: "Press Enter to create the survey figures:", options: &[] },
+        ],
+        "ADDSEGMENTLABEL" => vec![
+            Step::Objects { prompt: "Select a feature line to label:", filter: FeatureLines, slot: 0 },
+            Step::Accept { prompt: "Press Enter to add the segment label or [Station]:", options: SEGMENT_LABEL_OPTIONS },
+        ],
+        "ADDPARCELSEGMENTLABEL" => vec![
+            Step::Objects { prompt: "Select a lot line to label:", filter: ParcelSegments, slot: 0 },
+            Step::Point { prompt: "Specify the label position:" },
+            Step::Accept { prompt: "Press Enter to add the label or [Segment/Fraction]:", options: PARCEL_SEGMENT_LABEL_OPTIONS },
+        ],
+        _ => return alignment_steps(name).or_else(|| corridor_steps(name)).or_else(|| network_steps(name)),
+    })
+}
+
+/// [`steps`] of the commands for alignments, profiles and intersections.
+fn alignment_steps(name: &str) -> Option<Vec<Step>> {
+    use Filter::*;
+    Some(match name {
         "CREATEALIGNMENT" => vec![
             Step::Objects { prompt: "Select a line or polyline to make an alignment of:", filter: Paths, slot: 0 },
             Step::Accept { prompt: "Press Enter to create the alignment or [Radius/Spiral length/Type/Gauge]:", options: ALIGNMENT_OPTIONS },
@@ -448,48 +512,11 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Point { prompt: "Specify a point near the PI to move:" },
             Step::Point { prompt: "Specify the PI's new place:" },
         ],
-        "EDITFEATURELINE" => vec![
-            Step::Objects { prompt: "Select a feature line to edit:", filter: FeatureLines, slot: 0 },
-            Step::Points { prompt: "Specify point (x,y,elevation) or press Enter to end:" },
-            Step::Accept { prompt: "Press Enter to edit the feature line or [Mode]:", options: FEATURE_LINE_OPTIONS },
-        ],
-        "CREATEPOINTLABELSTYLE" => vec![
-            Step::Objects { prompt: "Select COGO points to give the label style or press Enter for none:", filter: CogoPoints, slot: 0 },
-            Step::Accept { prompt: "Press Enter to create the label style or [Name/Text height/Color/Orientation]:", options: LABEL_STYLE_OPTIONS },
-        ],
-        "-CREATESURFACE" => vec![
-            Step::Objects { prompt: "Select COGO points or points to make the surface of or press Enter for none:", filter: SurfacePoints, slot: 0 },
-            Step::Objects { prompt: "Select lines or polylines to use as breaklines or press Enter for none:", filter: OptionalPaths, slot: 1 },
-            Step::Objects { prompt: "Select a closed polyline as the outer boundary or press Enter for none:", filter: OptionalPaths, slot: 2 },
-        ],
-        "ADDSURFACEBREAKLINES" => vec![
-            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
-            Step::Objects { prompt: "Select lines, polylines or feature lines to add as breaklines:", filter: OptionalPaths, slot: 1 },
-            Step::Accept { prompt: "Press Enter to add the breaklines or [Type]:", options: BREAKLINE_OPTIONS },
-        ],
-        "ADDSURFACEBOUNDARIES" => vec![
-            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
-            Step::Objects { prompt: "Select a closed polyline to add as a boundary:", filter: OptionalPaths, slot: 1 },
-            Step::Accept { prompt: "Press Enter to add the boundary or [Type/Non-destructive]:", options: BOUNDARY_OPTIONS },
-        ],
         "CREATEPROFILE" => vec![
             Step::Objects { prompt: "Select an alignment for the profile:", filter: Alignments, slot: 0 },
             Step::Points { prompt: "Specify PVI (station,elevation) or press Enter to end:" },
             Step::Value { prompt: "Specify vertical curve length, K value or radius at the inner PVIs (0 for none)", key: "curve", default: 0.0 },
             Step::Accept { prompt: "Press Enter to create the profile or [Curve type/Layout]:", options: PROFILE_OPTIONS },
-        ],
-        "SURFACEINTERSECT" => vec![
-            Step::Objects { prompt: "Select the first surface:", filter: TinSurfaces, slot: 0 },
-            Step::Objects { prompt: "Select the second surface:", filter: TinSurfaces, slot: 1 },
-            Step::Accept { prompt: "Press Enter to create the intersection or [Minimum length]:", options: INTERSECT_OPTIONS },
-        ],
-        "SURFACETIE" => vec![
-            Step::Objects { prompt: "Select the base string (3D polyline, feature line or survey figure):", filter: BaseStrings, slot: 0 },
-            Step::Objects { prompt: "Select the target surface:", filter: TinSurfaces, slot: 1 },
-            Step::Objects { prompt: "Select an alignment for the chainages, or Enter for the base string's own:", filter: OptionalAlignments, slot: 2 },
-            Step::Value { prompt: "Interval between batters along the base string", key: "interval", default: 1.0 },
-            Step::Value { prompt: "Longest batter (plan distance)", key: "max_distance", default: 50.0 },
-            Step::Accept { prompt: "Press Enter to create the tie or [Side/Cut slope/Fill slope/Corners/Start chainage/End chainage/Batter lines/Surface]:", options: TIE_OPTIONS },
         ],
         "CREATESURFACEPROFILE" => vec![
             Step::Objects { prompt: "Select an alignment for the surface profile:", filter: Alignments, slot: 0 },
@@ -508,6 +535,34 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
                 options: VIEW_OPTIONS,
             },
         ],
+        "CREATEINTERSECTION" => vec![
+            Step::Objects { prompt: "Select the main road alignment:", filter: Alignments, slot: 0 },
+            Step::Objects { prompt: "Select the crossing road alignment:", filter: Alignments, slot: 1 },
+            Step::Accept { prompt: "Press Enter to create the intersection or [Offset width]:", options: INTERSECTION_OPTIONS },
+        ],
+        "CREATECURBRETURN" => vec![
+            Step::Objects { prompt: "Select the first road alignment:", filter: Alignments, slot: 0 },
+            Step::Objects { prompt: "Select the second road alignment:", filter: Alignments, slot: 1 },
+            Step::Point { prompt: "Specify a point in the corner to round:" },
+            Step::Accept { prompt: "Press Enter to create the curb return or [Radius/Offset/Overlap]:", options: CURB_RETURN_OPTIONS },
+        ],
+        "ADDALIGNMENTLABELGROUP" => vec![
+            Step::Objects { prompt: "Select an alignment to label:", filter: Alignments, slot: 0 },
+            Step::Accept { prompt: "Press Enter to add the label group or [Kind/Increment]:", options: ALIGNMENT_LABEL_GROUP_OPTIONS },
+        ],
+        "ADDPROFILELABELGROUP" => vec![
+            Step::Objects { prompt: "Select a profile to label:", filter: Profiles, slot: 0 },
+            Step::Objects { prompt: "Select the profile view to label it in:", filter: ProfileViews, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the label group or [Kind]:", options: PROFILE_LABEL_GROUP_OPTIONS },
+        ],
+        _ => return None,
+    })
+}
+
+/// [`steps`] of the commands for corridors, assemblies, sample lines and sections.
+fn corridor_steps(name: &str) -> Option<Vec<Step>> {
+    use Filter::*;
+    Some(match name {
         "CREATECORRIDOR" => vec![
             Step::Objects { prompt: "Select a baseline alignment that has a profile:", filter: Alignments, slot: 0 },
             Step::Objects { prompt: "Select an assembly:", filter: Assemblies, slot: 1 },
@@ -526,20 +581,6 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Objects { prompt: "Select a sample line group:", filter: SampleLineGroups, slot: 0 },
             Step::Point { prompt: "Specify the lower left corner of the section views:" },
         ],
-        "CREATEINTERSECTION" => vec![
-            Step::Objects { prompt: "Select the main road alignment:", filter: Alignments, slot: 0 },
-            Step::Objects { prompt: "Select the crossing road alignment:", filter: Alignments, slot: 1 },
-            Step::Accept { prompt: "Press Enter to create the intersection or [Offset width]:", options: INTERSECTION_OPTIONS },
-        ],
-        "CREATECURBRETURN" => vec![
-            Step::Objects { prompt: "Select the first road alignment:", filter: Alignments, slot: 0 },
-            Step::Objects { prompt: "Select the second road alignment:", filter: Alignments, slot: 1 },
-            Step::Point { prompt: "Specify a point in the corner to round:" },
-            Step::Accept { prompt: "Press Enter to create the curb return or [Radius/Offset/Overlap]:", options: CURB_RETURN_OPTIONS },
-        ],
-        "CREATEPARCEL" => vec![Step::Objects { prompt: "Select lines or polylines to make lot lines of:", filter: Paths, slot: 0 }],
-        "CREATEPARCELFROMOBJECTS" => vec![Step::Objects { prompt: "Select lines, arcs, or polylines to convert into parcels or [Xref]:", filter: LotLineSources, slot: 0 }],
-        "CREATEPARCELROW" => vec![Step::Objects { prompt: "Select parcels:", filter: Parcels, slot: 0 }],
         "CREATEASSEMBLY" => vec![
             Step::Point { prompt: "Specify assembly baseline location:" },
             Step::Accept {
@@ -547,6 +588,20 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
                 options: ASSEMBLY_OPTIONS,
             },
         ],
+        "CREATEMASSHAULLINE" => vec![
+            Step::Objects { prompt: "Select a sample line group for the mass haul line:", filter: SampleLineGroups, slot: 0 },
+            Step::Points { prompt: "Specify station,cumulative volume or press Enter to end:" },
+            Step::Accept { prompt: "Press Enter to create the mass haul line or [Free haul]:", options: MASS_HAUL_OPTIONS },
+        ],
+        "ADDSECTIONBAND" => vec![Step::Objects { prompt: "Select a section view to give a data band:", filter: SectionViews, slot: 0 }],
+        _ => return None,
+    })
+}
+
+/// [`steps`] of the commands for pipe and pressure networks.
+fn network_steps(name: &str) -> Option<Vec<Step>> {
+    use Filter::*;
+    Some(match name {
         "CREATEPIPENETWORK" => vec![
             Step::Points { prompt: "Specify structure location or press Enter to end:" },
             Step::Accept { prompt: "Press Enter to create the pipe network or [Structure family/Pipe family]:", options: PIPE_NETWORK_OPTIONS },
@@ -568,36 +623,6 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
         "ADDNETWORKPARTPROFLABEL" => vec![
             Step::Objects { prompt: "Select pipes and structures in a profile view to label:", filter: ProfileNetworkParts, slot: 0 },
             Step::Objects { prompt: "Select the profile view they are drawn in:", filter: ProfileViews, slot: 1 },
-        ],
-        "CREATEFEATURELINES" | "CREATEFEATURELINE" => vec![Step::Objects { prompt: "Select lines, arcs, polylines or 3d polylines to convert to feature lines or [Xref]:", filter: LotLineSources, slot: 0 }],
-        "CREATESITE" => vec![Step::Accept { prompt: "Press Enter to create the site or [Description]:", options: SITE_OPTIONS }],
-        "CREATESURVEYFIGURE" => vec![
-            Step::Objects { prompt: "Select closed polylines to make survey figures of:", filter: Paths, slot: 0 },
-            Step::Accept { prompt: "Press Enter to create the survey figures:", options: &[] },
-        ],
-        "CREATEMASSHAULLINE" => vec![
-            Step::Objects { prompt: "Select a sample line group for the mass haul line:", filter: SampleLineGroups, slot: 0 },
-            Step::Points { prompt: "Specify station,cumulative volume or press Enter to end:" },
-            Step::Accept { prompt: "Press Enter to create the mass haul line or [Free haul]:", options: MASS_HAUL_OPTIONS },
-        ],
-        "ADDALIGNMENTLABELGROUP" => vec![
-            Step::Objects { prompt: "Select an alignment to label:", filter: Alignments, slot: 0 },
-            Step::Accept { prompt: "Press Enter to add the label group or [Kind/Increment]:", options: ALIGNMENT_LABEL_GROUP_OPTIONS },
-        ],
-        "ADDPROFILELABELGROUP" => vec![
-            Step::Objects { prompt: "Select a profile to label:", filter: Profiles, slot: 0 },
-            Step::Objects { prompt: "Select the profile view to label it in:", filter: ProfileViews, slot: 1 },
-            Step::Accept { prompt: "Press Enter to add the label group or [Kind]:", options: PROFILE_LABEL_GROUP_OPTIONS },
-        ],
-        "ADDSECTIONBAND" => vec![Step::Objects { prompt: "Select a section view to give a data band:", filter: SectionViews, slot: 0 }],
-        "ADDSEGMENTLABEL" => vec![
-            Step::Objects { prompt: "Select a feature line to label:", filter: FeatureLines, slot: 0 },
-            Step::Accept { prompt: "Press Enter to add the segment label or [Station]:", options: SEGMENT_LABEL_OPTIONS },
-        ],
-        "ADDPARCELSEGMENTLABEL" => vec![
-            Step::Objects { prompt: "Select a lot line to label:", filter: ParcelSegments, slot: 0 },
-            Step::Point { prompt: "Specify the label position:" },
-            Step::Accept { prompt: "Press Enter to add the label or [Segment/Fraction]:", options: PARCEL_SEGMENT_LABEL_OPTIONS },
         ],
         _ => return None,
     })

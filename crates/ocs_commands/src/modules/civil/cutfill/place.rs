@@ -117,7 +117,7 @@ pub fn along(points: &[[f64; 3]], letters: usize, height: f64, taken: &Taken) ->
         run.push(run[run.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
     }
     let length = *run.last()?;
-    if !(length > 0.0) || !(height > 0.0) {
+    if length <= 0.0 || height <= 0.0 || length.is_nan() || height.is_nan() {
         return None;
     }
     let at = |s: f64| -> [f64; 2] {

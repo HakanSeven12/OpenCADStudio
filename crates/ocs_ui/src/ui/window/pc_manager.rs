@@ -639,7 +639,7 @@ pub fn view<'a>(
     kit::palette(
         title_bar,
         column![search]
-            .extend(in_view.map(Element::from))
+            .extend(in_view)
             .push(
             kit::scroll_area_with_id(column![header, tree], list_id(), |viewport| {
                 msg(PcManagerMsg::ListScrolled(ListView::from_viewport(

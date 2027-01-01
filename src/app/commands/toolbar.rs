@@ -153,7 +153,7 @@ fn start_cuiload(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opti
                 Some((path, file))
             },
             |picked| match picked {
-                Some((path, file)) => Message::Cui(cui::Msg::Loaded(path, file)),
+                Some((path, file)) => Message::Cui(cui::Msg::Loaded(path, Box::new(file))),
                 None => Message::Noop,
             },
         ));
@@ -162,7 +162,7 @@ fn start_cuiload(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Opti
     Some(crate::app::update::background_task(
         "CUILOAD",
         move || read_partial(&worker_path),
-        move |file| Message::Cui(cui::Msg::Loaded(path, file)),
+        move |file| Message::Cui(cui::Msg::Loaded(path, Box::new(file))),
     ))
 }
 

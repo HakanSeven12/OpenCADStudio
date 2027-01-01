@@ -9,7 +9,7 @@
 use document::entities::{LwPolyline, LwVertex, Polyline3D};
 use document::types::{Vector2, Vector3};
 use document::xdata::{ExtendedDataRecord, XDataValue};
-use document::{EntityType, Handle};
+use document::EntityType;
 use iced::Task;
 use ocs_geom::geom2d::shrink_wrap::{WrapMode, WrapPath, Wrapped};
 

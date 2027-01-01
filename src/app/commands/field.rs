@@ -116,6 +116,55 @@ fn placeholder_parameters(
         .collect()
 }
 
+/// Shows the field `n`, its options as they start.
+fn choose_field(state: &mut FieldDialogState, n: &'static str) {
+    state.name = n;
+    // Sheet set fields start in Title case.
+    state.text_case = if crate::ui::window::field_dialog::SHEET_SET_FIELDS.contains(&n) { 4 } else { 0 };
+    state.ss_custom.clear();
+    state.ss_node.clear();
+    state.ss_prop.clear();
+    // SheetSet starts on the set and its first property; SheetView on nothing.
+    if n == "SheetSet" {
+        if let Some(db) = state.ss_sets.get(state.ss_set) {
+            state.ss_node = db.sheet_set().id().to_string();
+            state.ss_prop = nav_props(db, &state.ss_node).first().map(|p| p.0.clone()).unwrap_or_default();
+        }
+    }
+}
+
+/// Asks for a sheet set file for the sheet fields.
+fn pick_sheet_set() -> Task<Message> {
+    Task::perform(
+        async {
+            crate::sys::file_dialog()
+                .set_title(crate::t!("Open Sheet Set").as_ref())
+                .add_filter(crate::t!("Sheet Set (*.dst)").as_ref(), &["dst", "DST"])
+                .pick_file()
+                .await
+                .map(|h| crate::sys::handle_path(&h))
+        },
+        |p| Message::FieldDialog(FieldDialogMsg::SsPicked(p)),
+    )
+}
+
+/// Asks for the file a hyperlink field opens.
+fn pick_linked_file() -> Task<Message> {
+    Task::perform(
+        async {
+            crate::sys::FileDialog::new()
+                .set_title(crate::t!("Select a file to link").as_ref())
+                .pick_file()
+                .await
+                .map(|h| crate::sys::handle_path(&h))
+        },
+        |path| match path {
+            Some(path) => Message::FieldDialog(FieldDialogMsg::HyperlinkUrl(path.to_string_lossy().into_owned())),
+            None => Message::Noop,
+        },
+    )
+}
+
 impl OpenCADStudio {
     pub(super) fn dispatch_field(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         match cmd {
@@ -424,19 +473,7 @@ impl OpenCADStudio {
                 }
             }
             FieldDialogMsg::Name(n) => {
-                state.name = n;
-                // Sheet set fields start in Title case.
-                state.text_case = if crate::ui::window::field_dialog::SHEET_SET_FIELDS.contains(&n) { 4 } else { 0 };
-                state.ss_custom.clear();
-                state.ss_node.clear();
-                state.ss_prop.clear();
-                // SheetSet starts on the set and its first property; SheetView on nothing.
-                if n == "SheetSet" {
-                    if let Some(db) = state.ss_sets.get(state.ss_set) {
-                        state.ss_node = db.sheet_set().id().to_string();
-                        state.ss_prop = nav_props(db, &state.ss_node).first().map(|p| p.0.clone()).unwrap_or_default();
-                    }
-                }
+                choose_field(state, n);
             }
             FieldDialogMsg::CustomProperty(property) => {
                 state.name = crate::ui::window::field_dialog::CUSTOM_PROPERTY;
@@ -459,19 +496,7 @@ impl OpenCADStudio {
             }
             FieldDialogMsg::SsProp(p) => state.ss_prop = p,
             FieldDialogMsg::SsHref(v) => state.ss_href = v,
-            FieldDialogMsg::SsBrowse => {
-                return Task::perform(
-                    async {
-                        crate::sys::file_dialog()
-                            .set_title(crate::t!("Open Sheet Set").as_ref())
-                            .add_filter(crate::t!("Sheet Set (*.dst)").as_ref(), &["dst", "DST"])
-                            .pick_file()
-                            .await
-                            .map(|h| crate::sys::handle_path(&h))
-                    },
-                    |p| Message::FieldDialog(FieldDialogMsg::SsPicked(p)),
-                );
-            }
+            FieldDialogMsg::SsBrowse => return pick_sheet_set(),
             FieldDialogMsg::SsPicked(None) => {}
             FieldDialogMsg::SsPicked(Some(path)) => match crate::app::commands::sheet_set::read_set(&path.to_string_lossy()) {
                 Ok(db) => {
@@ -530,21 +555,7 @@ impl OpenCADStudio {
             FieldDialogMsg::FormulaCaret(at) => state.formula_caret = Some(at),
             FieldDialogMsg::HyperlinkText(v) => state.hyperlink_text = v,
             FieldDialogMsg::HyperlinkUrl(v) => state.hyperlink_url = v,
-            FieldDialogMsg::BrowseHyperlink => {
-                return Task::perform(
-                    async {
-                        crate::sys::FileDialog::new()
-                            .set_title(crate::t!("Select a file to link").as_ref())
-                            .pick_file()
-                            .await
-                            .map(|h| crate::sys::handle_path(&h))
-                    },
-                    |path| match path {
-                        Some(path) => Message::FieldDialog(FieldDialogMsg::HyperlinkUrl(path.to_string_lossy().into_owned())),
-                        None => Message::Noop,
-                    },
-                );
-            }
+            FieldDialogMsg::BrowseHyperlink => return pick_linked_file(),
             FieldDialogMsg::PlotScale(k) => state.plot_scale = k,
             FieldDialogMsg::CountExpression(v) => state.count_expression = v,
             FieldDialogMsg::ShowCountInstances => {
@@ -600,9 +611,8 @@ impl OpenCADStudio {
         let Some(state) = self.field_dialogs.field_dialog.take() else {
             return Task::none();
         };
-        let (code, objects) = state.code();
+        let field = state.code();
         let value = state.preview.clone();
-        let field = Some((code, objects));
         if let Some(format) = state.number_format() {
             self.field_dialogs.field_number_format = format;
         }
@@ -614,7 +624,7 @@ impl OpenCADStudio {
                 );
                 let command = FieldPlaceCommand::new(
                     value,
-                    field.expect("set above"),
+                    field,
                     defaults.style_name,
                     defaults.height,
                 );
@@ -627,7 +637,7 @@ impl OpenCADStudio {
             FieldTarget::AttdefDefault => {
                 if let Some(dialog) = self.attribute_dialogs.attdef_dialog.as_mut() {
                     dialog.default = value;
-                    dialog.field = field;
+                    dialog.field = Some(field);
                 }
                 self.active_modal = Some(crate::app::ModalKind::AttDef);
             }
@@ -637,7 +647,7 @@ impl OpenCADStudio {
                 crate::entities::field::set_text_field(
                     &mut self.tabs[i].scene.session.document,
                     host,
-                    field,
+                    Some(field),
                     &value,
                 );
                 self.tabs[i]
@@ -650,7 +660,7 @@ impl OpenCADStudio {
             FieldTarget::TableCell(table, row, column) => {
                 self.close_active_modal();
                 self.push_undo_snapshot(i, "TABLE CELL FIELD");
-                let (code, objects) = field.expect("set above");
+                let (code, objects) = field;
                 let mut child = document::fields::NewField::new(code, &value);
                 child.objects = objects;
                 let document = &mut self.tabs[i].scene.session.document;
@@ -668,26 +678,26 @@ impl OpenCADStudio {
             FieldTarget::AttdefEdit => {
                 if let Some(edit) = self.attribute_dialogs.attdef_edit.as_mut() {
                     edit.default = value;
-                    edit.field = field;
+                    edit.field = Some(field);
                     edit.field_changed = true;
                 }
                 self.active_modal = Some(crate::app::ModalKind::AttDefEdit);
             }
             FieldTarget::AttrEditor => {
                 self.field_dialogs.field_dialog = None;
-                self.attr_editor_field_back(field, value);
+                self.attr_editor_field_back(Some(field), value);
             }
             FieldTarget::CellOperand(_) => {
                 self.close_active_modal();
             }
             FieldTarget::EditorInsert => {
                 self.close_active_modal();
-                let (code, objects) = field.expect("set above");
+                let (code, objects) = field;
                 self.mtext_insert_field(code, objects, &value);
             }
             FieldTarget::FormulaOperand => {
                 // The field goes into the formula as an operand, `%<code>%`.
-                let (code, objects) = field.expect("set above");
+                let (code, objects) = field;
                 if let Some(mut formula) = self.field_dialogs.field_formula_parent.take() {
                     let operand = format!("%<{}>%", typed_object_ids(&code, &objects));
                     let at = insertion_point(&formula);

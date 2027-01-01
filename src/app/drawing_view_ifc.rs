@@ -147,6 +147,9 @@ pub(super) struct IfcFile {
     model: OnceLock<Result<Arc<PlanModel>, String>>,
 }
 
+/// The lines of a view, and their extents where there are any.
+pub type DrawnLines = (Vec<EntityType>, Option<(DVec2, DVec2)>);
+
 impl IfcFile {
     pub fn new(raw: &str, base: &Path) -> Self {
         Self {
@@ -203,7 +206,7 @@ impl IfcFile {
         source: &IfcSource,
         spec: &ViewSpec,
         cancel: &(dyn Fn() -> bool + Sync),
-    ) -> Result<(Vec<EntityType>, Option<(DVec2, DVec2)>), String> {
+    ) -> Result<DrawnLines, String> {
         let d = spec.frame.d;
         let sight = if d.z.abs() < 1e-9 {
             Sight::Upright([d.y, -d.x])
@@ -443,7 +446,7 @@ impl OpenCADStudio {
             spec.label = self.next_label(i, &self.placed_views(i));
         }
         remember_model(&ask.model);
-        self.apply_cmd_result(hand_over(Request::Base { spec, at: ask.at }))
+        self.apply_cmd_result(hand_over(Request::Base { spec: Box::new(spec), at: ask.at }))
     }
 }
 

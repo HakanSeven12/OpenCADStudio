@@ -211,7 +211,6 @@ fn append_planar_text(
     normal: Vector3,
     rotation: f64,
     height: f64,
-    width_factor: f64,
 ) {
     if text.is_empty() || height.abs() < 1e-12 {
         return;
@@ -224,7 +223,7 @@ fn append_planar_text(
         [0.0, 0.0],
         height.abs() as f32,
         0.0,
-        width_factor as f32,
+        1.0,
         0.0,
         if font.trim().is_empty() {
             "standard"
@@ -462,7 +461,6 @@ fn remote_text_lines(data: &RemoteTextData) -> Vec<[f64; 3]> {
         data.normal,
         data.rotation,
         data.height,
-        1.0,
     );
     points
 }
@@ -518,7 +516,6 @@ fn geo_marker_lines(data: &GeoPositionMarkerData) -> Vec<[f64; 3]> {
             Vector3::UNIT_Z,
             0.0,
             radius * 0.8,
-            1.0,
         );
     }
     points
@@ -726,7 +723,8 @@ fn to_render(entity: &ExtendedEntity, document: &document::Document) -> Option<R
     if let Some((_, data)) = entity.data.toolset_record() {
         return crate::entities::civil::render(data, entity.common.handle.value(), document);
     }
-    let (points, snaps, keys): (Vec<[f64; 3]>, Vec<(glam::DVec3, SnapHint)>, Vec<[f64; 3]>) =
+    type Points = Vec<[f64; 3]>;
+    let (points, snaps, keys): (Points, Vec<(glam::DVec3, SnapHint)>, Points) =
         match &entity.data {
             ExtendedEntityData::Camera { view_handle } => {
                 let points = camera_lines(document, *view_handle);
@@ -958,7 +956,8 @@ fn parse_vertices(value: &str) -> Option<Vec<Vector3>> {
         return None;
     }
     let vertices = values
-        .chunks_exact(3)
+        .as_chunks::<3>().0
+        .iter()
         .map(|point| Vector3::new(point[0], point[1], point[2]))
         .collect::<Vec<_>>();
     let valid = vertices
@@ -1898,94 +1897,10 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
         ExtendedEntityData::ArcAlignedText(data) => arc_text_properties(data),
         ExtendedEntityData::RemoteText(data) => remote_text_properties(data),
         ExtendedEntityData::GeoPositionMarker(data) => geo_marker_properties(data),
-        ExtendedEntityData::CoordinationModel(data) => vec![PropSection {
-            title: t!("Coordination Model").into_owned(),
-            props: vec![
-                ro_prop(
-                    t!("Flags").as_ref(),
-                    "ext_coord_flags",
-                    data.flags.to_string(),
-                ),
-                ro_prop(
-                    t!("Definition").as_ref(),
-                    "ext_coord_definition",
-                    handle_text(data.definition_handle),
-                ),
-                crate::entities::common::edit_factor_prop(
-                    t!("Unit Factor").as_ref(),
-                    "ext_coord_unit",
-                    data.unit_factor,
-                ),
-                ro_prop(
-                    t!("Transform").as_ref(),
-                    "ext_coord_transform",
-                    data.transform
-                        .chunks_exact(4)
-                        .map(|row| {
-                            format!("{:.6}, {:.6}, {:.6}, {:.6}", row[0], row[1], row[2], row[3])
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                ),
-            ],
-        }],
+        ExtendedEntityData::CoordinationModel(data) => coordination_model_properties(data),
         ExtendedEntityData::PointCloud(data) => point_cloud_properties(data),
         ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common), &entity.common),
-        ExtendedEntityData::Proxy(data) => vec![PropSection {
-            title: t!("Proxy Entity").into_owned(),
-            props: vec![
-                ro_prop(
-                    t!("Proxy ID").as_ref(),
-                    "ext_proxy_id",
-                    data.proxy_id.to_string(),
-                ),
-                ro_prop(
-                    t!("Class ID").as_ref(),
-                    "ext_proxy_class",
-                    data.class_id.to_string(),
-                ),
-                ro_prop(
-                    t!("DXF Subclass").as_ref(),
-                    "ext_proxy_subclass",
-                    data.dxf_subclass.clone(),
-                ),
-                ro_prop(
-                    t!("Version").as_ref(),
-                    "ext_proxy_version",
-                    data.version.to_string(),
-                ),
-                ro_prop(
-                    t!("DWG Version").as_ref(),
-                    "ext_proxy_dwg_version",
-                    format!("{}.{}", data.dwg_version, data.maintenance_version),
-                ),
-                ro_prop(
-                    t!("From DXF").as_ref(),
-                    "ext_proxy_from_dxf",
-                    data.from_dxf.to_string(),
-                ),
-                ro_prop(
-                    t!("Graphics").as_ref(),
-                    "ext_proxy_graphics",
-                    format!("{} bits", data.graphics.bit_count),
-                ),
-                ro_prop(
-                    t!("Payload").as_ref(),
-                    "ext_proxy_payload",
-                    format!("{} bits", data.payload.bit_count),
-                ),
-                ro_prop(
-                    t!("Text Payload").as_ref(),
-                    "ext_proxy_text_payload",
-                    format!("{} bits", data.text_payload.bit_count),
-                ),
-                ro_prop(
-                    t!("Object References").as_ref(),
-                    "ext_proxy_references",
-                    reference_properties(&data.object_ids),
-                ),
-            ],
-        }],
+        ExtendedEntityData::Proxy(data) => proxy_properties(data),
         ExtendedEntityData::OleFrame(data) => vec![PropSection {
             title: t!("OLE Frame").into_owned(),
             props: vec![
@@ -2056,39 +1971,139 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
                 ),
             ],
         }],
-        ExtendedEntityData::RegisteredClass(data) => vec![PropSection {
-            title: t!("Registered Class Entity").into_owned(),
-            props: vec![
-                ro_prop(
-                    t!("DXF Name").as_ref(),
-                    "ext_registered_dxf",
-                    data.dxf_name.clone(),
-                ),
-                ro_prop(
-                    t!("C++ Class").as_ref(),
-                    "ext_registered_cpp",
-                    data.cpp_class_name.clone(),
-                ),
-                ro_prop(
-                    t!("Properties").as_ref(),
-                    "ext_registered_properties",
-                    semantic_properties(&data.properties),
-                ),
-                ro_prop(
-                    t!("Payload").as_ref(),
-                    "ext_registered_payload",
-                    format!("{} bits", data.payload.bit_count),
-                ),
-                ro_prop(
-                    t!("Object References").as_ref(),
-                    "ext_registered_references",
-                    reference_properties(&data.object_ids),
-                ),
-            ],
-        }],
+        ExtendedEntityData::RegisteredClass(data) => registered_class_properties(data),
         // Toolset records return their section above.
         _ => Vec::new(),
     }
+}
+
+/// The rows of an entity of a registered class.
+fn registered_class_properties(data: &document::entities::RegisteredClassEntityData) -> Vec<PropSection> {
+    vec![PropSection {
+        title: t!("Registered Class Entity").into_owned(),
+        props: vec![
+            ro_prop(
+                t!("DXF Name").as_ref(),
+                "ext_registered_dxf",
+                data.dxf_name.clone(),
+            ),
+            ro_prop(
+                t!("C++ Class").as_ref(),
+                "ext_registered_cpp",
+                data.cpp_class_name.clone(),
+            ),
+            ro_prop(
+                t!("Properties").as_ref(),
+                "ext_registered_properties",
+                semantic_properties(&data.properties),
+            ),
+            ro_prop(
+                t!("Payload").as_ref(),
+                "ext_registered_payload",
+                format!("{} bits", data.payload.bit_count),
+            ),
+            ro_prop(
+                t!("Object References").as_ref(),
+                "ext_registered_references",
+                reference_properties(&data.object_ids),
+            ),
+        ],
+    }]
+}
+
+/// The rows of a proxy entity.
+fn proxy_properties(data: &document::entities::ProxyEntityData) -> Vec<PropSection> {
+    vec![PropSection {
+        title: t!("Proxy Entity").into_owned(),
+        props: vec![
+            ro_prop(
+                t!("Proxy ID").as_ref(),
+                "ext_proxy_id",
+                data.proxy_id.to_string(),
+            ),
+            ro_prop(
+                t!("Class ID").as_ref(),
+                "ext_proxy_class",
+                data.class_id.to_string(),
+            ),
+            ro_prop(
+                t!("DXF Subclass").as_ref(),
+                "ext_proxy_subclass",
+                data.dxf_subclass.clone(),
+            ),
+            ro_prop(
+                t!("Version").as_ref(),
+                "ext_proxy_version",
+                data.version.to_string(),
+            ),
+            ro_prop(
+                t!("DWG Version").as_ref(),
+                "ext_proxy_dwg_version",
+                format!("{}.{}", data.dwg_version, data.maintenance_version),
+            ),
+            ro_prop(
+                t!("From DXF").as_ref(),
+                "ext_proxy_from_dxf",
+                data.from_dxf.to_string(),
+            ),
+            ro_prop(
+                t!("Graphics").as_ref(),
+                "ext_proxy_graphics",
+                format!("{} bits", data.graphics.bit_count),
+            ),
+            ro_prop(
+                t!("Payload").as_ref(),
+                "ext_proxy_payload",
+                format!("{} bits", data.payload.bit_count),
+            ),
+            ro_prop(
+                t!("Text Payload").as_ref(),
+                "ext_proxy_text_payload",
+                format!("{} bits", data.text_payload.bit_count),
+            ),
+            ro_prop(
+                t!("Object References").as_ref(),
+                "ext_proxy_references",
+                reference_properties(&data.object_ids),
+            ),
+        ],
+    }]
+}
+
+/// The rows of a coordination model.
+fn coordination_model_properties(data: &document::entities::CoordinationModelData) -> Vec<PropSection> {
+    vec![PropSection {
+        title: t!("Coordination Model").into_owned(),
+        props: vec![
+            ro_prop(
+                t!("Flags").as_ref(),
+                "ext_coord_flags",
+                data.flags.to_string(),
+            ),
+            ro_prop(
+                t!("Definition").as_ref(),
+                "ext_coord_definition",
+                handle_text(data.definition_handle),
+            ),
+            crate::entities::common::edit_factor_prop(
+                t!("Unit Factor").as_ref(),
+                "ext_coord_unit",
+                data.unit_factor,
+            ),
+            ro_prop(
+                t!("Transform").as_ref(),
+                "ext_coord_transform",
+                data.transform
+                    .as_chunks::<4>().0
+                    .iter()
+                    .map(|row| {
+                        format!("{:.6}, {:.6}, {:.6}, {:.6}", row[0], row[1], row[2], row[3])
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        ],
+    }]
 }
 
 /// Store a length or offset typed in a row (unit names work, in the
@@ -2509,10 +2524,8 @@ fn apply_grip(entity: &mut ExtendedEntity, grip_id: usize, apply: GripApply) {
             }
         }
         // The insertion grip and every move-gizmo part move the cloud.
-        ExtendedEntityData::PointCloudEx(data) => {
-            if grip_id <= 6 {
-                apply_point(&mut data.ucs_origin, apply);
-            }
+        ExtendedEntityData::PointCloudEx(data) if grip_id <= 6 => {
+            apply_point(&mut data.ucs_origin, apply);
         }
         _ => {}
     }

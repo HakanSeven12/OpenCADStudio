@@ -703,7 +703,7 @@ mod tests {
         assert_eq!(
             labels(&menu),
             vec![
-                tl("Enter"),
+                crate::tr!("context-menu", "enter"),
                 tl("Cancel"),
                 "---".into(),
                 tl("Close"),
@@ -736,7 +736,7 @@ mod tests {
         let menu = build(&ctx, None);
         // The finish option is the Enter row itself — listed once, as "Enter".
         let done = item_at(&menu, 0);
-        assert_eq!(done.label, tl("Enter"));
+        assert_eq!(done.label, crate::tr!("context-menu", "enter"));
         assert!(done.default);
         assert_eq!(done.action, MenuAction::Enter);
         assert_eq!(done.hint.as_deref(), Some("⏎"));
@@ -977,7 +977,9 @@ mod tests {
     fn undo_row_uses_history_label() {
         let menu = build(&idle_ctx(false), None);
         let rows = labels(&menu);
-        let undo = t!("Undo %{label}", label = "LINE").into_owned();
+        let line = tl("Line");
+        let label = if line == "Line" { "LINE" } else { &line };
+        let undo = t!("Undo %{label}", label = label).into_owned();
         assert!(rows.contains(&undo), "{rows:?}");
         let sel = menu.selectable();
         let redo = sel
@@ -990,6 +992,64 @@ mod tests {
             .find(|s| s.action == MenuAction::Undo)
             .expect("undo row");
         assert!(undo.enabled);
+    }
+
+    #[test]
+    fn block_context_menu_keeps_command_tokens_separate_from_labels() {
+        let mut ctx = idle_ctx(true);
+        let MenuContext::Idle {
+            recent_cmds,
+            undo_label,
+            redo_label,
+            ..
+        } = &mut ctx
+        else {
+            unreachable!()
+        };
+        *recent_cmds = vec!["-BEDIT".into(), "BPARAMETER".into(), "MY_MACRO_6234".into()];
+        *undo_label = Some("Edit block OCS_REF".into());
+        *redo_label = Some("BPARAMETER".into());
+        let menu = build(&ctx, Some(SubmenuId::RecentInput));
+        let MenuRow::Submenu { items, .. } = &menu.rows[1] else {
+            panic!()
+        };
+        for (i, verb, title) in [
+            (0, "-BEDIT", "Block Editor"),
+            (1, "BPARAMETER", "Parameter"),
+        ] {
+            let name = tl(title);
+            assert_eq!(items[i].label, if name == title { verb } else { &name });
+            assert_eq!(items[i].action, MenuAction::Command(verb.into()));
+            assert_eq!(items[i].mnemonic, Some('B'));
+        }
+        assert_eq!(items[2].label, "MY_MACRO_6234");
+        assert_eq!(
+            item_at(&menu, 0).label,
+            t!("Repeat %{last}", last = items[0].label.clone())
+        );
+        assert!(
+            labels(&menu).contains(&t!("Undo %{label}", label = "Edit block OCS_REF").into_owned())
+        );
+        assert!(labels(&menu)
+            .contains(&t!("Redo %{label}", label = items[1].label.clone()).into_owned()));
+    }
+
+    #[test]
+    fn block_option_shows_the_menu_key_and_sends_the_full_keyword() {
+        let ctx = MenuContext::Command {
+            options: vec![CmdOption::new("Reposition", "Reposition")],
+            has_point_step: false,
+            recent_inputs: vec!["LINE".into()],
+        };
+        let menu = build(&ctx, Some(SubmenuId::RecentInput));
+        let option = item_at(&menu, 3);
+        assert_eq!(option.label, tl("Reposition"));
+        assert_eq!(option.hint.as_deref(), Some("R"));
+        assert_eq!(option.mnemonic, Some('R'));
+        assert_eq!(option.action, MenuAction::Option("Reposition".into()));
+        // During a command, recalled inputs are data, even if a token is a command name.
+        assert!(labels(&menu).contains(&"  LINE".to_string()));
+        assert!(actions(&menu).contains(&MenuAction::FeedInput("LINE".into())));
     }
 
     #[test]

@@ -520,10 +520,6 @@ const FILE_WORDS: &[&str] = &[
     "folder",
 ];
 
-/// Fields the editor reads for an op beyond its declared parameters, which
-/// managed mode still accepts.
-const EXTRA_FIELDS: &[(&str, &str)] = &[("save", "overwrite")];
-
 /// Check one request an agent sent, before it goes to the editor: an
 /// `ocs_read` op with its parameters, an `ocs_execute` request, or one
 /// resolved batch step. File fields are rewritten to their real paths.
@@ -549,8 +545,7 @@ pub(crate) fn guard(
             .ok_or_else(|| format!("op {op} has no declared parameters"))?;
         for key in request.keys() {
             let declared = def.params.iter().any(|param| param.name == key.as_str())
-                || crate::mcp_ops::ENVELOPE_KEYS.contains(&key.as_str())
-                || EXTRA_FIELDS.contains(&(op.as_str(), key.as_str()));
+                || crate::mcp_ops::ENVELOPE_KEYS.contains(&key.as_str());
             if !declared {
                 return Err(format!(
                     "field {key:?} is not a parameter of {op}; managed mode accepts declared parameters only"
@@ -1255,6 +1250,11 @@ mod tests {
         );
         assert!(check(json!({"op":"input","request_id":"r","kind":"text","text":"a\nb"})).is_err());
         assert!(check(json!({"op":"action","request_id":"r","name":"toggle_grid"})).is_ok());
+        // An allowed action can be given what it needs.
+        assert_eq!(
+            check(json!({"op":"action","request_id":"r","name":"text_input","value":"hello"})),
+            Ok(())
+        );
         for name in [
             "command_submit",
             "command_type",

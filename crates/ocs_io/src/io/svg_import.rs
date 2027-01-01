@@ -300,12 +300,14 @@ fn decoded(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
 /// Reads an SVG (or gzip-compressed SVGZ), scaled so the picture fits
 /// within `fit` (width and height, drawing units).
 pub fn read(bytes: &[u8], fit: [f64; 2]) -> Result<Picture, Error> {
-    let mut options = usvg::Options::default();
-    // A document that names files or the network is read as drawn from
-    // what it carries: no external images are fetched.
-    options.image_href_resolver = usvg::ImageHrefResolver {
-        resolve_data: Box::new(|_, _, _| None),
-        resolve_string: Box::new(|_, _| None),
+    let options = usvg::Options {
+        // A document that names files or the network is read as drawn from
+        // what it carries: no external images are fetched.
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..usvg::Options::default()
     };
     let unpacked;
     let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {

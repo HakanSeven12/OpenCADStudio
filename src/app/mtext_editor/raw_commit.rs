@@ -2,6 +2,16 @@
 //! commit keeps the draft and says why; an unchanged one changes nothing.
 use super::*;
 
+/// How the draft of an edited entity is saved.
+struct DraftSave {
+    field_host: Option<super::raw_field::FieldHost>,
+    annotative: bool,
+    keep_width: bool,
+    joins_run: Option<u64>,
+    /// How far the text's point went with its justification.
+    moved: DVec3,
+}
+
 /// Every editor value one undo step brings back, not only the text.
 macro_rules! editor_history {
     ($($field:ident: $ty:ty),* $(,)?) => {
@@ -28,6 +38,7 @@ editor_history! {
     mask_draft: Option<super::entity_options::MaskDraft>,
     direction: Option<document::entities::DrawingDirection>,
     field_host: Option<super::raw_field::FieldHost>,
+    pos: DVec3, moved: DVec3,
     sel: Option<(usize, usize)>, caret: usize, sel_anchor: usize,
     typing_format: super::raw_edit::TypingFormat, rect_width_draft: Option<String>,
 }
@@ -174,20 +185,71 @@ impl MTextEditorState {
             .chain(empty)
             .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
             .unwrap_or_default();
+        if let Some(fixed) = self.box_height() {
+            // The box as it was drawn, and what of the text runs past it.
+            let box_top = (fixed * self.box_drop()) as f32;
+            return (top.max(box_top), bottom.min(box_top - fixed as f32));
+        }
         let bottom = bottom.min(top.min(0.0) - height * 1.8) - padding;
         let top = top + padding;
-        let fixed_height = self
-            .rect_height
-            .trim()
-            .parse::<f32>()
-            .unwrap_or(0.0)
-            .max(0.0);
-        let bottom = if fixed_height > 0.0 {
-            bottom.min(top - fixed_height)
-        } else {
-            bottom
-        };
-        (top, bottom)
+        // What is left is the height of columns.
+        let columns = typed::length(&self.rect_height).unwrap_or(0.0).max(0.0) as f32;
+        (top, bottom.min(top - columns))
+    }
+
+    /// The left and the top edge of what is laid out, from the text's location.
+    fn text_corner(&self) -> [f64; 2] {
+        let edges = self.glyph_boxes.iter().map(|b| [b.xmin, b.ymax]);
+        let corner = edges.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        corner.unwrap_or_default().map(f64::from)
+    }
+
+    /// The height given to the box. Columns use the field for their own.
+    fn box_height(&self) -> Option<f64> {
+        typed::length(&self.rect_height)
+            .filter(|height| self.column_type == 0 && *height > 0.0)
+    }
+
+    /// Where the attachment point is on the box's height: 0 at the top, 1 at
+    /// the bottom.
+    fn box_drop(&self) -> f64 {
+        use AttachmentPoint as A;
+        match self.attachment {
+            A::TopLeft | A::TopCenter | A::TopRight => 0.0,
+            A::MiddleLeft | A::MiddleCenter | A::MiddleRight => 0.5,
+            A::BottomLeft | A::BottomCenter | A::BottomRight => 1.0,
+        }
+    }
+
+    /// Where the attachment point is on the box's width: 0 at the left, 1 at
+    /// the right.
+    fn box_share(&self) -> f64 {
+        match self.box_growth() {
+            2.0 => 0.5,
+            growth if growth < 0.0 => 1.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Move the text's location in the frame the text is laid out in.
+    fn shift(&mut self, right: f64, up: f64) {
+        let (sin, cos) = self.rotation_input_value().unwrap_or(0.0).sin_cos();
+        let by = self.axes[0] * (right * cos - up * sin) + self.axes[1] * (right * sin + up * cos);
+        self.pos += by;
+        self.moved += by;
+    }
+
+    /// The height drag of the box: its top edge stays, whichever point of it
+    /// the text hangs on.
+    pub(in crate::app) fn drag_box_height(&mut self, height: f64) {
+        let before = self.box_height().unwrap_or_else(|| {
+            let (top, bottom) = self.frame_extent();
+            f64::from(top - bottom)
+        });
+        self.rect_height = height.to_string();
+        if self.box_height().is_some() {
+            self.shift(0.0, (before - height) * self.box_drop());
+        }
     }
 
     /// Which way the box grows from its attachment point: 1 rightwards,
@@ -203,6 +265,37 @@ impl MTextEditorState {
 }
 
 impl crate::app::OpenCADStudio {
+    /// Another attachment point for the text. The box stays where it is and
+    /// the text goes to its place in it, so a text drawn over a cell of a
+    /// title block is centred in the cell.
+    pub(in crate::app) fn mtext_justify(&mut self, attachment: AttachmentPoint) {
+        let as_cell = self.table_edit_ui.table_cell_editor.is_some();
+        let Some(ed) = self.mtext_editor.as_mut() else {
+            return;
+        };
+        ed.record_undo();
+        // A table cell and a leader place their text themselves.
+        let placed_by_owner = as_cell || ed.hug_text;
+        let (share, drop, corner) = (ed.box_share(), ed.box_drop(), ed.text_corner());
+        ed.attachment = attachment;
+        self.rebuild_mtext_preview();
+        let Some(ed) = self.mtext_editor.as_mut().filter(|_| !placed_by_owner) else {
+            return;
+        };
+        // A side without a size of its own is as long as the text.
+        let [left, top] = ed.text_corner();
+        let right = if ed.rect_width > 0.0 {
+            (ed.box_share() - share) * ed.rect_width
+        } else {
+            corner[0] - left
+        };
+        let up = match ed.box_height() {
+            Some(height) => (drop - ed.box_drop()) * height,
+            None => corner[1] - top,
+        };
+        ed.shift(right, up);
+    }
+
     /// The status bar's box-width field: kept as typed; a positive number
     /// sets the box width, as the command's box does.
     pub(in crate::app) fn mtext_rect_width_field(&mut self, value: String) {
@@ -299,6 +392,274 @@ impl crate::app::OpenCADStudio {
         self.command_line.push_error(crate::t!(message).as_ref());
     }
 
+    /// Save an emptied draft: closing one erases the MTEXT it edited or
+    /// discards the new text. Returns whether the draft was saved.
+    fn commit_empty_mtext(&mut self, i: usize, editing: Option<Handle>, keep_open: bool) -> bool {
+        let emptied_mtext = editing.filter(|h| {
+            matches!(
+                self.tabs[i].scene.session.document.get_entity(*h),
+                Some(EntityType::MText(_))
+            )
+        });
+        if let Some(h) = emptied_mtext.filter(|_| !keep_open) {
+            // Save & Close on an emptied MTEXT erases it, one undo step.
+            if self.tabs[i].scene.is_layer_locked(h) {
+                self.mtext_commit_error(
+                    "MTEXT: the target layer is locked; the draft was not saved.",
+                );
+                return false;
+            }
+            self.close_mtext_editor();
+            self.erase_selected_handles(i, &[h]);
+            return true;
+        }
+        if editing.is_some() {
+            self.mtext_commit_error(
+                "MTEXT: an existing entity cannot be emptied here; use the drawing's delete command.",
+            );
+        } else if !keep_open {
+            self.close_mtext_editor();
+            self.refresh_properties();
+        }
+        false
+    }
+
+    /// Write the draft to the entity `h` it edits, when something differs.
+    /// Returns false when the draft could not be saved.
+    fn update_from_mtext_draft(&mut self, i: usize, h: Handle, mt: MText, save: DraftSave) -> bool {
+        let DraftSave { field_host, annotative, keep_width, joins_run, moved } = save;
+        if self.tabs[i].scene.is_layer_locked(h) {
+            self.mtext_commit_error(
+                "MTEXT: the target layer is locked; the draft was not saved.",
+            );
+            return false;
+        }
+        let (unchanged, annotation_changed) = match self.tabs[i].scene.session.document.get_entity(h) {
+            Some(EntityType::MText(t)) => (
+                t.value == mt.value
+                    && moved == DVec3::ZERO
+                    && t.height == mt.height
+                    && t.rotation == mt.rotation
+                    && t.dwg_x_direction == mt.dwg_x_direction
+                    && t.common.color == mt.common.color
+                    && t.style == mt.style
+                    && t.attachment_point == mt.attachment_point
+                    && t.line_spacing_factor == mt.line_spacing_factor
+                    && t.line_spacing_style == mt.line_spacing_style
+                    && t.rectangle_width == mt.rectangle_width
+                    && t.rectangle_height == mt.rectangle_height
+                    && t.column_data == mt.column_data
+                    && t.background_fill_flags == mt.background_fill_flags
+                    && t.background_scale == mt.background_scale
+                    && t.background_color == mt.background_color
+                    && t.drawing_direction == mt.drawing_direction
+                    && t.is_annotative == mt.is_annotative,
+                t.is_annotative != mt.is_annotative,
+            ),
+            Some(EntityType::MultiLeader(ml)) => (
+                ml.context.text_string == mt.value
+                    && ml.context.text_height == mt.height
+                    && ml.context.line_spacing_factor == mt.line_spacing_factor
+                    && ml.context.line_spacing_style == mt.line_spacing_style
+                    && !(keep_width
+                        && mt.rectangle_width > 0.0
+                        && ml.context.text_width != mt.rectangle_width),
+                false,
+            ),
+            _ => {
+                self.mtext_commit_error(
+                    "MTEXT: the target entity no longer exists; the draft was not saved.",
+                );
+                return false;
+            }
+        };
+        if !unchanged {
+            let mut pending_fields = None;
+            self.push_undo_snapshot(i, "MTEXT");
+            match self.tabs[i].scene.session.document.get_entity_mut(h) {
+                Some(EntityType::MText(t)) => {
+                    if let Some(host) = &field_host {
+                        // The fields' container gets the new template and
+                        // checksum; every FIELD object stays as it is.
+                        pending_fields = Some((host.clone(), mt.value.clone()));
+                    }
+                    t.value = mt.value;
+                    t.height = mt.height;
+                    t.rotation = mt.rotation;
+                    t.dwg_x_direction = mt.dwg_x_direction;
+                    t.common.color = mt.common.color;
+                    t.style = mt.style;
+                    t.attachment_point = mt.attachment_point;
+                    t.insertion_point.x += moved.x;
+                    t.insertion_point.y += moved.y;
+                    t.insertion_point.z += moved.z;
+                    t.line_spacing_factor = mt.line_spacing_factor;
+                    t.line_spacing_style = mt.line_spacing_style;
+                    t.rectangle_width = mt.rectangle_width;
+                    t.rectangle_height = mt.rectangle_height;
+                    t.column_data = mt.column_data;
+                    t.background_fill_flags = mt.background_fill_flags;
+                    t.background_scale = mt.background_scale;
+                    t.background_color = mt.background_color;
+                    t.drawing_direction = mt.drawing_direction;
+                }
+                Some(EntityType::MultiLeader(ml)) => {
+                    crate::entities::multileader::set_text(ml, mt.value);
+                    ml.context.text_height = mt.height;
+                    ml.context.line_spacing_factor = mt.line_spacing_factor;
+                    ml.context.line_spacing_style = mt.line_spacing_style;
+                    if keep_width && mt.rectangle_width > 0.0 {
+                        crate::entities::multileader::set_text_width(ml, mt.rectangle_width);
+                    }
+                }
+                _ => unreachable!("target checked before the change"),
+            }
+            crate::entities::multileader_text::settle_in(
+                &mut self.tabs[i].scene.session.document,
+                h,
+            );
+            if let Some((host, value)) = pending_fields {
+                host.save(&mut self.tabs[i].scene.session.document, h, &value);
+            }
+            // The annotation scales change only with the annotative flag.
+            if annotation_changed {
+                crate::scene::annotative::set_entity_annotative(
+                    &mut self.tabs[i].scene.session.document,
+                    h,
+                    annotative,
+                );
+                if annotative {
+                    if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
+                        crate::scene::annotative::create_annotation_context(
+                            &mut self.tabs[i].scene.session.document,
+                            h,
+                            scale,
+                        );
+                    }
+                }
+            }
+            self.tabs[i].scene.sync_displayed_annotation_context(h);
+            self.tabs[i]
+                .scene
+                .bump_entities(&[(h, crate::scene::ChangeKind::Modified)]);
+            self.tabs[i].dirty = true;
+            if let Some(run) = joins_run {
+                // Push the change now, so it can join the run of the
+                // command that made the entity.
+                self.finish_pending_history(i);
+                self.tabs[i].history.join_run(run);
+            }
+        }
+        true
+    }
+
+    /// Draw a new MTEXT from the draft. `None` when it could not be saved.
+    fn create_from_mtext_draft(
+        &mut self,
+        i: usize,
+        mut mt: MText,
+        field_host: Option<super::raw_field::FieldHost>,
+        annotative: bool,
+    ) -> Option<Handle> {
+        let layer = self
+            .text_layer(i)
+            .unwrap_or_else(|| self.tabs[i].active_layer.clone());
+        if self.tabs[i]
+            .scene
+            .session.document
+            .layers
+            .get(&layer)
+            .is_some_and(|l| l.is_locked())
+        {
+            self.mtext_commit_error(
+                "MTEXT: the target layer is locked; the draft was not saved.",
+            );
+            return None;
+        }
+        let plane = if self.tabs[i].editing_model_space() {
+            self.tabs[i].ucs_xform().working_plane()
+        } else {
+            crate::command::WorkingPlane::default()
+        };
+        let position = plane.to_local(DVec3::new(
+            mt.insertion_point.x,
+            mt.insertion_point.y,
+            mt.insertion_point.z,
+        ));
+        mt.insertion_point = Vector3::new(position.x, position.y, position.z);
+        self.push_undo_snapshot(i, "MTEXT");
+        let style_name = mt.style.clone();
+        let value = mt.value.clone();
+        let Some(h) = self.commit_new_text(plane.place_entity(EntityType::MText(Box::new(mt))))
+        else {
+            self.mtext_commit_error("MTEXT: creation failed; the draft was retained.");
+            return None;
+        };
+        // Fields inserted while the text was new belong to it now.
+        if let Some(host) = &field_host {
+            host.save(&mut self.tabs[i].scene.session.document, h, &value);
+        }
+        if annotative {
+            if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
+                crate::scene::annotative::create_annotation_context(
+                    &mut self.tabs[i].scene.session.document,
+                    h,
+                    scale,
+                );
+            }
+            // A style that matches orientation to the layout passes it on.
+            crate::scene::annotative::apply_style_orientation(
+                &mut self.tabs[i].scene.session.document,
+                h,
+                &style_name,
+            );
+        }
+        self.tabs[i].dirty = true;
+        Some(h)
+    }
+
+    /// Keep the editor open on the entity Apply saved the draft to.
+    fn keep_editing_mtext(&mut self, i: usize, handle: Handle) {
+        // The editor now edits what was saved: the next Apply compares
+        // against it, and undo starts over from it.
+        let original = match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(EntityType::MText(t)) => Some((**t).clone()),
+            _ => None,
+        };
+        let Some(ed) = self.mtext_editor.as_mut() else {
+            return;
+        };
+        ed.editing = Some(handle);
+        if let Some(original) = original {
+            ed.opened_rotation = crate::entities::mtext_plane::reading_angle(&original);
+            let plane = crate::entities::mtext_plane::own_plane(&original).unwrap_or_default();
+            ed.axes = [plane.x, plane.y];
+            let degrees = format!("{:.6}", ed.opened_rotation.to_degrees());
+            ed.rotation = degrees
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string();
+            ed.height_opened = original.height;
+            ed.original = Some(original);
+        }
+        ed.moved = DVec3::ZERO;
+        ed.height_dirty = false;
+        ed.rotation_dirty = false;
+        ed.object_color = None;
+        ed.mask_draft = None;
+        ed.direction = None;
+        ed.undo.clear();
+        ed.redo.clear();
+        self.rebuild_mtext_preview();
+        if matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::MText(_))) {
+            self.tabs[i].scene.set_mtext_editor_hidden(Some(handle));
+            if let Some(ed) = self.mtext_editor.as_mut() {
+                ed.hidden_source_tab = Some(self.tabs[i].id);
+            }
+            self.refresh_selected_grips();
+        }
+    }
+
     /// Save the draft to the drawing: a new MTEXT is created, an edited one
     /// changes only when something differs. `keep_open` is Apply: the editor
     /// stays on the saved entity. Returns whether the draft was saved; when
@@ -320,7 +681,9 @@ impl crate::app::OpenCADStudio {
             if keep_open {
                 self.rebuild_mtext_preview();
             } else {
-                self.pending.pending_command_editor_text = Some(ed.build_mtext().value);
+                let text = ed.build_mtext().value;
+                self.record_text(&text, true);
+                self.pending.pending_command_editor_text = Some(text);
                 self.command_line_ui.command_mtext_input = false;
                 self.close_mtext_editor();
                 self.refresh_properties();
@@ -330,6 +693,7 @@ impl crate::app::OpenCADStudio {
         let editing = ed.editing;
         let joins_run = ed.joins_run;
         let keep_width = ed.keep_width;
+        let moved = ed.moved;
         let field_host = ed.field_host.clone();
         // A FIELD host's template is made from its edited text; a value
         // re-serialised with whole-text defaults no longer matches it.
@@ -345,33 +709,7 @@ impl crate::app::OpenCADStudio {
             .is_empty();
         let mut mt = ed.build_mtext();
         if empty {
-            let emptied_mtext = editing.filter(|h| {
-                matches!(
-                    self.tabs[i].scene.session.document.get_entity(*h),
-                    Some(EntityType::MText(_))
-                )
-            });
-            if let Some(h) = emptied_mtext.filter(|_| !keep_open) {
-                // Save & Close on an emptied MTEXT erases it, one undo step.
-                if self.tabs[i].scene.is_layer_locked(h) {
-                    self.mtext_commit_error(
-                        "MTEXT: the target layer is locked; the draft was not saved.",
-                    );
-                    return false;
-                }
-                self.close_mtext_editor();
-                self.erase_selected_handles(i, &[h]);
-                return true;
-            }
-            if editing.is_some() {
-                self.mtext_commit_error(
-                    "MTEXT: an existing entity cannot be emptied here; use the drawing's delete command.",
-                );
-            } else if !keep_open {
-                self.close_mtext_editor();
-                self.refresh_properties();
-            }
-            return false;
+            return self.commit_empty_mtext(i, editing, keep_open);
         }
         let annotative = mt.is_annotative
             || editing.is_none()
@@ -380,219 +718,25 @@ impl crate::app::OpenCADStudio {
                     &mt.style,
                 );
         mt.is_annotative = annotative;
+        if editing.is_none() || joins_run.is_some() {
+            self.record_text(&mt.value, true);
+        } else {
+            self.record_gap("a text was edited here, which a script cannot repeat");
+        }
         let handle = if let Some(h) = editing {
-            if self.tabs[i].scene.is_layer_locked(h) {
-                self.mtext_commit_error(
-                    "MTEXT: the target layer is locked; the draft was not saved.",
-                );
+            let save = DraftSave { field_host, annotative, keep_width, joins_run, moved };
+            if !self.update_from_mtext_draft(i, h, mt, save) {
                 return false;
-            }
-            let (unchanged, annotation_changed) = match self.tabs[i].scene.session.document.get_entity(h) {
-                Some(EntityType::MText(t)) => (
-                    t.value == mt.value
-                        && t.height == mt.height
-                        && t.rotation == mt.rotation
-                        && t.dwg_x_direction == mt.dwg_x_direction
-                        && t.common.color == mt.common.color
-                        && t.style == mt.style
-                        && t.attachment_point == mt.attachment_point
-                        && t.line_spacing_factor == mt.line_spacing_factor
-                        && t.line_spacing_style == mt.line_spacing_style
-                        && t.rectangle_width == mt.rectangle_width
-                        && t.rectangle_height == mt.rectangle_height
-                        && t.column_data == mt.column_data
-                        && t.background_fill_flags == mt.background_fill_flags
-                        && t.background_scale == mt.background_scale
-                        && t.background_color == mt.background_color
-                        && t.drawing_direction == mt.drawing_direction
-                        && t.is_annotative == mt.is_annotative,
-                    t.is_annotative != mt.is_annotative,
-                ),
-                Some(EntityType::MultiLeader(ml)) => (
-                    ml.context.text_string == mt.value
-                        && ml.context.text_height == mt.height
-                        && ml.context.line_spacing_factor == mt.line_spacing_factor
-                        && ml.context.line_spacing_style == mt.line_spacing_style
-                        && !(keep_width
-                            && mt.rectangle_width > 0.0
-                            && ml.context.text_width != mt.rectangle_width),
-                    false,
-                ),
-                _ => {
-                    self.mtext_commit_error(
-                        "MTEXT: the target entity no longer exists; the draft was not saved.",
-                    );
-                    return false;
-                }
-            };
-            if !unchanged {
-                let mut pending_fields = None;
-                self.push_undo_snapshot(i, "MTEXT");
-                match self.tabs[i].scene.session.document.get_entity_mut(h) {
-                    Some(EntityType::MText(t)) => {
-                        if let Some(host) = &field_host {
-                            // The fields' container gets the new template and
-                            // checksum; every FIELD object stays as it is.
-                            pending_fields = Some((host.clone(), mt.value.clone()));
-                        }
-                        t.value = mt.value;
-                        t.height = mt.height;
-                        t.rotation = mt.rotation;
-                        t.dwg_x_direction = mt.dwg_x_direction;
-                        t.common.color = mt.common.color;
-                        t.style = mt.style;
-                        t.attachment_point = mt.attachment_point;
-                        t.line_spacing_factor = mt.line_spacing_factor;
-                        t.line_spacing_style = mt.line_spacing_style;
-                        t.rectangle_width = mt.rectangle_width;
-                        t.rectangle_height = mt.rectangle_height;
-                        t.column_data = mt.column_data;
-                        t.background_fill_flags = mt.background_fill_flags;
-                        t.background_scale = mt.background_scale;
-                        t.background_color = mt.background_color;
-                        t.drawing_direction = mt.drawing_direction;
-                    }
-                    Some(EntityType::MultiLeader(ml)) => {
-                        crate::entities::multileader::set_text(ml, mt.value);
-                        ml.context.text_height = mt.height;
-                        ml.context.line_spacing_factor = mt.line_spacing_factor;
-                        ml.context.line_spacing_style = mt.line_spacing_style;
-                        if keep_width && mt.rectangle_width > 0.0 {
-                            crate::entities::multileader::set_text_width(ml, mt.rectangle_width);
-                        }
-                    }
-                    _ => unreachable!("target checked before the change"),
-                }
-                crate::entities::multileader_text::settle_in(
-                    &mut self.tabs[i].scene.session.document,
-                    h,
-                );
-                if let Some((host, value)) = pending_fields {
-                    host.save(&mut self.tabs[i].scene.session.document, h, &value);
-                }
-                // The annotation scales change only with the annotative flag.
-                if annotation_changed {
-                    crate::scene::annotative::set_entity_annotative(
-                        &mut self.tabs[i].scene.session.document,
-                        h,
-                        annotative,
-                    );
-                    if annotative {
-                        if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
-                            crate::scene::annotative::create_annotation_context(
-                                &mut self.tabs[i].scene.session.document,
-                                h,
-                                scale,
-                            );
-                        }
-                    }
-                }
-                self.tabs[i].scene.sync_displayed_annotation_context(h);
-                self.tabs[i]
-                    .scene
-                    .bump_entities(&[(h, crate::scene::ChangeKind::Modified)]);
-                self.tabs[i].dirty = true;
-                if let Some(run) = joins_run {
-                    // Push the change now, so it can join the run of the
-                    // command that made the entity.
-                    self.finish_pending_history(i);
-                    self.tabs[i].history.join_run(run);
-                }
             }
             h
         } else {
-            let layer = self
-                .text_layer(i)
-                .unwrap_or_else(|| self.tabs[i].active_layer.clone());
-            if self.tabs[i]
-                .scene
-                .session.document
-                .layers
-                .get(&layer)
-                .is_some_and(|l| l.is_locked())
-            {
-                self.mtext_commit_error(
-                    "MTEXT: the target layer is locked; the draft was not saved.",
-                );
-                return false;
+            match self.create_from_mtext_draft(i, mt, field_host, annotative) {
+                Some(h) => h,
+                None => return false,
             }
-            let plane = if self.tabs[i].editing_model_space() {
-                self.tabs[i].ucs_xform().working_plane()
-            } else {
-                crate::command::WorkingPlane::default()
-            };
-            let position = plane.to_local(DVec3::new(
-                mt.insertion_point.x,
-                mt.insertion_point.y,
-                mt.insertion_point.z,
-            ));
-            mt.insertion_point = Vector3::new(position.x, position.y, position.z);
-            self.push_undo_snapshot(i, "MTEXT");
-            let style_name = mt.style.clone();
-            let value = mt.value.clone();
-            let Some(h) = self.commit_new_text(plane.place_entity(EntityType::MText(Box::new(mt))))
-            else {
-                self.mtext_commit_error("MTEXT: creation failed; the draft was retained.");
-                return false;
-            };
-            // Fields inserted while the text was new belong to it now.
-            if let Some(host) = &field_host {
-                host.save(&mut self.tabs[i].scene.session.document, h, &value);
-            }
-            if annotative {
-                if let Some(scale) = self.tabs[i].scene.creation_annotation_scale_handle() {
-                    crate::scene::annotative::create_annotation_context(
-                        &mut self.tabs[i].scene.session.document,
-                        h,
-                        scale,
-                    );
-                }
-                // A style that matches orientation to the layout passes it on.
-                crate::scene::annotative::apply_style_orientation(
-                    &mut self.tabs[i].scene.session.document,
-                    h,
-                    &style_name,
-                );
-            }
-            self.tabs[i].dirty = true;
-            h
         };
         if keep_open {
-            // The editor now edits what was saved: the next Apply compares
-            // against it, and undo starts over from it.
-            let original = match self.tabs[i].scene.session.document.get_entity(handle) {
-                Some(EntityType::MText(t)) => Some((**t).clone()),
-                _ => None,
-            };
-            let ed = self.mtext_editor.as_mut().unwrap();
-            ed.editing = Some(handle);
-            if let Some(original) = original {
-                ed.opened_rotation = crate::entities::mtext_plane::reading_angle(&original);
-                let plane = crate::entities::mtext_plane::own_plane(&original).unwrap_or_default();
-                ed.axes = [plane.x, plane.y];
-                let degrees = format!("{:.6}", ed.opened_rotation.to_degrees());
-                ed.rotation = degrees
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .to_string();
-                ed.height_opened = original.height;
-                ed.original = Some(original);
-            }
-            ed.height_dirty = false;
-            ed.rotation_dirty = false;
-            ed.object_color = None;
-            ed.mask_draft = None;
-            ed.direction = None;
-            ed.undo.clear();
-            ed.redo.clear();
-            self.rebuild_mtext_preview();
-            if matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(EntityType::MText(_))) {
-                self.tabs[i].scene.set_mtext_editor_hidden(Some(handle));
-                if let Some(ed) = self.mtext_editor.as_mut() {
-                    ed.hidden_source_tab = Some(self.tabs[i].id);
-                }
-                self.refresh_selected_grips();
-            }
+            self.keep_editing_mtext(i, handle);
         } else {
             self.close_mtext_editor();
         }

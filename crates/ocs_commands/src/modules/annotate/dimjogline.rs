@@ -224,14 +224,16 @@ impl CadCommand for DimJogLineCommand {
             0.3,
             std::f64::consts::FRAC_PI_2,
         )?;
-        let mut preview = WireModel::default();
-        preview.name = "dimjog_preview".into();
+        let mut preview = WireModel {
+            name: "dimjog_preview".into(),
+            color: WireModel::CYAN,
+            line_weight_px: 1.2,
+            ..WireModel::default()
+        };
         preview.points = points
             .into_iter()
             .map(|point| point.map(|value| value as f32))
             .collect();
-        preview.color = WireModel::CYAN;
-        preview.line_weight_px = 1.2;
         Some(preview)
     }
 

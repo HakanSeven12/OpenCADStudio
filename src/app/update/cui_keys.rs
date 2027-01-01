@@ -398,6 +398,35 @@ mod tests {
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
+    /// The window opens on the page shown last: the keys and the aliases
+    /// are on it then, and Restore Defaults there is applied (#6510, #6512).
+    #[test]
+    fn the_page_shown_last_opens_with_its_rows() {
+        use crate::ui::window::shortcuts::ShortcutMsg;
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let all = format!("{}+A", ocs_prefs::shortcuts::ACCEL);
+        app.shortcut_editor.shortcut_bindings.remove(&all);
+        app.prefs.cui_page = "keyboard".into();
+        let _ = app.open_customize(None);
+        assert_eq!(
+            app.shortcut_editor.shortcut_editor_rows.len(),
+            app.shortcut_editor.shortcut_bindings.len()
+        );
+        let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::EditorResetConfirm));
+        let _ = app.update_cui_editor(Msg::Ok);
+        assert_eq!(
+            app.shortcut_editor.shortcut_bindings.get(&all).map(String::as_str),
+            Some("SELECTALL")
+        );
+        app.prefs.cui_page = "aliases".into();
+        let _ = app.open_customize(None);
+        assert_eq!(app.alias_editor.alias_editor_rows.len(), app.command_aliases.len());
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+    }
+
     /// A command of the user's with a macro gets a key as it is picked for a
     /// new shortcut; the key runs the whole macro, is kept in the customization
     /// file, and goes with a row taken out. A command the file does not have

@@ -189,7 +189,29 @@ mod tests {
         if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&xdict) {
             d.add_entry("ACAD_SORTENTS", sort);
         }
-        assert!(doc.export_block_graph(definition).is_none());
+        // Another program's dictionary, with an object of an unknown kind.
+        let (foreign, manager) = (doc.allocate_handle(), doc.allocate_handle());
+        let mut dictionary = document::objects::Dictionary::new();
+        dictionary.handle = foreign;
+        dictionary.owner = xdict;
+        dictionary.add_entry("PERSIDMANAGER", manager);
+        doc.objects.insert(foreign, ObjectType::Dictionary(dictionary));
+        doc.objects.insert(
+            manager,
+            ObjectType::Unknown {
+                type_name: "BdmDbPersIdManager".into(),
+                handle: manager,
+                owner: foreign,
+                raw_dxf_codes: None,
+                raw_dwg_data: None,
+                raw_dwg_handle_bits: 0,
+                raw_dwg_version: None,
+            },
+        );
+        if let Some(ObjectType::Dictionary(d)) = doc.objects.get_mut(&xdict) {
+            d.add_entry("BDM_DATABASE", foreign);
+        }
+        assert!(crate::scene::block_authoring::carries_data(doc, definition));
         let graph = crate::scene::block_authoring::export_graph(doc, definition).unwrap();
         let copy = doc.block_records.get("COPY").unwrap().handle;
         doc.import_block_graph(&graph, copy, &Default::default());

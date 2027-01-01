@@ -62,9 +62,9 @@ fn embedded_grid_reads_exact_subregions_and_rejects_bad_windows() {
     assert_eq!((info.width, info.height), (16, 16));
     let sub = decoder.decode_region(path, [3, 5, 6, 3], (6, 3)).unwrap();
     assert_eq!(sub.len(), 6 * 3 * 4);
-    for (k, pixel) in sub.chunks_exact(4).enumerate() {
+    for (k, pixel) in sub.as_chunks::<4>().0.iter().enumerate() {
         let v = if (k % 6 + k / 6) % 2 == 0 { 20 } else { 235 };
-        assert_eq!(pixel, [v, v, v, 255]);
+        assert_eq!(*pixel, [v, v, v, 255]);
     }
     assert_eq!(
         decoder

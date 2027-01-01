@@ -56,7 +56,7 @@ impl PickedPlotStyle {
             .source
             .source
             .sha256()
-            .expect("a picked table has a hash");
+            .ok_or("a picked plot style table has no hash")?;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = picked_table_path(&self.source.name, hash)?;
@@ -757,11 +757,13 @@ pub fn drawing_table_path(name: &str, base: Option<&Path>) -> Option<PathBuf> {
 fn named_normal(name: &str, color: Option<[u8; 3]>) -> PlotStyleTable {
     let mut table = PlotStyleTable::identity(name);
     table.is_stb = true;
-    let mut normal = PlotStyleEntry::default();
-    normal.name = "Normal".to_string();
-    normal.color = color;
-    normal.color_policy = 0;
-    normal.screening = 100;
+    let normal = PlotStyleEntry {
+        name: "Normal".to_string(),
+        color,
+        color_policy: 0,
+        screening: 100,
+        ..Default::default()
+    };
     table.named_entries.insert("Normal".to_string(), normal);
     table
 }
@@ -937,11 +939,13 @@ mod lenient_loading_tests {
         // object colour/lineweight/screening, is what the plot honours.
         let mut table = PlotStyleTable::identity("Mono.stb");
         table.is_stb = true;
-        let mut normal = crate::catalog::plot_style::PlotStyleEntry::default();
-        normal.name = "Normal".to_string();
-        normal.color = Some([0, 0, 0]);
-        normal.color_policy = 0;
-        normal.screening = 100;
+        let normal = crate::catalog::plot_style::PlotStyleEntry {
+            name: "Normal".to_string(),
+            color: Some([0, 0, 0]),
+            color_policy: 0,
+            screening: 100,
+            ..Default::default()
+        };
         table.named_entries.insert("Normal".to_string(), normal);
         let bytes = super::encode_stb(&table).expect("encode STB");
         let loaded = PlotStyleTable::from_bytes("Mono.stb", &bytes).expect("STB round-trips");

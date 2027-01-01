@@ -220,7 +220,7 @@ fn segments_for(document: &Document, lt: &LineType) -> Option<ComplexLt> {
                         .map(|s| s.name.as_str())
                         .unwrap_or("");
                     let font =
-                        crate::entities::text_support::resolve_text_style(style_name, document)
+                        crate::text::text_support::resolve_text_style(style_name, document)
                             .font_name;
                     let scale = c.scale as f32;
                     segments.push(LtSegment::Text {

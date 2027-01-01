@@ -33,6 +33,8 @@ WALL,   *MLINE
 
 <img src="images/icons/edit_aliases.svg" width="24" alt=""> `ALIASEDIT` edits the aliases in a table: add, change, remove, and **Import PGP…** to bring in an alias file from another CAD program. Imported aliases that point to commands that exist here replace the matching ones; the rest are kept. **Apply** saves and activates the changes.
 
+When a new version of Open CAD Studio adds default aliases, they are added to your file at the next start. An alias you already have keeps its command.
+
 ## Keyboard shortcuts
 
 `CUI` › **Keyboard shortcuts** gives keys to commands: drag a command to the keys, press the key, and **Apply**. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).
@@ -65,7 +67,7 @@ Your settings folder also has `patterns` and `linetypes` folders that work the s
 
 ## The status bar
 
-The menu at the right end of the status bar chooses which buttons it shows. Right-click a button for its settings.
+The menu at the right end of the status bar chooses which buttons it shows. Some are hidden at first, such as Grid, Snap, Visual Style, View Direction, Lasso and Quad. Right-click a button for its settings.
 
 ## System variables
 

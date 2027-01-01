@@ -12,7 +12,7 @@ use crate::ui::window::cui_editor::{Dialog, LoadedFile, Msg, Then, TitleFor, Tre
 
 /// A message to the Customize window.
 fn window(msg: Msg) -> Message {
-    Message::Cui(cui::Msg::Editor(msg))
+    Message::Cui(cui::Msg::Editor(Box::new(msg)))
 }
 
 /// The file name Save as… starts with: the one it came from, as a `.cui`.
@@ -585,7 +585,7 @@ mod tests {
     /// Load `path` with the Customize window open, and apply it.
     fn load(app: &mut OpenCADStudio, path: &str) {
         let read = super::super::toolbar::read_partial(path);
-        let _ = app.update_cui(cui::Msg::Loaded(path.to_string(), read));
+        let _ = app.update_cui(cui::Msg::Loaded(path.to_string(), Box::new(read)));
         send(app, Msg::Apply);
     }
 

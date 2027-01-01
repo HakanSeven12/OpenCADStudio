@@ -157,7 +157,9 @@ pub fn is_reference_document(path: &std::path::Path) -> bool {
                     || ["pdf", "dwf", "dwfx", "dgn", "ifc"].contains(&ext.as_str())
             })
     };
-    known(path) && std::fs::canonicalize(path).is_ok_and(|target| known(&target))
+    known(path)
+        && crate::servers::allowed(&path.to_string_lossy())
+        && std::fs::canonicalize(path).is_ok_and(|target| known(&target))
 }
 
 impl XAttachCommand {
@@ -552,6 +554,16 @@ impl CadCommand for XAttachCommand {
 
     fn xref_attach_mut(&mut self) -> Option<&mut dyn crate::command::XrefAttach> {
         Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for XAttachCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::XScale | Step::Corner | Step::XyzX)
     }
 }
 

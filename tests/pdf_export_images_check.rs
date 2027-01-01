@@ -5,12 +5,19 @@ use document::entities::{Insert, Viewport, Wipeout};
 use document::types::{Vector2, Vector3};
 use document::EntityType;
 use std::sync::Arc;
+use OpenCADStudio::media::image_source::RasterAdjust;
 use OpenCADStudio::output::pdf_export::{
     export_pdf, export_pdf_pages, PdfPageInput, PdfPlotOptions, PlotContent, PlotGroupSplits,
     PlotImage, PlotWire,
 };
 use OpenCADStudio::scene::model::image_model::{ImageModel, ImageQuadVertex};
 use OpenCADStudio::scene::{Scene, WireModel};
+
+const UNCHANGED: RasterAdjust = RasterAdjust {
+    brightness: 50,
+    contrast: 50,
+    white_background: false,
+};
 
 fn embedded_scene() -> Scene {
     let mut scene = Scene::new();
@@ -43,6 +50,7 @@ fn page(images: Vec<PlotImage>) -> PdfPageInput {
         options: PdfPlotOptions::default(),
         plot_style: None,
         geopdf: None,
+        stamp: None,
     }
 }
 
@@ -168,7 +176,7 @@ fn a_region_decoded_plot_reads_pixels_for_the_visible_crop_at_plot_resolution() 
     let path = "plot-crop-1000x1000.pattern";
     let mut plot = image();
     plot.image.file_path = path.into();
-    plot.region_adjustments = Some([50, 50]);
+    plot.region_adjustments = Some(UNCHANGED);
     plot.clips
         .push(vec![[20.0, 25.0], [40.0, 25.0], [40.0, 35.0], [20.0, 35.0]]);
     let mut input = page(vec![plot]);
@@ -196,7 +204,7 @@ fn a_region_decoded_plot_is_read_in_tiles_inside_the_clip_only() {
     OpenCADStudio::media::region_decoder::PatternDecoder::install();
     let mut plot = image();
     plot.image.file_path = "plot-tiles-10000x10000.pattern".into();
-    plot.region_adjustments = Some([50, 50]);
+    plot.region_adjustments = Some(UNCHANGED);
     // Only the triangle below the diagonal from (10, 10) to (50, 50).
     plot.image.verts.truncate(3);
     let mut input = page(vec![plot]);
@@ -242,7 +250,7 @@ fn a_region_decoded_plot_leaves_out_tiles_outside_a_diagonal_plot_clip() {
     OpenCADStudio::media::region_decoder::PatternDecoder::install();
     let mut plot = image();
     plot.image.file_path = "plot-strip-10000x10000.pattern".into();
-    plot.region_adjustments = Some([50, 50]);
+    plot.region_adjustments = Some(UNCHANGED);
     let mut whole = page(vec![plot.clone()]);
     whole.options.raster_dpi = Some(2794);
     let all = pdf_image_count(&export(&[whole]));
@@ -544,7 +552,7 @@ fn equal_sized_sources_remain_distinct_across_pages() {
         let red = image();
         let mut cyan = image();
         Arc::make_mut(&mut cyan.image.pixels)
-            .chunks_exact_mut(4)
+            .as_chunks_mut::<4>().0.iter_mut()
             .for_each(|pixel| pixel.copy_from_slice(&[0, 255, 255, 255]));
         assert!(!Arc::ptr_eq(&red.image.pixels, &cyan.image.pixels));
         vec![
@@ -589,7 +597,7 @@ fn equal_sized_sources_remain_distinct_across_pages() {
 fn affine_triangle_clip_has_no_shared_edge_seam() {
     let mut plot = image();
     Arc::make_mut(&mut plot.image.pixels)
-        .chunks_exact_mut(4)
+        .as_chunks_mut::<4>().0.iter_mut()
         .for_each(|pixel| pixel.copy_from_slice(&[0, 0, 0, 128]));
     let mut sheared = plot.clone();
     let transform = |[x, y, z]: [f32; 3]| [x + 0.27 * y + 5.0, 0.19 * x + y + 3.0, z];

@@ -65,7 +65,7 @@ fn pipe_layers(doc: &document::Document) -> Vec<(String, usize)> {
             None => layers.push((layer.clone(), 1)),
         }
     }
-    layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    layers.sort_by_key(|a| a.0.to_lowercase());
     layers
 }
 
@@ -87,7 +87,7 @@ fn pit_layers(doc: &document::Document) -> Vec<(String, usize)> {
             None => layers.push((layer.clone(), 1)),
         }
     }
-    layers.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    layers.sort_by_key(|a| a.0.to_lowercase());
     layers
 }
 

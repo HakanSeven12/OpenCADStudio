@@ -243,18 +243,24 @@ impl OpenCADStudio {
         } else {
             "Style"
         };
-        (1u32..)
-            .map(|n| format!("{stem}{n}"))
-            .find(|c| !self.style_exists(kind, c))
-            .unwrap()
+        self.first_free_style_name(kind, |n| format!("{stem}{n}"))
+    }
+
+    /// The first of the names `name(1)`, `name(2)`, … that no style has.
+    fn first_free_style_name(&self, kind: StyleKind, name: impl Fn(u32) -> String) -> String {
+        let mut n = 1;
+        loop {
+            let candidate = name(n);
+            if !self.style_exists(kind, &candidate) {
+                return candidate;
+            }
+            n += 1;
+        }
     }
 
     /// First free `{base} ({n})` name for a copy / disambiguated entry.
     pub(super) fn unique_suffixed_name(&self, kind: StyleKind, base: &str) -> String {
-        (1u32..)
-            .map(|n| format!("{base} ({n})"))
-            .find(|c| !self.style_exists(kind, c))
-            .unwrap()
+        self.first_free_style_name(kind, |n| format!("{base} ({n})"))
     }
 
     // ── Per-manager glue (the only kind-specific list code) ────────────────
@@ -456,151 +462,164 @@ impl OpenCADStudio {
         style_in_use(&tab.scene.session.document, kind, name, &tab.active_mleader_style)
     }
 
+    /// Rename a text style, in the table and in everything that names it.
+    fn rename_text_style(&mut self, old: &str, new: &str) {
+        let i = self.active_tab;
+        let doc = &mut self.tabs[i].scene.session.document;
+        if let Some(mut s) = doc.text_styles.get(old).cloned() {
+            s.name = new.to_string();
+            if !s.handle.is_valid() {
+                s.handle = doc.allocate_handle();
+            }
+            let _ = doc.text_styles.add(s);
+        }
+        doc.text_styles.remove(old);
+        if doc.header.current_text_style_name.eq_ignore_ascii_case(old) {
+            doc.header.current_text_style_name = new.to_string();
+        }
+        // Only the texts naming the style change, each through
+        // `get_entity_mut`: a bulk `entities_mut` pass would drop the
+        // stored record of every entity in the drawing.
+        let handles: Vec<Handle> = doc
+            .entities()
+            .filter(|entity| names_text_style(entity, old))
+            .map(|entity| entity.common().handle)
+            .collect();
+        for handle in handles {
+            // The open manager restores these on Close and puts them
+            // in the Apply undo step.
+            if let (Some(stage), Some(before)) =
+                (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
+            {
+                stage.entities.entry(handle).or_insert(before);
+            }
+            match doc.get_entity_mut(handle) {
+                Some(document::entities::EntityType::Text(t)) => t.style = new.to_string(),
+                Some(document::entities::EntityType::MText(t)) => t.style = new.to_string(),
+                Some(document::entities::EntityType::AttributeEntity(a)) => {
+                    a.text_style = new.to_string()
+                }
+                Some(document::entities::EntityType::AttributeDefinition(a)) => {
+                    a.text_style = new.to_string()
+                }
+                Some(document::entities::EntityType::Insert(insert)) => {
+                    for attribute in &mut insert.attributes {
+                        if attribute.text_style.eq_ignore_ascii_case(old) {
+                            attribute.text_style = new.to_string();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for object in doc.objects.values_mut() {
+            let ObjectType::TableStyle(style) = object else {
+                continue;
+            };
+            for row in [
+                &mut style.data_row_style,
+                &mut style.header_row_style,
+                &mut style.title_row_style,
+            ] {
+                if row.text_style_name.eq_ignore_ascii_case(old) {
+                    row.text_style_name = new.to_string();
+                }
+            }
+        }
+        // Dimension styles name their text style; follow the rename so
+        // Apply keeps resolving the handle instead of collapsing to NULL.
+        for ds in doc.dim_styles.iter_mut() {
+            if ds.dimtxsty.eq_ignore_ascii_case(old) {
+                ds.dimtxsty = new.to_string();
+            }
+        }
+    }
+
+    /// Rename a dimension style with its family members, in the table and in
+    /// everything that names it.
+    fn rename_dim_style(&mut self, old: &str, new: &str) {
+        let i = self.active_tab;
+        let doc = &mut self.tabs[i].scene.session.document;
+        // The family members (`NAME$0` linear, `$2` angular, ...)
+        // follow their parent's name.
+        let renames: Vec<(String, String)> = doc
+            .dim_styles
+            .iter()
+            .filter_map(|style| {
+                if style.name.eq_ignore_ascii_case(old) {
+                    return Some((style.name.clone(), new.to_string()));
+                }
+                let (parent, member) = style.name.rsplit_once('$')?;
+                (parent.eq_ignore_ascii_case(old)
+                    && !member.is_empty()
+                    && member.chars().all(|c| c.is_ascii_digit()))
+                .then(|| (style.name.clone(), format!("{new}${member}")))
+            })
+            .collect();
+        for (from, to) in &renames {
+            if let Some(mut s) = doc.dim_styles.get(from).cloned() {
+                s.name = to.clone();
+                if !s.handle.is_valid() {
+                    s.handle = doc.allocate_handle();
+                }
+                if doc.dim_styles.add(s).is_ok() {
+                    doc.dim_styles.remove(from);
+                }
+            }
+        }
+        if doc.header.current_dimstyle_name.eq_ignore_ascii_case(old) {
+            doc.header.current_dimstyle_name = new.to_string();
+        }
+        // Only the objects naming the style change, each through
+        // `get_entity_mut`: a bulk `entities_mut` pass would drop the
+        // stored record of every entity in the drawing.
+        let handles: Vec<Handle> = doc
+            .entities()
+            .filter(|entity| match entity {
+                document::entities::EntityType::Dimension(d) => {
+                    d.base().style_name.eq_ignore_ascii_case(old)
+                }
+                document::entities::EntityType::Leader(l) => {
+                    l.dimension_style.eq_ignore_ascii_case(old)
+                }
+                document::entities::EntityType::Tolerance(t) => {
+                    t.dimension_style_name.eq_ignore_ascii_case(old)
+                }
+                _ => false,
+            })
+            .map(|entity| entity.common().handle)
+            .collect();
+        for handle in handles {
+            if let (Some(stage), Some(before)) =
+                (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
+            {
+                stage.entities.entry(handle).or_insert(before);
+            }
+            match doc.get_entity_mut(handle) {
+                Some(document::entities::EntityType::Dimension(d)) => {
+                    d.base_mut().style_name = new.to_string()
+                }
+                Some(document::entities::EntityType::Leader(l)) => {
+                    l.dimension_style = new.to_string()
+                }
+                Some(document::entities::EntityType::Tolerance(t)) => {
+                    t.dimension_style_name = new.to_string()
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Rename `old`→`new` in the backing store, re-keying table entries and
     /// rewriting name-based references + current-style pointers.
     pub(super) fn rename_style_storage(&mut self, kind: StyleKind, old: &str, new: &str) {
         let i = self.active_tab;
         match kind {
             StyleKind::Text => {
-                let doc = &mut self.tabs[i].scene.session.document;
-                if let Some(mut s) = doc.text_styles.get(old).cloned() {
-                    s.name = new.to_string();
-                    if !s.handle.is_valid() {
-                        s.handle = doc.allocate_handle();
-                    }
-                    let _ = doc.text_styles.add(s);
-                }
-                doc.text_styles.remove(old);
-                if doc.header.current_text_style_name.eq_ignore_ascii_case(old) {
-                    doc.header.current_text_style_name = new.to_string();
-                }
-                // Only the texts naming the style change, each through
-                // `get_entity_mut`: a bulk `entities_mut` pass would drop the
-                // stored record of every entity in the drawing.
-                let handles: Vec<Handle> = doc
-                    .entities()
-                    .filter(|entity| names_text_style(entity, old))
-                    .map(|entity| entity.common().handle)
-                    .collect();
-                for handle in handles {
-                    // The open manager restores these on Close and puts them
-                    // in the Apply undo step.
-                    if let (Some(stage), Some(before)) =
-                        (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
-                    {
-                        stage.entities.entry(handle).or_insert(before);
-                    }
-                    match doc.get_entity_mut(handle) {
-                        Some(document::entities::EntityType::Text(t)) => t.style = new.to_string(),
-                        Some(document::entities::EntityType::MText(t)) => t.style = new.to_string(),
-                        Some(document::entities::EntityType::AttributeEntity(a)) => {
-                            a.text_style = new.to_string()
-                        }
-                        Some(document::entities::EntityType::AttributeDefinition(a)) => {
-                            a.text_style = new.to_string()
-                        }
-                        Some(document::entities::EntityType::Insert(insert)) => {
-                            for attribute in &mut insert.attributes {
-                                if attribute.text_style.eq_ignore_ascii_case(old) {
-                                    attribute.text_style = new.to_string();
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                for object in doc.objects.values_mut() {
-                    let ObjectType::TableStyle(style) = object else {
-                        continue;
-                    };
-                    for row in [
-                        &mut style.data_row_style,
-                        &mut style.header_row_style,
-                        &mut style.title_row_style,
-                    ] {
-                        if row.text_style_name.eq_ignore_ascii_case(old) {
-                            row.text_style_name = new.to_string();
-                        }
-                    }
-                }
-                // Dimension styles name their text style; follow the rename so
-                // Apply keeps resolving the handle instead of collapsing to NULL.
-                for ds in doc.dim_styles.iter_mut() {
-                    if ds.dimtxsty.eq_ignore_ascii_case(old) {
-                        ds.dimtxsty = new.to_string();
-                    }
-                }
+                self.rename_text_style(old, new)
             }
             StyleKind::Dim => {
-                let doc = &mut self.tabs[i].scene.session.document;
-                // The family members (`NAME$0` linear, `$2` angular, ...)
-                // follow their parent's name.
-                let renames: Vec<(String, String)> = doc
-                    .dim_styles
-                    .iter()
-                    .filter_map(|style| {
-                        if style.name.eq_ignore_ascii_case(old) {
-                            return Some((style.name.clone(), new.to_string()));
-                        }
-                        let (parent, member) = style.name.rsplit_once('$')?;
-                        (parent.eq_ignore_ascii_case(old)
-                            && !member.is_empty()
-                            && member.chars().all(|c| c.is_ascii_digit()))
-                        .then(|| (style.name.clone(), format!("{new}${member}")))
-                    })
-                    .collect();
-                for (from, to) in &renames {
-                    if let Some(mut s) = doc.dim_styles.get(from).cloned() {
-                        s.name = to.clone();
-                        if !s.handle.is_valid() {
-                            s.handle = doc.allocate_handle();
-                        }
-                        if doc.dim_styles.add(s).is_ok() {
-                            doc.dim_styles.remove(from);
-                        }
-                    }
-                }
-                if doc.header.current_dimstyle_name.eq_ignore_ascii_case(old) {
-                    doc.header.current_dimstyle_name = new.to_string();
-                }
-                // Only the objects naming the style change, each through
-                // `get_entity_mut`: a bulk `entities_mut` pass would drop the
-                // stored record of every entity in the drawing.
-                let handles: Vec<Handle> = doc
-                    .entities()
-                    .filter(|entity| match entity {
-                        document::entities::EntityType::Dimension(d) => {
-                            d.base().style_name.eq_ignore_ascii_case(old)
-                        }
-                        document::entities::EntityType::Leader(l) => {
-                            l.dimension_style.eq_ignore_ascii_case(old)
-                        }
-                        document::entities::EntityType::Tolerance(t) => {
-                            t.dimension_style_name.eq_ignore_ascii_case(old)
-                        }
-                        _ => false,
-                    })
-                    .map(|entity| entity.common().handle)
-                    .collect();
-                for handle in handles {
-                    if let (Some(stage), Some(before)) =
-                        (self.style_manager.style_stage.as_mut(), doc.get_entity_arc(handle))
-                    {
-                        stage.entities.entry(handle).or_insert(before);
-                    }
-                    match doc.get_entity_mut(handle) {
-                        Some(document::entities::EntityType::Dimension(d)) => {
-                            d.base_mut().style_name = new.to_string()
-                        }
-                        Some(document::entities::EntityType::Leader(l)) => {
-                            l.dimension_style = new.to_string()
-                        }
-                        Some(document::entities::EntityType::Tolerance(t)) => {
-                            t.dimension_style_name = new.to_string()
-                        }
-                        _ => {}
-                    }
-                }
+                self.rename_dim_style(old, new)
             }
             StyleKind::Table => {
                 let doc = &mut self.tabs[i].scene.session.document;

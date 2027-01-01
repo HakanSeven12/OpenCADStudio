@@ -109,8 +109,10 @@ const KEPT_SIDES: [u32; 2] = [32, 64];
 /// pixels is made smaller once, with a good filter, when it is loaded.
 #[derive(Clone, Debug)]
 pub struct Sizes {
-    /// By their longest side.
-    sizes: Vec<(u32, Picture)>,
+    /// The smaller copies by side, smallest first.
+    smaller: Vec<(u32, Picture)>,
+    /// The picture as it came.
+    full: Picture,
     /// The picture's own size.
     natural: iced::Size,
 }
@@ -120,15 +122,16 @@ impl Sizes {
         let pixels = match read {
             Read::Vector(_, natural) => {
                 return Sizes {
+                    smaller: Vec::new(),
+                    full: read.picture(),
                     natural,
-                    sizes: vec![(u32::MAX, read.picture())],
                 }
             }
             Read::Pixels(pixels) => pixels,
         };
         let (width, height) = pixels.dimensions();
         let side = width.max(height);
-        let mut sizes: Vec<(u32, Picture)> = KEPT_SIDES
+        let smaller = KEPT_SIDES
             .into_iter()
             .filter(|kept| *kept < side)
             .map(|kept| {
@@ -141,9 +144,9 @@ impl Sizes {
                 (kept, Read::Pixels(scaled).picture())
             })
             .collect();
-        sizes.push((side, Read::Pixels(pixels).picture()));
         Sizes {
-            sizes,
+            smaller,
+            full: Read::Pixels(pixels).picture(),
             natural: iced::Size::new(width as f32, height as f32),
         }
     }
@@ -152,12 +155,10 @@ impl Sizes {
     /// that, or the largest there is.
     pub fn for_size(&self, size: f32) -> &Picture {
         let wanted = (2.0 * size).ceil() as u32;
-        let (_, picture) = self
-            .sizes
+        self.smaller
             .iter()
             .find(|(side, _)| *side >= wanted)
-            .unwrap_or_else(|| self.sizes.last().expect("a picture has one size at least"));
-        picture
+            .map_or(&self.full, |(_, picture)| picture)
     }
 
     /// Draws the picture on a canvas, fitted in `square`, in its own colours.

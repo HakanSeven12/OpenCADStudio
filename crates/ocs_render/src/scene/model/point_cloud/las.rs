@@ -654,7 +654,7 @@ fn coordinate_system(file: &mut (impl Read + Seek), records: &[Records]) -> Opti
     // After the first four numbers, a key each: its number, where its value is
     // (0 for here), how many, and the value.
     let key = |number: u16| {
-        let keys = keys.chunks_exact(8).skip(1);
+        let keys = keys.as_chunks::<8>().0.iter().skip(1);
         let mut keys =
             keys.map(|k| std::array::from_fn(|i| u16::from_le_bytes([k[i * 2], k[i * 2 + 1]])));
         keys.find_map(|[key, place, _, value]: [u16; 4]| {
@@ -1250,7 +1250,7 @@ mod tests {
              fa0700e8031101420000000000000000000000f83f00ff00010000";
         for (text, classes) in [(FORMAT_3, [2, 6]), (FORMAT_7, [62, 66])] {
             let digits: Vec<u32> = text.chars().filter_map(|c| c.to_digit(16)).collect();
-            let bytes = digits.chunks_exact(2).map(|d| (d[0] * 16 + d[1]) as u8);
+            let bytes = digits.as_chunks::<2>().0.iter().map(|d| (d[0] * 16 + d[1]) as u8);
             let cloud = cloud(bytes.collect()).expect("the file");
             let places = from_west(&cloud);
             let positions = picked(&cloud.positions, &places);

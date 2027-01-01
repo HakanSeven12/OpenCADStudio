@@ -844,117 +844,12 @@ impl Setup {
             object_prefix: None,
             foreign: FxHashSet::default(),
         };
-        let variable = |handle: Handle| match document.objects.get(&handle) {
-            Some(ObjectType::Associative(AssociativeObject {
-                data: AssociativeData::Variable(variable),
-                ..
-            })) => Some(variable),
-            _ => None,
-        };
-        let handles = |properties: &Properties, name: &str| -> Vec<Handle> {
-            properties
-                .get(name)
-                .and_then(Value::items)
-                .map(|items| items.iter().filter_map(Value::object).collect())
-                .unwrap_or_default()
-        };
         let mut suppressions = Vec::new();
         for feature in features(document, owner) {
             let properties = super::properties(document, feature).ok_or(UNSUPPORTED)?;
             match properties.text("Feature_type") {
                 Some("BdmConfigurationFeature") => {
-                    if properties.text("TableType") != Some("VisibilityStates") {
-                        return Err(UNSUPPORTED);
-                    }
-                    let table_handle = properties
-                        .get("ConfigTable")
-                        .and_then(Value::object)
-                        .ok_or(UNSUPPORTED)?;
-                    let table = super::properties(document, table_handle).ok_or(UNSUPPORTED)?;
-                    let texts = |key: &str| -> Option<Vec<String>> {
-                        table
-                            .get(key)?
-                            .items()?
-                            .iter()
-                            .map(|item| item.text().map(str::to_string))
-                            .collect()
-                    };
-                    let states = texts("KeyValues").ok_or(UNSUPPORTED)?;
-                    let names = texts("ColNames").ok_or(UNSUPPORTED)?;
-                    let values: Vec<f64> = table
-                        .get("DblValues")
-                        .and_then(Value::items)
-                        .and_then(|items| {
-                            items
-                                .iter()
-                                .map(|item| match item {
-                                    Value::Real(value) => Some(*value),
-                                    _ => None,
-                                })
-                                .collect()
-                        })
-                        .ok_or(UNSUPPORTED)?;
-                    if values.len() != states.len() * names.len() {
-                        return Err(UNSUPPORTED);
-                    }
-                    let mut reactors: FxHashMap<String, (Handle, Handle)> = FxHashMap::default();
-                    let mut key = None;
-                    for reactor in handles(&properties, "Reactors") {
-                        let reactor_properties =
-                            super::properties(document, reactor).ok_or(UNSUPPORTED)?;
-                        let variable = reactor_properties
-                            .get("VarId")
-                            .and_then(Value::object)
-                            .ok_or(UNSUPPORTED)?;
-                        if reactor_properties.get("IsKeyVar") == Some(&Value::Flag(true)) {
-                            key = Some((reactor, variable));
-                        } else {
-                            let name = reactor_properties
-                                .text("VarName")
-                                .ok_or(UNSUPPORTED)?
-                                .to_string();
-                            reactors.insert(name, (reactor, variable));
-                        }
-                    }
-                    let (key_reactor, key_variable) = key.ok_or(UNSUPPORTED)?;
-                    let columns = names
-                        .iter()
-                        .enumerate()
-                        .map(|(c, name)| {
-                            let (reactor, variable) = reactors.get(name).ok_or(UNSUPPORTED)?;
-                            if setup.description_prefix.is_none() {
-                                setup.description_prefix = description_prefix(document, *variable);
-                            }
-                            Ok(Column {
-                                name: name.clone(),
-                                values: (0..states.len())
-                                    .map(|row| values[row * names.len() + c] != 0.0)
-                                    .collect(),
-                                reactor: Some(*reactor),
-                                variable: Some(*variable),
-                            })
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    let name = table
-                        .text("KeyName")
-                        .or_else(|| properties.text("Name"))
-                        .ok_or(UNSUPPORTED)?
-                        .to_string();
-                    let current = properties
-                        .text("LastKeyValue")
-                        .and_then(|shown| states.iter().position(|state| state == shown))
-                        .unwrap_or(0);
-                    setup.parameters.push(Parameter {
-                        name,
-                        states,
-                        current,
-                        columns,
-                        feature: Some(feature),
-                        table: Some(table_handle),
-                        key_reactor: Some(key_reactor),
-                        key_variable: Some(key_variable),
-                        renamed: false,
-                    });
+                    setup.read_parameter(document, feature, &properties)?;
                 }
                 Some("BdmSuppressFeature") => suppressions.push((feature, properties)),
                 // Model space of a drawing also holds the entries of block
@@ -963,63 +858,7 @@ impl Setup {
             }
         }
         for (feature, properties) in suppressions {
-            let name = properties.text("Name").ok_or(UNSUPPORTED)?.to_string();
-            let mut persid = None;
-            let mut expression = None;
-            let mut members = Vec::new();
-            let mut suppress_variable = None;
-            for reactor in handles(&properties, "Reactors") {
-                let reactor_properties = super::properties(document, reactor).ok_or(UNSUPPORTED)?;
-                if reactor_properties.get("pers_ids").is_some() {
-                    persid = Some(reactor);
-                    for dependency in handles(&reactor_properties, "pers_ids") {
-                        match read_record(document, dependency).map(|record| record.body) {
-                            Some(Body::Dependency { entity, .. }) => members.push(Member {
-                                entity: entity.handle,
-                                dependency: Some(dependency),
-                            }),
-                            _ => return Err(UNSUPPORTED),
-                        }
-                    }
-                } else if let Some(variable) = reactor_properties.get("var").and_then(Value::object)
-                {
-                    expression = Some(reactor);
-                    suppress_variable = Some(variable);
-                }
-            }
-            let variable_handle = suppress_variable.ok_or(UNSUPPORTED)?;
-            let expression_text = &variable(variable_handle).ok_or(UNSUPPORTED)?.expression;
-            let factors: Vec<String> = expression_text
-                .split_once('-')
-                .filter(|(one, _)| one.trim() == "1")
-                .map(|(_, product)| product.split('*').map(|f| f.trim().to_string()).collect())
-                .ok_or(UNSUPPORTED)?;
-            let mut columns = Vec::new();
-            for factor in factors {
-                let p = setup
-                    .parameters
-                    .iter()
-                    .position(|p| p.columns.iter().any(|c| c.name == factor))
-                    .ok_or(UNSUPPORTED)?;
-                columns.push((p, factor));
-            }
-            if setup.suppress_prefix.is_none() {
-                setup.suppress_prefix = name
-                    .rsplit_once('_')
-                    .filter(|(_, n)| n.parse::<u32>().is_ok())
-                    .map(|(prefix, _)| format!("{prefix}_"));
-            }
-            setup.groups.push(Group {
-                name,
-                columns,
-                members,
-                feature: Some(feature),
-                persid: Some(persid.ok_or(UNSUPPORTED)?),
-                expression: Some(expression.ok_or(UNSUPPORTED)?),
-                variable: Some(variable_handle),
-                variable_name: variable(variable_handle).ok_or(UNSUPPORTED)?.name.clone(),
-                columns_changed: false,
-            });
+            setup.read_group(document, feature, &properties)?;
         }
         // Each column belongs to one group.
         let mut used = FxHashSet::default();
@@ -1048,6 +887,175 @@ impl Setup {
                 .collect();
         }
         Ok(setup)
+    }
+
+    /// Read a visibility parameter with its table.
+    fn read_parameter(
+        &mut self,
+        document: &Document,
+        feature: Handle,
+        properties: &Properties,
+    ) -> Result<()> {
+        if properties.text("TableType") != Some("VisibilityStates") {
+            return Err(UNSUPPORTED);
+        }
+        let table_handle = properties
+            .get("ConfigTable")
+            .and_then(Value::object)
+            .ok_or(UNSUPPORTED)?;
+        let table = super::properties(document, table_handle).ok_or(UNSUPPORTED)?;
+        let texts = |key: &str| -> Option<Vec<String>> {
+            table
+                .get(key)?
+                .items()?
+                .iter()
+                .map(|item| item.text().map(str::to_string))
+                .collect()
+        };
+        let states = texts("KeyValues").ok_or(UNSUPPORTED)?;
+        let names = texts("ColNames").ok_or(UNSUPPORTED)?;
+        let values: Vec<f64> = table
+            .get("DblValues")
+            .and_then(Value::items)
+            .and_then(|items| {
+                items
+                    .iter()
+                    .map(|item| match item {
+                        Value::Real(value) => Some(*value),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .ok_or(UNSUPPORTED)?;
+        if values.len() != states.len() * names.len() {
+            return Err(UNSUPPORTED);
+        }
+        let mut reactors: FxHashMap<String, (Handle, Handle)> = FxHashMap::default();
+        let mut key = None;
+        for reactor in handles(properties, "Reactors") {
+            let reactor_properties =
+                super::properties(document, reactor).ok_or(UNSUPPORTED)?;
+            let variable = reactor_properties
+                .get("VarId")
+                .and_then(Value::object)
+                .ok_or(UNSUPPORTED)?;
+            if reactor_properties.get("IsKeyVar") == Some(&Value::Flag(true)) {
+                key = Some((reactor, variable));
+            } else {
+                let name = reactor_properties
+                    .text("VarName")
+                    .ok_or(UNSUPPORTED)?
+                    .to_string();
+                reactors.insert(name, (reactor, variable));
+            }
+        }
+        let (key_reactor, key_variable) = key.ok_or(UNSUPPORTED)?;
+        let columns = names
+            .iter()
+            .enumerate()
+            .map(|(c, name)| {
+                let (reactor, variable) = reactors.get(name).ok_or(UNSUPPORTED)?;
+                if self.description_prefix.is_none() {
+                    self.description_prefix = description_prefix(document, *variable);
+                }
+                Ok(Column {
+                    name: name.clone(),
+                    values: (0..states.len())
+                        .map(|row| values[row * names.len() + c] != 0.0)
+                        .collect(),
+                    reactor: Some(*reactor),
+                    variable: Some(*variable),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let name = table
+            .text("KeyName")
+            .or_else(|| properties.text("Name"))
+            .ok_or(UNSUPPORTED)?
+            .to_string();
+        let current = properties
+            .text("LastKeyValue")
+            .and_then(|shown| states.iter().position(|state| state == shown))
+            .unwrap_or(0);
+        self.parameters.push(Parameter {
+            name,
+            states,
+            current,
+            columns,
+            feature: Some(feature),
+            table: Some(table_handle),
+            key_reactor: Some(key_reactor),
+            key_variable: Some(key_variable),
+            renamed: false,
+        });
+        Ok(())
+    }
+
+    /// Read a suppression: the group of objects that show and hide together.
+    fn read_group(
+        &mut self,
+        document: &Document,
+        feature: Handle,
+        properties: &Properties,
+    ) -> Result<()> {
+        let name = properties.text("Name").ok_or(UNSUPPORTED)?.to_string();
+        let mut persid = None;
+        let mut expression = None;
+        let mut members = Vec::new();
+        let mut suppress_variable = None;
+        for reactor in handles(properties, "Reactors") {
+            let reactor_properties = super::properties(document, reactor).ok_or(UNSUPPORTED)?;
+            if reactor_properties.get("pers_ids").is_some() {
+                persid = Some(reactor);
+                for dependency in handles(&reactor_properties, "pers_ids") {
+                    match read_record(document, dependency).map(|record| record.body) {
+                        Some(Body::Dependency { entity, .. }) => members.push(Member {
+                            entity: entity.handle,
+                            dependency: Some(dependency),
+                        }),
+                        _ => return Err(UNSUPPORTED),
+                    }
+                }
+            } else if let Some(variable) = reactor_properties.get("var").and_then(Value::object)
+            {
+                expression = Some(reactor);
+                suppress_variable = Some(variable);
+            }
+        }
+        let variable_handle = suppress_variable.ok_or(UNSUPPORTED)?;
+        let expression_text = &variable_of(document, variable_handle).ok_or(UNSUPPORTED)?.expression;
+        let factors: Vec<String> = expression_text
+            .split_once('-')
+            .filter(|(one, _)| one.trim() == "1")
+            .map(|(_, product)| product.split('*').map(|f| f.trim().to_string()).collect())
+            .ok_or(UNSUPPORTED)?;
+        let mut columns = Vec::new();
+        for factor in factors {
+            let p = self
+                .parameters
+                .iter()
+                .position(|p| p.columns.iter().any(|c| c.name == factor))
+                .ok_or(UNSUPPORTED)?;
+            columns.push((p, factor));
+        }
+        if self.suppress_prefix.is_none() {
+            self.suppress_prefix = name
+                .rsplit_once('_')
+                .filter(|(_, n)| n.parse::<u32>().is_ok())
+                .map(|(prefix, _)| format!("{prefix}_"));
+        }
+        self.groups.push(Group {
+            name,
+            columns,
+            members,
+            feature: Some(feature),
+            persid: Some(persid.ok_or(UNSUPPORTED)?),
+            expression: Some(expression.ok_or(UNSUPPORTED)?),
+            variable: Some(variable_handle),
+            variable_name: variable_of(document, variable_handle).ok_or(UNSUPPORTED)?.name.clone(),
+            columns_changed: false,
+        });
+        Ok(())
     }
 
     /// Fill in the names the owner does not show: from the rest of the
@@ -1479,13 +1487,23 @@ impl Setup {
 
     /// Write the setup back into the owner's objects.
     fn write(mut self, document: &mut Document) -> Result<()> {
-        let version = document.version;
         let types = Types::ensure(document);
-        let database = ensure_database(document, self.owner, &types, version)?;
+        let database = ensure_database(document, self.owner, &types, document.version)?;
         let network = ensure_network(document, self.owner)?;
-        let description_prefix = self.description_prefix.clone().unwrap_or_default();
-        let object_prefix = self.object_prefix.clone().unwrap_or_default();
-        let mut new_features = Vec::new();
+        let mut writer = Writer {
+            version: document.version,
+            document,
+            types,
+            database,
+            network,
+            description_prefix: self.description_prefix.clone().unwrap_or_default(),
+            object_prefix: self.object_prefix.clone().unwrap_or_default(),
+            entity_objects: FxHashMap::default(),
+            next_object_number: 1,
+            new_features: Vec::new(),
+            new_objects: Vec::new(),
+            new_dependencies: Vec::new(),
+        };
 
         // Columns and groups that go: their variables leave the network
         // after the suppressions that read them are rewritten below.
@@ -1518,204 +1536,11 @@ impl Setup {
         }
 
         for parameter in &mut self.parameters {
-            let current = parameter
-                .current
-                .min(parameter.states.len().saturating_sub(1));
-            let key_variable = match parameter.key_variable {
-                Some(variable) => variable,
-                None => new_variable(
-                    document,
-                    network,
-                    &parameter.name,
-                    "",
-                    "",
-                    AssocEvalVariant {
-                        code: 40,
-                        value: AssocEvalValue::Real(0.0),
-                    },
-                ),
-            };
-            parameter.key_variable = Some(key_variable);
-            if parameter.renamed {
-                if let Some(ObjectType::Associative(AssociativeObject {
-                    data: AssociativeData::Variable(variable),
-                    ..
-                })) = document.objects.get_mut(&key_variable)
-                {
-                    variable.name = parameter.name.clone();
-                }
-                if let Some(reactor) = parameter.key_reactor {
-                    let mut record = read_record(document, reactor).ok_or(UNSUPPORTED)?;
-                    let name = Value::Text(parameter.name.clone());
-                    record.body.properties_mut().set("VarName", name);
-                    store(document, &record);
-                }
-            }
-            let feature = parameter
-                .feature
-                .unwrap_or_else(|| document.allocate_handle());
-            let table = parameter
-                .table
-                .unwrap_or_else(|| document.allocate_handle());
-            if parameter.key_reactor.is_none() {
-                let handle = document.allocate_handle();
-                let record = Record::new(
-                    types.config_reactor,
-                    handle,
-                    Ref::new(feature, 4),
-                    Body::Properties(variable_reactor(
-                        true,
-                        &parameter.states[current],
-                        0.0,
-                        key_variable,
-                        &parameter.name,
-                    )),
-                    version,
-                );
-                document
-                    .objects
-                    .insert(handle, unknown("BDMDBCONFIGVARREACTOR", &record));
-                add_reactor(document, key_variable, handle);
-                parameter.key_reactor = Some(handle);
-            }
-            for column in &mut parameter.columns {
-                let value = column.values.get(current).copied().unwrap_or(false);
-                let variable = match column.variable {
-                    Some(variable) => variable,
-                    None => {
-                        let group = column_group.get(&column.name).cloned().unwrap_or_default();
-                        new_variable(
-                            document,
-                            network,
-                            &column.name,
-                            "",
-                            &format!("{description_prefix}{group}"),
-                            AssocEvalVariant {
-                                code: 40,
-                                value: AssocEvalValue::Real(f64::from(u8::from(value))),
-                            },
-                        )
-                    }
-                };
-                column.variable = Some(variable);
-                if column.reactor.is_none() {
-                    let handle = document.allocate_handle();
-                    let record = Record::new(
-                        types.config_reactor,
-                        handle,
-                        Ref::new(feature, 4),
-                        Body::Properties(variable_reactor(
-                            false,
-                            "",
-                            f64::from(u8::from(value)),
-                            variable,
-                            &column.name,
-                        )),
-                        version,
-                    );
-                    document
-                        .objects
-                        .insert(handle, unknown("BDMDBCONFIGVARREACTOR", &record));
-                    add_reactor(document, variable, handle);
-                    column.reactor = Some(handle);
-                }
-            }
-            let table_record = Record::new(
-                types.table,
-                table,
-                Ref::new(feature, 4),
-                Body::Properties(table_properties(parameter)),
-                version,
-            );
-            document
-                .objects
-                .insert(table, unknown("BDMDBCONFIGURATIONTABLE", &table_record));
-            let mut reactors = vec![parameter.key_reactor.unwrap_or_default()];
-            reactors.extend(parameter.columns.iter().filter_map(|column| column.reactor));
-            let reactors = Value::List {
-                element: 8,
-                items: reactors
-                    .into_iter()
-                    .map(|reactor| Value::Object {
-                        kind: 3,
-                        target: Ref::new(reactor, 3),
-                    })
-                    .collect(),
-            };
-            match parameter.feature {
-                Some(existing) => {
-                    let mut record = read_record(document, existing).ok_or(UNSUPPORTED)?;
-                    let properties = record.body.properties_mut();
-                    properties.set("Reactors", reactors);
-                    if parameter.renamed {
-                        properties.set("Name", Value::Text(parameter.name.clone()));
-                    }
-                    properties.set(
-                        "LastKeyValue",
-                        Value::Text(parameter.states[current].clone()),
-                    );
-                    store(document, &record);
-                }
-                None => {
-                    let record = Record::new(
-                        types.feature,
-                        feature,
-                        Ref::new(database.features, 4),
-                        Body::Properties(Properties(vec![
-                            ("_ver".into(), Value::Byte(1)),
-                            ("CloningType".into(), Value::Flag(true)),
-                            (
-                                "ConfigTable".into(),
-                                Value::Object {
-                                    kind: 3,
-                                    target: Ref::new(table, 3),
-                                },
-                            ),
-                            (
-                                "Feature_type".into(),
-                                Value::Text("BdmConfigurationFeature".into()),
-                            ),
-                            ("FreeConfig".into(), Value::Text("Custom".into())),
-                            (
-                                "LastKeyValue".into(),
-                                Value::Text(parameter.states[current].clone()),
-                            ),
-                            ("Name".into(), Value::Text(parameter.name.clone())),
-                            ("Reactors".into(), reactors),
-                            ("Status".into(), Value::Integer(1)),
-                            ("TableType".into(), Value::Text("VisibilityStates".into())),
-                        ])),
-                        version,
-                    );
-                    document
-                        .objects
-                        .insert(feature, unknown("BDMDBFEATUREDATA", &record));
-                    new_features.push(feature);
-                    parameter.feature = Some(feature);
-                    parameter.table = Some(table);
-                }
-            }
+            writer.write_parameter(parameter, &column_group)?;
         }
 
         // The objects every member needs.
-        let entity_objects = entity_objects(document, self.owner, database.constraints);
-        let mut new_objects: Vec<Handle> = Vec::new();
-        let mut new_dependencies: Vec<Handle> = Vec::new();
-        let mut next_object_number = entity_objects
-            .values()
-            .filter_map(|object| {
-                read_record(document, *object)?
-                    .body
-                    .properties()
-                    .text("NAME")?
-                    .strip_prefix(object_prefix.as_str())?
-                    .parse::<u32>()
-                    .ok()
-            })
-            .max()
-            .unwrap_or(0)
-            + 1;
-        let mut entity_objects = entity_objects;
+        writer.number_objects(self.owner);
 
         let variables_by_name: FxHashMap<String, Handle> = self
             .parameters
@@ -1724,260 +1549,577 @@ impl Setup {
             .filter_map(|column| Some((column.name.clone(), column.variable?)))
             .collect();
         for group in &mut self.groups {
-            let expression = format!(
-                "1 - {}",
-                group
-                    .columns
-                    .iter()
-                    .map(|(_, name)| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" * ")
+            writer.write_group(group, &variables_by_name)?;
+        }
+
+        // Dependencies of objects no group rules any more go; their objects
+        // stay, as BricsCAD keeps them, with the dependency struck off.
+        writer.release(&self.released);
+        erased_objects.extend(&self.released);
+
+        for variable in &erased_variables {
+            erase_variable(writer.document, network, *variable);
+        }
+        for object in &erased_objects {
+            writer.document.objects.remove(object);
+        }
+        let erased: FxHashSet<Handle> = erased_objects.iter().copied().collect();
+
+        writer.list_changes(&erased)
+    }
+}
+
+/// Writes a setup into the owner's objects, collecting what the managers have to
+/// list afterwards.
+struct Writer<'a> {
+    document: &'a mut Document,
+    version: DxfVersion,
+    types: Types,
+    database: Database,
+    network: Handle,
+    description_prefix: String,
+    object_prefix: String,
+    /// The `BDMOBJECT` of each entity, and the number the next one gets.
+    entity_objects: FxHashMap<Handle, Handle>,
+    next_object_number: u32,
+    new_features: Vec<Handle>,
+    new_objects: Vec<Handle>,
+    new_dependencies: Vec<Handle>,
+}
+
+impl Writer<'_> {
+    /// Write a visibility parameter: its key, its table and its feature.
+    /// `column_group` names the group of each column.
+    fn write_parameter(
+        &mut self,
+        parameter: &mut Parameter,
+        column_group: &FxHashMap<String, String>,
+    ) -> Result<()> {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let current = parameter
+            .current
+            .min(parameter.states.len().saturating_sub(1));
+        let key_variable = match parameter.key_variable {
+            Some(variable) => variable,
+            None => new_variable(
+                document,
+                self.network,
+                &parameter.name,
+                "",
+                "",
+                AssocEvalVariant {
+                    code: 40,
+                    value: AssocEvalValue::Real(0.0),
+                },
+            ),
+        };
+        parameter.key_variable = Some(key_variable);
+        if parameter.renamed {
+            if let Some(ObjectType::Associative(AssociativeObject {
+                data: AssociativeData::Variable(variable),
+                ..
+            })) = document.objects.get_mut(&key_variable)
+            {
+                variable.name = parameter.name.clone();
+            }
+            if let Some(reactor) = parameter.key_reactor {
+                let mut record = read_record(document, reactor).ok_or(UNSUPPORTED)?;
+                let name = Value::Text(parameter.name.clone());
+                record.body.properties_mut().set("VarName", name);
+                store(document, &record);
+            }
+        }
+        let feature = parameter
+            .feature
+            .unwrap_or_else(|| document.allocate_handle());
+        let table = parameter
+            .table
+            .unwrap_or_else(|| document.allocate_handle());
+        if parameter.key_reactor.is_none() {
+            let handle = document.allocate_handle();
+            let record = Record::new(
+                types.config_reactor,
+                handle,
+                Ref::new(feature, 4),
+                Body::Properties(variable_reactor(
+                    true,
+                    &parameter.states[current],
+                    0.0,
+                    key_variable,
+                    &parameter.name,
+                )),
+                version,
             );
-            let reads: Vec<Handle> = group
-                .columns
-                .iter()
-                .filter_map(|(_, name)| variables_by_name.get(name).copied())
-                .collect();
-            let variable = match group.variable {
-                Some(variable) => {
-                    if group.columns_changed {
-                        set_expression(document, variable, &expression, &reads);
-                    }
-                    variable
-                }
+            document
+                .objects
+                .insert(handle, unknown("BDMDBCONFIGVARREACTOR", &record));
+            add_reactor(document, key_variable, handle);
+            parameter.key_reactor = Some(handle);
+        }
+        self.write_columns(parameter, current, feature, column_group);
+        self.write_configuration(parameter, current, feature, table)
+    }
+
+    /// The variable and the reactor of each column of the parameter's table.
+    fn write_columns(
+        &mut self,
+        parameter: &mut Parameter,
+        current: usize,
+        feature: Handle,
+        column_group: &FxHashMap<String, String>,
+    ) {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        for column in &mut parameter.columns {
+            let value = column.values.get(current).copied().unwrap_or(false);
+            let variable = match column.variable {
+                Some(variable) => variable,
                 None => {
-                    let variable = new_variable(
+                    let group = column_group.get(&column.name).cloned().unwrap_or_default();
+                    new_variable(
                         document,
-                        network,
-                        &group.name,
-                        &expression,
+                        self.network,
+                        &column.name,
                         "",
+                        &format!("{}{group}", self.description_prefix),
                         AssocEvalVariant {
-                            code: 90,
-                            value: AssocEvalValue::Long(0),
+                            code: 40,
+                            value: AssocEvalValue::Real(f64::from(u8::from(value))),
                         },
-                    );
-                    set_expression(document, variable, &expression, &reads);
-                    variable
+                    )
                 }
             };
-            group.variable = Some(variable);
-            let feature = group.feature.unwrap_or_else(|| document.allocate_handle());
-            let persid = group.persid.unwrap_or_else(|| document.allocate_handle());
-            let expression_reactor = group
-                .expression
-                .unwrap_or_else(|| document.allocate_handle());
-            if group.feature.is_none() {
+            column.variable = Some(variable);
+            if column.reactor.is_none() {
+                let handle = document.allocate_handle();
+                let record = Record::new(
+                    types.config_reactor,
+                    handle,
+                    Ref::new(feature, 4),
+                    Body::Properties(variable_reactor(
+                        false,
+                        "",
+                        f64::from(u8::from(value)),
+                        variable,
+                        &column.name,
+                    )),
+                    version,
+                );
+                document
+                    .objects
+                    .insert(handle, unknown("BDMDBCONFIGVARREACTOR", &record));
+                add_reactor(document, variable, handle);
+                column.reactor = Some(handle);
+            }
+        }
+    }
+
+    /// The table and the feature of a visibility parameter.
+    fn write_configuration(
+        &mut self,
+        parameter: &mut Parameter,
+        current: usize,
+        feature: Handle,
+        table: Handle,
+    ) -> Result<()> {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let table_record = Record::new(
+            types.table,
+            table,
+            Ref::new(feature, 4),
+            Body::Properties(table_properties(parameter)),
+            version,
+        );
+        document
+            .objects
+            .insert(table, unknown("BDMDBCONFIGURATIONTABLE", &table_record));
+        let mut reactors = vec![parameter.key_reactor.unwrap_or_default()];
+        reactors.extend(parameter.columns.iter().filter_map(|column| column.reactor));
+        let reactors = Value::List {
+            element: 8,
+            items: reactors
+                .into_iter()
+                .map(|reactor| Value::Object {
+                    kind: 3,
+                    target: Ref::new(reactor, 3),
+                })
+                .collect(),
+        };
+        match parameter.feature {
+            Some(existing) => {
+                let mut record = read_record(document, existing).ok_or(UNSUPPORTED)?;
+                let properties = record.body.properties_mut();
+                properties.set("Reactors", reactors);
+                if parameter.renamed {
+                    properties.set("Name", Value::Text(parameter.name.clone()));
+                }
+                properties.set(
+                    "LastKeyValue",
+                    Value::Text(parameter.states[current].clone()),
+                );
+                store(document, &record);
+            }
+            None => {
                 let record = Record::new(
                     types.feature,
                     feature,
-                    Ref::new(database.features, 4),
+                    Ref::new(self.database.features, 4),
                     Body::Properties(Properties(vec![
                         ("_ver".into(), Value::Byte(1)),
+                        ("CloningType".into(), Value::Flag(true)),
+                        (
+                            "ConfigTable".into(),
+                            Value::Object {
+                                kind: 3,
+                                target: Ref::new(table, 3),
+                            },
+                        ),
                         (
                             "Feature_type".into(),
-                            Value::Text("BdmSuppressFeature".into()),
+                            Value::Text("BdmConfigurationFeature".into()),
                         ),
-                        ("Name".into(), Value::Text(group.name.clone())),
+                        ("FreeConfig".into(), Value::Text("Custom".into())),
                         (
-                            "Reactors".into(),
-                            Value::List {
-                                element: 8,
-                                items: [persid, expression_reactor]
-                                    .into_iter()
-                                    .map(|reactor| Value::Object {
-                                        kind: 3,
-                                        target: Ref::new(reactor, 3),
-                                    })
-                                    .collect(),
-                            },
+                            "LastKeyValue".into(),
+                            Value::Text(parameter.states[current].clone()),
                         ),
-                        ("Status".into(), Value::Integer(0)),
-                        (
-                            "aEntLayerKey".into(),
-                            Value::Map {
-                                key: 8,
-                                value: 8,
-                                entries: Vec::new(),
-                            },
-                        ),
+                        ("Name".into(), Value::Text(parameter.name.clone())),
+                        ("Reactors".into(), reactors),
+                        ("Status".into(), Value::Integer(1)),
+                        ("TableType".into(), Value::Text("VisibilityStates".into())),
                     ])),
                     version,
                 );
                 document
                     .objects
                     .insert(feature, unknown("BDMDBFEATUREDATA", &record));
-                new_features.push(feature);
-                let record = Record::new(
-                    types.expression_reactor,
-                    expression_reactor,
-                    Ref::new(feature, 4),
-                    Body::Properties(Properties(vec![
-                        ("_ver".into(), Value::Byte(1)),
-                        ("deleteOnErase".into(), Value::Flag(true)),
-                        ("expr".into(), Value::Text("1".into())),
-                        ("prop".into(), Value::Text("suppress".into())),
-                        ("react".into(), Value::Flag(false)),
-                        ("strType".into(), Value::Flag(false)),
-                        ("value".into(), Value::Real(0.0)),
-                        (
-                            "var".into(),
-                            Value::Object {
-                                kind: 0,
-                                target: Ref::new(variable, 4),
-                            },
-                        ),
-                    ])),
-                    version,
-                );
-                document.objects.insert(
-                    expression_reactor,
-                    unknown("BDMDBEXPRESSIONREACTOR", &record),
-                );
-                add_reactor(document, variable, expression_reactor);
-                group.feature = Some(feature);
-                group.expression = Some(expression_reactor);
-            }
-            // Members: a dependency each, on this group's reactor.
-            let mut dependencies = Vec::with_capacity(group.members.len());
-            for member in &mut group.members {
-                let dependency = match member.dependency {
-                    Some(dependency) => {
-                        let mut record = read_record(document, dependency).ok_or(UNSUPPORTED)?;
-                        if record.reactors.iter().map(|r| r.handle).ne([persid]) {
-                            record.reactors = vec![Ref::new(persid, 4)];
-                            store(document, &record);
-                        }
-                        dependency
-                    }
-                    None => {
-                        let handle = document.allocate_handle();
-                        let mut record = Record::new(
-                            types.dependency,
-                            handle,
-                            Ref::new(database.dependencies, 4),
-                            Body::Dependency {
-                                properties: Properties::default(),
-                                tail: 0,
-                                entity: Ref::new(member.entity, 5),
-                            },
-                            version,
-                        );
-                        record.reactors = vec![Ref::new(persid, 4)];
-                        document
-                            .objects
-                            .insert(handle, unknown("BDMDBOBJECTDEPENDENCY", &record));
-                        new_dependencies.push(handle);
-                        // The member's object lists the dependency.
-                        match entity_objects.get(&member.entity) {
-                            Some(&object) => {
-                                let mut object_record =
-                                    read_record(document, object).ok_or(UNSUPPORTED)?;
-                                let Some(Value::List { items, .. }) = object_record
-                                    .body
-                                    .properties_mut()
-                                    .get_mut("PersIdDependencies")
-                                else {
-                                    return Err(UNSUPPORTED);
-                                };
-                                items.push(Value::Object {
-                                    kind: 0,
-                                    target: Ref::new(handle, 4),
-                                });
-                                store(document, &object_record);
-                            }
-                            None => {
-                                let object = document.allocate_handle();
-                                let record = Record::new(
-                                    types.object,
-                                    object,
-                                    Ref::new(database.constraints, 4),
-                                    Body::Object {
-                                        lead: 5,
-                                        lead_count: 0,
-                                        entity: Ref::new(member.entity, 4),
-                                        properties: Properties(vec![
-                                            (
-                                                "NAME".into(),
-                                                Value::Text(format!(
-                                                    "{object_prefix}{next_object_number}"
-                                                )),
-                                            ),
-                                            (
-                                                "PersIdDependencies".into(),
-                                                Value::List {
-                                                    element: 8,
-                                                    items: vec![Value::Object {
-                                                        kind: 0,
-                                                        target: Ref::new(handle, 4),
-                                                    }],
-                                                },
-                                            ),
-                                        ]),
-                                        tail: 0,
-                                    },
-                                    version,
-                                );
-                                next_object_number += 1;
-                                document
-                                    .objects
-                                    .insert(object, unknown("BDMOBJECT", &record));
-                                new_objects.push(object);
-                                entity_objects.insert(member.entity, object);
-                                if let Some(entity) = document.get_entity_mut(member.entity) {
-                                    entity.common_mut().reactors.push(object);
-                                }
-                            }
-                        }
-                        handle
-                    }
-                };
-                member.dependency = Some(dependency);
-                dependencies.push(dependency);
-            }
-            let persid_record = Record::new(
-                types.persid_reactor,
-                persid,
-                Ref::new(feature, 4),
-                Body::Properties(Properties(vec![
-                    ("_ver".into(), Value::Byte(1)),
-                    ("mask".into(), Value::Integer(1)),
-                    (
-                        "pers_ids".into(),
-                        Value::List {
-                            element: 8,
-                            items: dependencies
-                                .iter()
-                                .map(|dependency| Value::Object {
-                                    kind: 0,
-                                    target: Ref::new(*dependency, 4),
-                                })
-                                .collect(),
-                        },
-                    ),
-                    ("tag".into(), Value::Integer(0)),
-                ])),
-                version,
-            );
-            match group.persid {
-                Some(existing) => {
-                    let mut record = read_record(document, existing).ok_or(UNSUPPORTED)?;
-                    record.body = persid_record.body;
-                    store(document, &record);
-                }
-                None => {
-                    document
-                        .objects
-                        .insert(persid, unknown("BDMDBPERSIDREACTOR", &persid_record));
-                    group.persid = Some(persid);
-                }
+                self.new_features.push(feature);
+                parameter.feature = Some(feature);
+                parameter.table = Some(table);
             }
         }
+        Ok(())
+    }
 
-        // Dependencies of objects no group rules any more go; their objects
-        // stay, as BricsCAD keeps them, with the dependency struck off.
-        for &dependency in &self.released {
-            for &object in entity_objects.values() {
+    /// Find the objects every member needs.
+    fn number_objects(&mut self, owner: Handle) {
+        let document = &*self.document;
+        let entity_objects = entity_objects(document, owner, self.database.constraints);
+        self.next_object_number = entity_objects
+            .values()
+            .filter_map(|object| {
+                read_record(document, *object)?
+                    .body
+                    .properties()
+                    .text("NAME")?
+                    .strip_prefix(self.object_prefix.as_str())?
+                    .parse::<u32>()
+                    .ok()
+            })
+            .max()
+            .unwrap_or(0)
+            + 1;
+        self.entity_objects = entity_objects;
+    }
+
+    /// Write a suppression with its members.
+    fn write_group(
+        &mut self,
+        group: &mut Group,
+        variables_by_name: &FxHashMap<String, Handle>,
+    ) -> Result<()> {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let expression = format!(
+            "1 - {}",
+            group
+                .columns
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(" * ")
+        );
+        let reads: Vec<Handle> = group
+            .columns
+            .iter()
+            .filter_map(|(_, name)| variables_by_name.get(name).copied())
+            .collect();
+        let variable = match group.variable {
+            Some(variable) => {
+                if group.columns_changed {
+                    set_expression(document, variable, &expression, &reads);
+                }
+                variable
+            }
+            None => {
+                let variable = new_variable(
+                    document,
+                    self.network,
+                    &group.name,
+                    &expression,
+                    "",
+                    AssocEvalVariant {
+                        code: 90,
+                        value: AssocEvalValue::Long(0),
+                    },
+                );
+                set_expression(document, variable, &expression, &reads);
+                variable
+            }
+        };
+        group.variable = Some(variable);
+        let feature = group.feature.unwrap_or_else(|| document.allocate_handle());
+        let persid = group.persid.unwrap_or_else(|| document.allocate_handle());
+        let expression_reactor = group
+            .expression
+            .unwrap_or_else(|| document.allocate_handle());
+        if group.feature.is_none() {
+            self.new_suppression(&group.name, feature, persid, expression_reactor, variable);
+            group.feature = Some(feature);
+            group.expression = Some(expression_reactor);
+        }
+        // Members: a dependency each, on this group's reactor.
+        let mut dependencies = Vec::with_capacity(group.members.len());
+        for member in &mut group.members {
+            let dependency = match member.dependency {
+                Some(dependency) => {
+                    let document = &mut *self.document;
+                    let mut record = read_record(document, dependency).ok_or(UNSUPPORTED)?;
+                    if record.reactors.iter().map(|r| r.handle).ne([persid]) {
+                        record.reactors = vec![Ref::new(persid, 4)];
+                        store(document, &record);
+                    }
+                    dependency
+                }
+                None => self.new_dependency(member.entity, persid)?,
+            };
+            member.dependency = Some(dependency);
+            dependencies.push(dependency);
+        }
+        let document = &mut *self.document;
+        let persid_record = Record::new(
+            types.persid_reactor,
+            persid,
+            Ref::new(feature, 4),
+            Body::Properties(Properties(vec![
+                ("_ver".into(), Value::Byte(1)),
+                ("mask".into(), Value::Integer(1)),
+                (
+                    "pers_ids".into(),
+                    Value::List {
+                        element: 8,
+                        items: dependencies
+                            .iter()
+                            .map(|dependency| Value::Object {
+                                kind: 0,
+                                target: Ref::new(*dependency, 4),
+                            })
+                            .collect(),
+                    },
+                ),
+                ("tag".into(), Value::Integer(0)),
+            ])),
+            version,
+        );
+        match group.persid {
+            Some(existing) => {
+                let mut record = read_record(document, existing).ok_or(UNSUPPORTED)?;
+                record.body = persid_record.body;
+                store(document, &record);
+            }
+            None => {
+                document
+                    .objects
+                    .insert(persid, unknown("BDMDBPERSIDREACTOR", &persid_record));
+                group.persid = Some(persid);
+            }
+        }
+        Ok(())
+    }
+
+    /// The feature of a suppression and the reactor that holds its expression.
+    fn new_suppression(
+        &mut self,
+        name: &str,
+        feature: Handle,
+        persid: Handle,
+        expression_reactor: Handle,
+        variable: Handle,
+    ) {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let record = Record::new(
+            types.feature,
+            feature,
+            Ref::new(self.database.features, 4),
+            Body::Properties(Properties(vec![
+                ("_ver".into(), Value::Byte(1)),
+                (
+                    "Feature_type".into(),
+                    Value::Text("BdmSuppressFeature".into()),
+                ),
+                ("Name".into(), Value::Text(name.to_string())),
+                (
+                    "Reactors".into(),
+                    Value::List {
+                        element: 8,
+                        items: [persid, expression_reactor]
+                            .into_iter()
+                            .map(|reactor| Value::Object {
+                                kind: 3,
+                                target: Ref::new(reactor, 3),
+                            })
+                            .collect(),
+                    },
+                ),
+                ("Status".into(), Value::Integer(0)),
+                (
+                    "aEntLayerKey".into(),
+                    Value::Map {
+                        key: 8,
+                        value: 8,
+                        entries: Vec::new(),
+                    },
+                ),
+            ])),
+            version,
+        );
+        document
+            .objects
+            .insert(feature, unknown("BDMDBFEATUREDATA", &record));
+        self.new_features.push(feature);
+        let record = Record::new(
+            types.expression_reactor,
+            expression_reactor,
+            Ref::new(feature, 4),
+            Body::Properties(Properties(vec![
+                ("_ver".into(), Value::Byte(1)),
+                ("deleteOnErase".into(), Value::Flag(true)),
+                ("expr".into(), Value::Text("1".into())),
+                ("prop".into(), Value::Text("suppress".into())),
+                ("react".into(), Value::Flag(false)),
+                ("strType".into(), Value::Flag(false)),
+                ("value".into(), Value::Real(0.0)),
+                (
+                    "var".into(),
+                    Value::Object {
+                        kind: 0,
+                        target: Ref::new(variable, 4),
+                    },
+                ),
+            ])),
+            version,
+        );
+        document.objects.insert(
+            expression_reactor,
+            unknown("BDMDBEXPRESSIONREACTOR", &record),
+        );
+        add_reactor(document, variable, expression_reactor);
+    }
+
+    /// A dependency of the reactor `persid` on `entity`, listed by the entity's
+    /// object.
+    fn new_dependency(&mut self, entity: Handle, persid: Handle) -> Result<Handle> {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let handle = document.allocate_handle();
+        let mut record = Record::new(
+            types.dependency,
+            handle,
+            Ref::new(self.database.dependencies, 4),
+            Body::Dependency {
+                properties: Properties::default(),
+                tail: 0,
+                entity: Ref::new(entity, 5),
+            },
+            version,
+        );
+        record.reactors = vec![Ref::new(persid, 4)];
+        document
+            .objects
+            .insert(handle, unknown("BDMDBOBJECTDEPENDENCY", &record));
+        self.new_dependencies.push(handle);
+        // The member's object lists the dependency.
+        match self.entity_objects.get(&entity) {
+            Some(&object) => {
+                let mut object_record =
+                    read_record(document, object).ok_or(UNSUPPORTED)?;
+                let Some(Value::List { items, .. }) = object_record
+                    .body
+                    .properties_mut()
+                    .get_mut("PersIdDependencies")
+                else {
+                    return Err(UNSUPPORTED);
+                };
+                items.push(Value::Object {
+                    kind: 0,
+                    target: Ref::new(handle, 4),
+                });
+                store(document, &object_record);
+            }
+            None => {
+                let object = self.new_object(entity, handle);
+                self.entity_objects.insert(entity, object);
+            }
+        }
+        Ok(handle)
+    }
+
+    /// The `BDMOBJECT` of an entity that had none.
+    fn new_object(&mut self, entity: Handle, dependency: Handle) -> Handle {
+        let (types, version) = (self.types, self.version);
+        let document = &mut *self.document;
+        let object = document.allocate_handle();
+        let record = Record::new(
+            types.object,
+            object,
+            Ref::new(self.database.constraints, 4),
+            Body::Object {
+                lead: 5,
+                lead_count: 0,
+                entity: Ref::new(entity, 4),
+                properties: Properties(vec![
+                    (
+                        "NAME".into(),
+                        Value::Text(format!(
+                            "{}{}",
+                            self.object_prefix, self.next_object_number
+                        )),
+                    ),
+                    (
+                        "PersIdDependencies".into(),
+                        Value::List {
+                            element: 8,
+                            items: vec![Value::Object {
+                                kind: 0,
+                                target: Ref::new(dependency, 4),
+                            }],
+                        },
+                    ),
+                ]),
+                tail: 0,
+            },
+            version,
+        );
+        self.next_object_number += 1;
+        document
+            .objects
+            .insert(object, unknown("BDMOBJECT", &record));
+        self.new_objects.push(object);
+        if let Some(entity) = document.get_entity_mut(entity) {
+            entity.common_mut().reactors.push(object);
+        }
+        object
+    }
+
+    /// Dependencies of objects no group rules any more go; their objects
+    /// stay, as BricsCAD keeps them, with the dependency struck off.
+    fn release(&mut self, released: &[Handle]) {
+        let document = &mut *self.document;
+        for &dependency in released {
+            for &object in self.entity_objects.values() {
                 let Some(mut record) = read_record(document, object) else {
                     continue;
                 };
@@ -1991,38 +2133,32 @@ impl Setup {
                     }
                 }
             }
-            erased_objects.push(dependency);
         }
+    }
 
-        for variable in &erased_variables {
-            erase_variable(document, network, *variable);
-        }
-        for object in &erased_objects {
-            document.objects.remove(object);
-        }
-        let erased: FxHashSet<Handle> = erased_objects.iter().copied().collect();
-
-        // The managers list what was added and drop what went.
-        let mut record = read_record(document, database.features).ok_or(UNSUPPORTED)?;
+    /// The managers list what was added and drop what went.
+    fn list_changes(self, erased: &FxHashSet<Handle>) -> Result<()> {
+        let document = self.document;
+        let mut record = read_record(document, self.database.features).ok_or(UNSUPPORTED)?;
         if let Some(Value::List { items, .. }) = record.body.properties_mut().get_mut("Features") {
             items.retain(|item| item.object().is_none_or(|h| !erased.contains(&h)));
-            items.extend(new_features.iter().map(|feature| Value::Object {
+            items.extend(self.new_features.iter().map(|feature| Value::Object {
                 kind: 3,
                 target: Ref::new(*feature, 3),
             }));
         }
         store(document, &record);
-        let mut record = read_record(document, database.dependencies).ok_or(UNSUPPORTED)?;
+        let mut record = read_record(document, self.database.dependencies).ok_or(UNSUPPORTED)?;
         if let Some(Value::List { items, .. }) = record.body.properties_mut().get_mut("deps") {
             items.retain(|item| item.object().is_none_or(|h| !erased.contains(&h)));
-            items.extend(new_dependencies.iter().map(|dependency| Value::Object {
+            items.extend(self.new_dependencies.iter().map(|dependency| Value::Object {
                 kind: 3,
                 target: Ref::new(*dependency, 3),
             }));
         }
         store(document, &record);
-        if !new_objects.is_empty() {
-            let mut record = read_record(document, database.constraints).ok_or(UNSUPPORTED)?;
+        if !self.new_objects.is_empty() {
+            let mut record = read_record(document, self.database.constraints).ok_or(UNSUPPORTED)?;
             let Body::ConstraintManager {
                 counts, children, ..
             } = &mut record.body
@@ -2030,13 +2166,31 @@ impl Setup {
                 return Err(UNSUPPORTED);
             };
             let at = usize::try_from(counts[1]).map_err(|_| UNSUPPORTED)?;
-            for (k, object) in new_objects.iter().enumerate() {
+            for (k, object) in self.new_objects.iter().enumerate() {
                 children.insert((at + k).min(children.len()), Ref::new(*object, 3));
             }
-            counts[1] += new_objects.len() as i32;
+            counts[1] += self.new_objects.len() as i32;
             store(document, &record);
         }
         Ok(())
+    }
+}
+
+fn handles(properties: &Properties, name: &str) -> Vec<Handle> {
+    properties
+        .get(name)
+        .and_then(Value::items)
+        .map(|items| items.iter().filter_map(Value::object).collect())
+        .unwrap_or_default()
+}
+
+fn variable_of(document: &Document, handle: Handle) -> Option<&AssocVariable> {
+    match document.objects.get(&handle) {
+        Some(ObjectType::Associative(AssociativeObject {
+            data: AssociativeData::Variable(variable),
+            ..
+        })) => Some(variable),
+        _ => None,
     }
 }
 
@@ -2139,6 +2293,7 @@ fn variable_reactor(
 }
 
 /// The type numbers of BricsCAD's classes in this drawing.
+#[derive(Clone, Copy)]
 struct Types {
     feature_manager: u16,
     feature: u16,
@@ -2198,6 +2353,7 @@ impl Types {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Database {
     features: Handle,
     dependencies: Handle,

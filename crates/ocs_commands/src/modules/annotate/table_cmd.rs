@@ -514,6 +514,11 @@ fn keyword(input: &str, word: &str) -> bool {
     !input.is_empty() && word.starts_with(&input.to_ascii_uppercase())
 }
 
+/// A wrong answer: the message is shown and the prompt asked again.
+fn error(message: &str) -> Option<CmdResult> {
+    Some(CmdResult::ReportError(t!(message).into_owned()))
+}
+
 impl TableCommand {
     fn new(
         command: &'static str,
@@ -874,6 +879,153 @@ impl TableCommand {
         }
     }
 
+    /// The answer to the number of columns or data rows.
+    fn on_count_text(&mut self, input: &str) -> Option<CmdResult> {
+        let columns = self.step == Step::Columns;
+        let value = if input.is_empty() {
+            Some(if columns {
+                self.columns.unwrap_or(1)
+            } else {
+                session().data_rows
+            })
+        } else if keyword(input, "AUTO") {
+            None
+        } else if columns && keyword(input, "STYLE") {
+            // The current style's starting table, else the first
+            // style that has one.
+            let current = self
+                .style
+                .as_ref()
+                .filter(|choice| choice.template.is_some())
+                .cloned()
+                .or_else(|| self.template_styles().next().cloned());
+            let Some(choice) = current else {
+                return Some(CmdResult::Measurement(
+                    t!("There are no table styles containing tables.  Add a table to a table style by using the TABLESTYLE command.").into_owned(),
+                ));
+            };
+            self.template_style = Some(choice);
+            self.step = Step::FromStyle;
+            return Some(CmdResult::NeedPoint);
+        } else if columns && keyword(input, "LINK") {
+            if self.links.is_empty() {
+                return Some(CmdResult::Measurement(format!(
+                    "{}\n{}",
+                    t!("No data links exist in the current drawing."),
+                    t!("To create a data link use the DATALINK command.")
+                )));
+            }
+            self.step = Step::LinkName;
+            return Some(CmdResult::NeedPoint);
+        } else {
+            match parse_count(input) {
+                Count::Value(value) => Some(value),
+                Count::NotPositive => return error("Value must be positive and nonzero."),
+                Count::Invalid => {
+                    return error("Requires a positive nonzero integer or option keyword.")
+                }
+            }
+        };
+        if columns {
+            self.columns = value;
+            self.step = Step::Rows;
+        } else {
+            self.data_rows = value;
+            self.step = self.after_counts();
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
+    /// The answer to one of the prompts of a table made from its style's
+    /// starting table.
+    fn on_template_text(&mut self, input: &str) -> Option<CmdResult> {
+        match self.step {
+            Step::FromStyle => {
+                if keyword(input, "STYLE") {
+                    self.step = Step::FromStyleName;
+                } else if keyword(input, "ROWS") {
+                    self.step = Step::FromStyleRows;
+                } else if keyword(input, "COLUMNS") {
+                    self.step = Step::FromStyleColumns;
+                } else if keyword(input, "OPTIONS") {
+                    self.step = Step::FromStyleOptions;
+                } else {
+                    return error("Point or option keyword required.");
+                }
+            }
+            Step::FromStyleName => {
+                if input == "?" {
+                    let names: Vec<&str> = self
+                        .template_styles()
+                        .map(|choice| choice.name.as_str())
+                        .collect();
+                    return Some(CmdResult::ReportMeasurement(format!(
+                        "{}\n-----------------\n{}",
+                        t!("Table Style Name"),
+                        names.join("\n")
+                    )));
+                }
+                if !input.is_empty() {
+                    let Some(choice) = self
+                        .template_styles()
+                        .find(|choice| choice.name.eq_ignore_ascii_case(input))
+                        .cloned()
+                    else {
+                        return error("Table style does not contain a table.");
+                    };
+                    self.template_style = Some(choice);
+                }
+                self.step = Step::FromStyle;
+            }
+            Step::FromStyleRows | Step::FromStyleColumns => {
+                if !input.is_empty() {
+                    let value = match parse_count(input) {
+                        Count::Value(value) => value,
+                        Count::NotPositive => return error("Value must be positive and nonzero."),
+                        Count::Invalid => return error("Requires a positive nonzero integer."),
+                    };
+                    if self.step == Step::FromStyleRows {
+                        self.extra_rows = value;
+                    } else {
+                        self.extra_columns = value;
+                    }
+                }
+                self.step = Step::FromStyle;
+            }
+            Step::FromStyleOptions => {
+                if input.is_empty() {
+                    self.step = Step::FromStyle;
+                    return Some(CmdResult::NeedPoint);
+                }
+                let upper = input.to_ascii_uppercase();
+                let picked = TEMPLATE_OPTION_KEYS.iter().position(|(key, word, _)| {
+                    upper == *key || (upper.len() > 1 && word.starts_with(&upper))
+                });
+                match picked {
+                    Some(index) => self.step = Step::FromStyleOption(index),
+                    None => return error("Invalid option keyword."),
+                }
+            }
+            Step::FromStyleOption(index) => {
+                let value = if input.is_empty() {
+                    None
+                } else if keyword(input, "YES") {
+                    Some(true)
+                } else if keyword(input, "NO") {
+                    Some(false)
+                } else {
+                    return error("Invalid option keyword.");
+                };
+                if let Some(value) = value {
+                    *template_option(&mut template_options(), index) = value;
+                }
+                self.step = Step::FromStyleOptions;
+            }
+            _ => return None,
+        }
+        Some(CmdResult::NeedPoint)
+    }
+
     /// Back to where the Style, Width or Height option was chosen.
     fn back(window: bool) -> Step {
         if window {
@@ -1026,62 +1178,8 @@ impl CadCommand for TableCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let input = text.trim();
-        let error = |message: &str| Some(CmdResult::ReportError(t!(message).into_owned()));
         match self.step {
-            Step::Columns | Step::Rows => {
-                let columns = self.step == Step::Columns;
-                let value = if input.is_empty() {
-                    Some(if columns {
-                        self.columns.unwrap_or(1)
-                    } else {
-                        session().data_rows
-                    })
-                } else if keyword(input, "AUTO") {
-                    None
-                } else if columns && keyword(input, "STYLE") {
-                    // The current style's starting table, else the first
-                    // style that has one.
-                    let current = self
-                        .style
-                        .as_ref()
-                        .filter(|choice| choice.template.is_some())
-                        .cloned()
-                        .or_else(|| self.template_styles().next().cloned());
-                    let Some(choice) = current else {
-                        return Some(CmdResult::Measurement(
-                            t!("There are no table styles containing tables.  Add a table to a table style by using the TABLESTYLE command.").into_owned(),
-                        ));
-                    };
-                    self.template_style = Some(choice);
-                    self.step = Step::FromStyle;
-                    return Some(CmdResult::NeedPoint);
-                } else if columns && keyword(input, "LINK") {
-                    if self.links.is_empty() {
-                        return Some(CmdResult::Measurement(format!(
-                            "{}\n{}",
-                            t!("No data links exist in the current drawing."),
-                            t!("To create a data link use the DATALINK command.")
-                        )));
-                    }
-                    self.step = Step::LinkName;
-                    return Some(CmdResult::NeedPoint);
-                } else {
-                    match parse_count(input) {
-                        Count::Value(value) => Some(value),
-                        Count::NotPositive => return error("Value must be positive and nonzero."),
-                        Count::Invalid => {
-                            return error("Requires a positive nonzero integer or option keyword.")
-                        }
-                    }
-                };
-                if columns {
-                    self.columns = value;
-                    self.step = Step::Rows;
-                } else {
-                    self.data_rows = value;
-                    self.step = self.after_counts();
-                }
-            }
+            Step::Columns | Step::Rows => return self.on_count_text(input),
             Step::Insertion | Step::FirstCorner => {
                 let window = self.step == Step::FirstCorner;
                 let options = self.placement_options();
@@ -1133,87 +1231,12 @@ impl CadCommand for TableCommand {
                 }
                 self.step = Self::back(window);
             }
-            Step::FromStyle => {
-                if keyword(input, "STYLE") {
-                    self.step = Step::FromStyleName;
-                } else if keyword(input, "ROWS") {
-                    self.step = Step::FromStyleRows;
-                } else if keyword(input, "COLUMNS") {
-                    self.step = Step::FromStyleColumns;
-                } else if keyword(input, "OPTIONS") {
-                    self.step = Step::FromStyleOptions;
-                } else {
-                    return error("Point or option keyword required.");
-                }
-            }
-            Step::FromStyleName => {
-                if input == "?" {
-                    let names: Vec<&str> = self
-                        .template_styles()
-                        .map(|choice| choice.name.as_str())
-                        .collect();
-                    return Some(CmdResult::ReportMeasurement(format!(
-                        "{}\n-----------------\n{}",
-                        t!("Table Style Name"),
-                        names.join("\n")
-                    )));
-                }
-                if !input.is_empty() {
-                    let Some(choice) = self
-                        .template_styles()
-                        .find(|choice| choice.name.eq_ignore_ascii_case(input))
-                        .cloned()
-                    else {
-                        return error("Table style does not contain a table.");
-                    };
-                    self.template_style = Some(choice);
-                }
-                self.step = Step::FromStyle;
-            }
-            Step::FromStyleRows | Step::FromStyleColumns => {
-                if !input.is_empty() {
-                    let value = match parse_count(input) {
-                        Count::Value(value) => value,
-                        Count::NotPositive => return error("Value must be positive and nonzero."),
-                        Count::Invalid => return error("Requires a positive nonzero integer."),
-                    };
-                    if self.step == Step::FromStyleRows {
-                        self.extra_rows = value;
-                    } else {
-                        self.extra_columns = value;
-                    }
-                }
-                self.step = Step::FromStyle;
-            }
-            Step::FromStyleOptions => {
-                if input.is_empty() {
-                    self.step = Step::FromStyle;
-                    return Some(CmdResult::NeedPoint);
-                }
-                let upper = input.to_ascii_uppercase();
-                let picked = TEMPLATE_OPTION_KEYS.iter().position(|(key, word, _)| {
-                    upper == *key || (upper.len() > 1 && word.starts_with(&upper))
-                });
-                match picked {
-                    Some(index) => self.step = Step::FromStyleOption(index),
-                    None => return error("Invalid option keyword."),
-                }
-            }
-            Step::FromStyleOption(index) => {
-                let value = if input.is_empty() {
-                    None
-                } else if keyword(input, "YES") {
-                    Some(true)
-                } else if keyword(input, "NO") {
-                    Some(false)
-                } else {
-                    return error("Invalid option keyword.");
-                };
-                if let Some(value) = value {
-                    *template_option(&mut template_options(), index) = value;
-                }
-                self.step = Step::FromStyleOptions;
-            }
+            Step::FromStyle
+            | Step::FromStyleName
+            | Step::FromStyleRows
+            | Step::FromStyleColumns
+            | Step::FromStyleOptions
+            | Step::FromStyleOption(_) => return self.on_template_text(input),
             Step::LinkName => {
                 if input == "?" {
                     let names: Vec<&str> =
@@ -1282,6 +1305,16 @@ impl CadCommand for TableCommand {
             Step::SecondCorner(first) => Some(self.preview_grid(first, Some(point))),
             _ => None,
         }
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for TableCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::SecondCorner(_))
     }
 }
 

@@ -287,6 +287,110 @@ pub(super) fn refresh_media(row: &mut ocs_save::ExternalReferenceRow) {
     }
 }
 
+/// What a drawing that references itself directly shows: nothing.
+fn interrupted_root(source: &ParsedXrefSource) -> PreparedXrefClosure {
+    let mut display = source.document.clone();
+    let owned: Vec<_> = display.entities().map(|e| e.common().handle).collect();
+    for h in owned {
+        display.remove_entity(h);
+    }
+    // No recursively named definitions from the repeated root may escape.
+    let names: Vec<_> = display
+        .block_records
+        .iter()
+        .filter(|r| !r.is_layout())
+        .map(|r| r.name.clone())
+        .collect();
+    for name in names {
+        let _ = display.block_records.remove(&name);
+    }
+    PreparedXrefClosure {
+        document: display,
+        rows: Vec::new(),
+        diagnostics: vec![
+            "Circular XREF: direct self-reference interrupted for this session".into(),
+        ],
+    }
+}
+
+/// The row of one referenced drawing before it is looked for.
+fn drawing_row(frame: &Frame, edge: &XrefEdge, key: u64) -> ocs_save::ExternalReferenceRow {
+    let source_id = edge.source.as_ref().map_or(edge.handle.value(), |s| s.id.0);
+    ocs_save::ExternalReferenceRow {
+        kind: ocs_save::ExternalReferenceKind::Drawing,
+        key,
+        parent_key: frame.key,
+        name: edge.name.clone(),
+        locator: edge.locator.clone(),
+        found_at: None,
+        status: "NotFound".into(),
+        diagnostic: None,
+        overlay: false,
+        owner_resource: match frame.id {
+            XrefResourceId::Browser(id) => Some(id),
+            _ => None,
+        },
+        source_id,
+    }
+}
+
+/// How a row names the file that it found.
+fn found_at(id: XrefResourceId) -> String {
+    match id {
+        XrefResourceId::Desktop(path) => path,
+        XrefResourceId::Browser(id) => format!("resource:{id}"),
+    }
+}
+
+fn circular_reason(stack: &[Frame], edge: &XrefEdge) -> String {
+    format!(
+        "Circular XREF: {} -> {} interrupted for this session",
+        stack
+            .iter()
+            .map(|f| f
+                .source
+                .path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("root"))
+            .collect::<Vec<_>>()
+            .join(" -> "),
+        edge.name
+    )
+}
+
+/// An error when the file changed in a way that moves or scales the reference; a
+/// message when it is only another drawing now.
+fn check_same_source(
+    edge: &XrefEdge,
+    child: &ParsedXrefSource,
+    diagnostics: &mut Vec<String>,
+) -> Result<(), String> {
+    if let (Some(expected), Some(actual)) = (&edge.source, &child.content) {
+        if expected.source.format() != actual.format()
+            || expected.source.base_point() != actual.base_point()
+            || expected
+                .source
+                .insertion_unit()
+                .is_some_and(|unit| Some(unit) != actual.insertion_unit())
+        {
+            return Err(format!("XREF {}: source format, base point or insertion unit changed; reassess placement and scale", edge.name));
+        }
+        if expected
+            .source
+            .fingerprint_guid()
+            .zip(actual.fingerprint_guid())
+            .is_some_and(|(a, b)| a != b)
+        {
+            diagnostics.push(format!(
+                "XREF {}: source FingerprintGUID changed",
+                edge.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn prepare_session_closure(
     id: XrefResourceId,
     source: Arc<ParsedXrefSource>,
@@ -298,28 +402,7 @@ fn prepare_session_closure(
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
     if ancestors.contains(&id) {
-        let mut display = source.document.clone();
-        let owned: Vec<_> = display.entities().map(|e| e.common().handle).collect();
-        for h in owned {
-            display.remove_entity(h);
-        }
-        // No recursively named definitions from the repeated root may escape.
-        let names: Vec<_> = display
-            .block_records
-            .iter()
-            .filter(|r| !r.is_layout())
-            .map(|r| r.name.clone())
-            .collect();
-        for name in names {
-            let _ = display.block_records.remove(&name);
-        }
-        return Ok(PreparedXrefClosure {
-            document: display,
-            rows,
-            diagnostics: vec![
-                "Circular XREF: direct self-reference interrupted for this session".into(),
-            ],
-        });
+        return Ok(interrupted_root(&source));
     }
     let mut display = source.document.clone();
     prepare_media(&mut rows, &mut display, &source.path, key, &id, hidden);
@@ -347,32 +430,13 @@ fn prepare_session_closure(
                 continue;
             }
             let key = child_key(frame.key, &edge.name, &edge.locator);
-            let source_id = edge.source.as_ref().map_or(edge.handle.value(), |s| s.id.0);
-            let mut row = ocs_save::ExternalReferenceRow {
-                kind: ocs_save::ExternalReferenceKind::Drawing,
-                key,
-                parent_key: frame.key,
-                name: edge.name.clone(),
-                locator: edge.locator.clone(),
-                found_at: None,
-                status: "NotFound".into(),
-                diagnostic: None,
-                overlay: false,
-                owner_resource: match frame.id {
-                    XrefResourceId::Browser(id) => Some(id),
-                    _ => None,
-                },
-                source_id,
-            };
+            let mut row = drawing_row(frame, &edge, key);
             if !edge.placed {
                 row.status = "Unreferenced".into();
                 row.found_at = access
                     .resolve(&frame.id, &frame.source, &edge)
                     .ok()
-                    .map(|id| match id {
-                        XrefResourceId::Desktop(path) => path,
-                        XrefResourceId::Browser(id) => format!("resource:{id}"),
-                    });
+                    .map(found_at);
                 rows.push(row);
                 continue;
             }
@@ -390,25 +454,9 @@ fn prepare_session_closure(
                     continue;
                 }
             };
-            row.found_at = Some(match &child_id {
-                XrefResourceId::Desktop(path) => path.clone(),
-                XrefResourceId::Browser(id) => format!("resource:{id}"),
-            });
+            row.found_at = Some(found_at(child_id.clone()));
             if active.contains(&child_id) {
-                let reason = format!(
-                    "Circular XREF: {} -> {} interrupted for this session",
-                    stack
-                        .iter()
-                        .map(|f| f
-                            .source
-                            .path
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("root"))
-                        .collect::<Vec<_>>()
-                        .join(" -> "),
-                    edge.name
-                );
+                let reason = circular_reason(&stack, &edge);
                 row.status = "Circular".into();
                 row.diagnostic = Some(reason.clone());
                 diagnostics.push(reason);
@@ -428,28 +476,7 @@ fn prepare_session_closure(
                 }
             };
             access.remember(&frame.source, &edge, &child_id, &child);
-            if let (Some(expected), Some(actual)) = (&edge.source, &child.content) {
-                if expected.source.format() != actual.format()
-                    || expected.source.base_point() != actual.base_point()
-                    || expected
-                        .source
-                        .insertion_unit()
-                        .is_some_and(|unit| Some(unit) != actual.insertion_unit())
-                {
-                    return Err(format!("XREF {}: source format, base point or insertion unit changed; reassess placement and scale", edge.name));
-                }
-                if expected
-                    .source
-                    .fingerprint_guid()
-                    .zip(actual.fingerprint_guid())
-                    .is_some_and(|(a, b)| a != b)
-                {
-                    diagnostics.push(format!(
-                        "XREF {}: source FingerprintGUID changed",
-                        edge.name
-                    ));
-                }
-            }
+            check_same_source(&edge, &child, &mut diagnostics)?;
             row.status = if child.unavailable { "Stale" } else { "Loaded" }.into();
             if child.unavailable {
                 let reason = format!(
@@ -473,10 +500,19 @@ fn prepare_session_closure(
                 incoming: Some(edge),
             });
         } else {
-            let finished = stack.pop().unwrap();
+            let Some(finished) = stack.pop() else {
+                return Err("XREF traversal lost its root".into());
+            };
             active.pop();
+            // Only the root has no incoming edge, and it is the last to finish.
+            let Some(edge) = finished.incoming else {
+                return Ok(PreparedXrefClosure {
+                    document: finished.display,
+                    rows,
+                    diagnostics,
+                });
+            };
             if let Some(parent) = stack.last_mut() {
-                let edge = finished.incoming.unwrap();
                 merge_xref_display_block(
                     &mut parent.display,
                     &edge.name,
@@ -484,12 +520,6 @@ fn prepare_session_closure(
                     finished.display,
                 );
                 display_definition(&mut parent.display, edge.handle);
-            } else {
-                return Ok(PreparedXrefClosure {
-                    document: finished.display,
-                    rows,
-                    diagnostics,
-                });
             }
         }
     }

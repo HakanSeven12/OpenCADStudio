@@ -4,6 +4,17 @@ use super::entities::fill_scripted_hatch;
 use super::validation::{block_nests, validated_layer_name, validated_symbol_name};
 use super::*;
 
+/// The geometry a plugin gives for a new alignment.
+struct AlignmentGeometry {
+    start_station: f64,
+    vertices: Vec<[f64; 2]>,
+    /// A point on the arc the first vertex starts with.
+    first_arc: Option<[f64; 2]>,
+    /// One per inner vertex.
+    curves: Vec<ocs_plugin_api::host::CivilAlignmentCurve>,
+    equations: Vec<ocs_plugin_api::host::CivilStationEquation>,
+}
+
 impl<'a> HostSession<'a> {
     pub fn add_layer(&mut self, config: ocs_plugin_api::host::LayerConfig) -> Option<Handle> {
         let trimmed = config.name.trim();
@@ -65,160 +76,15 @@ impl<'a> HostSession<'a> {
         operation: ocs_plugin_api::host::TableOperation,
     ) -> Result<Handle, String> {
         use ocs_plugin_api::host::TableOperation;
-        let layer_handle = |doc: &Document, name: &str| -> Result<Handle, String> {
-            doc.layers
-                .get(name)
-                .map(|layer| layer.handle)
-                .ok_or_else(|| format!("layer {name:?} does not exist"))
-        };
-        let protected = |name: &str| {
-            let name = name.trim();
-            name == "0" || name.eq_ignore_ascii_case("Defpoints")
-        };
-        let same_name = |a: &str, b: &str| a.trim().to_uppercase() == b.trim().to_uppercase();
-        let check_color = |color: &document::types::Color| match color {
-            document::types::Color::ByLayer
-            | document::types::Color::ByBlock
-            | document::types::Color::None => {
-                Err("a layer color must be an index 1-255 or an RGB value".to_owned())
-            }
-            document::types::Color::Index(0) => Err("a layer color index must be 1-255".to_owned()),
-            _ => Ok(()),
-        };
-        let check_config = |config: &ocs_plugin_api::host::LayerConfig| -> Result<(), String> {
-            if let Some(color) = &config.color {
-                check_color(color)?;
-            }
-            if let Some(document::types::LineWeight::Value(value)) = config.lineweight {
-                if !(0..=211).contains(&value) {
-                    return Err(
-                        "a layer lineweight must be between 0 and 211 (1/100 mm)".to_owned()
-                    );
-                }
-            }
-            Ok(())
-        };
         match operation {
-            TableOperation::LayerCreate { config } => {
-                let name = validated_layer_name(&config.name)?;
-                if self.document().layers.contains(&name) {
-                    return Err(format!("layer {name:?} already exists"));
-                }
-                check_config(&config)?;
-                if let Some(linetype) = &config.linetype {
-                    if resolve_linetype(self.document_mut(), linetype).is_none() {
-                        return Err(format!(
-                            "linetype {linetype:?} does not exist in this drawing"
-                        ));
-                    }
-                }
-                self.push_undo("Create layer");
-                let config = ocs_plugin_api::host::LayerConfig { name, ..config };
-                self.add_layer(config)
-                    .ok_or_else(|| "the layer could not be created".to_owned())
-            }
-            TableOperation::LayerModify { config } => {
-                let name = config.name.trim().to_owned();
-                let handle = layer_handle(self.document(), &name)?;
-                if config.color.is_none()
-                    && config.linetype.is_none()
-                    && config.lineweight.is_none()
-                    && config.off.is_none()
-                    && config.frozen.is_none()
-                    && config.locked.is_none()
-                    && config.plottable.is_none()
-                    && config.transparency.is_none()
-                    && config.description.is_none()
-                {
-                    return Err("no layer properties to change".to_owned());
-                }
-                check_config(&config)?;
-                if config.frozen == Some(true)
-                    && same_name(&self.document().header.current_layer_name, &name)
-                {
-                    return Err("the current layer cannot be frozen".to_owned());
-                }
-                if let Some(linetype) = &config.linetype {
-                    if resolve_linetype(self.document_mut(), linetype).is_none() {
-                        return Err(format!(
-                            "linetype {linetype:?} does not exist in this drawing"
-                        ));
-                    }
-                }
-                self.push_undo("Modify layer");
-                if self.modify_layer(config) {
-                    Ok(handle)
-                } else {
-                    Err("the layer could not be changed".to_owned())
-                }
-            }
-            TableOperation::LayerRename { from, to } => {
-                let handle = layer_handle(self.document(), from.trim())?;
-                if protected(&from) {
-                    return Err(format!("layer {:?} cannot be renamed", from.trim()));
-                }
-                let to = validated_layer_name(&to)?;
-                if from.trim() == to {
-                    return Err("the new layer name is the same as the current one".to_owned());
-                }
-                if !same_name(&from, &to) && self.document().layers.contains(&to) {
-                    return Err(format!("layer {to:?} already exists"));
-                }
-                self.push_undo("Rename layer");
-                if !self.app.tabs[self.tab].rename_layer(from.trim(), &to) {
-                    return Err("the layer could not be renamed".to_owned());
-                }
-                self.finish_layer_change(&[from.trim().to_owned(), to]);
-                Ok(handle)
-            }
+            TableOperation::LayerCreate { config } => self.layer_create(config),
+            TableOperation::LayerModify { config } => self.layer_modify(config),
+            TableOperation::LayerRename { from, to } => self.layer_rename(&from, &to),
             TableOperation::LayerDelete {
                 name,
                 erase_objects,
-            } => {
-                let name = name.trim().to_owned();
-                let handle = layer_handle(self.document(), &name)?;
-                if protected(&name) {
-                    return Err(format!("layer {name:?} cannot be deleted"));
-                }
-                if same_name(&self.document().header.current_layer_name, &name) {
-                    return Err("the current layer cannot be deleted".to_owned());
-                }
-                if name.contains('|') {
-                    return Err("an externally referenced layer cannot be deleted".to_owned());
-                }
-                let key = name.to_uppercase();
-                let on_layer: Vec<Handle> = self
-                    .document()
-                    .entities()
-                    .filter(|entity| entity.common().layer.to_uppercase() == key)
-                    .map(|entity| entity.common().handle)
-                    .collect();
-                if !on_layer.is_empty() && !erase_objects {
-                    return Err(format!(
-                        "layer {name:?} still holds {} object(s); pass erase_objects=True to erase them with the layer",
-                        on_layer.len()
-                    ));
-                }
-                self.push_undo("Delete layer");
-                self.document_mut().layers.remove(&name);
-                if !on_layer.is_empty() {
-                    self.erase_entities_recording_designations(&on_layer);
-                }
-                self.finish_layer_change(&[name]);
-                Ok(handle)
-            }
-            TableOperation::LayerSetCurrent { name } => {
-                let name = name.trim().to_owned();
-                let handle = layer_handle(self.document(), &name)?;
-                let stored = self
-                    .document()
-                    .layers
-                    .get(&name)
-                    .map(|l| l.name.clone())
-                    .unwrap_or(name);
-                self.app.set_current_layer_name(self.tab, &stored)?;
-                Ok(handle)
-            }
+            } => self.layer_delete(&name, erase_objects),
+            TableOperation::LayerSetCurrent { name } => self.layer_set_current(&name),
             other @ (TableOperation::BlockCreate { .. }
             | TableOperation::BlockModify { .. }
             | TableOperation::BlockRename { .. }
@@ -257,27 +123,32 @@ impl<'a> HostSession<'a> {
             TableOperation::UcsCreate { name, origin, x_axis, y_axis } => {
                 self.ucs_create(&name, origin, x_axis, y_axis)
             }
-            TableOperation::AppIdCreate { name } => {
-                let name = validated_symbol_name(&name, "an application name")?;
-                if self.document().app_ids.contains(&name) {
-                    return Err(format!("application {name:?} is already registered"));
-                }
-                self.push_undo("Register application");
-                self.app.tabs[self.tab].scene.session.ensure_app_id(&name);
-                self.app.tabs[self.tab].dirty = true;
-                self.publish_document_view();
-                self.document()
-                    .app_ids
-                    .get(&name)
-                    .map(|app| app.handle)
-                    .ok_or_else(|| "the application could not be registered".to_owned())
-            }
+            TableOperation::AppIdCreate { name } => self.app_id_create(&name),
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }
             TableOperation::DrawingOpen { path, layout } => {
                 self.drawing_open(path.trim(), layout.as_deref())
             }
+            TableOperation::LayerViewportColor {
+                layers,
+                layout,
+                viewports,
+                except,
+                color,
+            } => self.layer_viewport_color(&layers, layout.as_deref(), &viewports, &except, color),
+            other => self.civil_operation(other),
+        }
+    }
+
+    /// The operations on civil objects and their styles; the rest are the
+    /// text and dimension style ones.
+    fn civil_operation(
+        &mut self,
+        operation: ocs_plugin_api::host::TableOperation,
+    ) -> Result<Handle, String> {
+        use ocs_plugin_api::host::TableOperation;
+        match operation {
             TableOperation::CivilPointStylesSet {
                 object,
                 style,
@@ -355,7 +226,10 @@ impl<'a> HostSession<'a> {
                 vertices,
                 first_arc,
                 curves,
-            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves, &[]),
+            } => {
+                let geometry = AlignmentGeometry { start_station, vertices, first_arc, curves, equations: Vec::new() };
+                self.civil_alignment_create(name, &layer, geometry)
+            }
             TableOperation::CivilAlignmentCreateWithEquations {
                 name,
                 layer,
@@ -364,7 +238,10 @@ impl<'a> HostSession<'a> {
                 first_arc,
                 curves,
                 equations,
-            } => self.civil_alignment_create(name, &layer, start_station, vertices, first_arc, &curves, &equations),
+            } => {
+                let geometry = AlignmentGeometry { start_station, vertices, first_arc, curves, equations };
+                self.civil_alignment_create(name, &layer, geometry)
+            }
             TableOperation::CivilProfileCreate {
                 alignment,
                 name,
@@ -372,15 +249,146 @@ impl<'a> HostSession<'a> {
                 pvis,
                 curves,
             } => self.civil_profile_create(alignment, &name, &layer, &pvis, &curves),
-            TableOperation::LayerViewportColor {
-                layers,
-                layout,
-                viewports,
-                except,
-                color,
-            } => self.layer_viewport_color(&layers, layout.as_deref(), &viewports, &except, color),
             other => self.style_operation(other),
         }
+    }
+
+    fn layer_create(&mut self, config: ocs_plugin_api::host::LayerConfig) -> Result<Handle, String> {
+        let name = validated_layer_name(&config.name)?;
+        if self.document().layers.contains(&name) {
+            return Err(format!("layer {name:?} already exists"));
+        }
+        check_layer_config(&config)?;
+        if let Some(linetype) = &config.linetype {
+            if resolve_linetype(self.document_mut(), linetype).is_none() {
+                return Err(format!(
+                    "linetype {linetype:?} does not exist in this drawing"
+                ));
+            }
+        }
+        self.push_undo("Create layer");
+        let config = ocs_plugin_api::host::LayerConfig { name, ..config };
+        self.add_layer(config)
+            .ok_or_else(|| "the layer could not be created".to_owned())
+    }
+
+    fn layer_modify(&mut self, config: ocs_plugin_api::host::LayerConfig) -> Result<Handle, String> {
+        let name = config.name.trim().to_owned();
+        let handle = layer_handle(self.document(), &name)?;
+        if config.color.is_none()
+            && config.linetype.is_none()
+            && config.lineweight.is_none()
+            && config.off.is_none()
+            && config.frozen.is_none()
+            && config.locked.is_none()
+            && config.plottable.is_none()
+            && config.transparency.is_none()
+            && config.description.is_none()
+        {
+            return Err("no layer properties to change".to_owned());
+        }
+        check_layer_config(&config)?;
+        if config.frozen == Some(true)
+            && same_layer_name(&self.document().header.current_layer_name, &name)
+        {
+            return Err("the current layer cannot be frozen".to_owned());
+        }
+        if let Some(linetype) = &config.linetype {
+            if resolve_linetype(self.document_mut(), linetype).is_none() {
+                return Err(format!(
+                    "linetype {linetype:?} does not exist in this drawing"
+                ));
+            }
+        }
+        self.push_undo("Modify layer");
+        if self.modify_layer(config) {
+            Ok(handle)
+        } else {
+            Err("the layer could not be changed".to_owned())
+        }
+    }
+
+    fn layer_rename(&mut self, from: &str, to: &str) -> Result<Handle, String> {
+        let handle = layer_handle(self.document(), from.trim())?;
+        if protected_layer(from) {
+            return Err(format!("layer {:?} cannot be renamed", from.trim()));
+        }
+        let to = validated_layer_name(to)?;
+        if from.trim() == to {
+            return Err("the new layer name is the same as the current one".to_owned());
+        }
+        if !same_layer_name(from, &to) && self.document().layers.contains(&to) {
+            return Err(format!("layer {to:?} already exists"));
+        }
+        self.push_undo("Rename layer");
+        if !self.app.tabs[self.tab].rename_layer(from.trim(), &to) {
+            return Err("the layer could not be renamed".to_owned());
+        }
+        self.finish_layer_change(&[from.trim().to_owned(), to]);
+        Ok(handle)
+    }
+
+    fn layer_delete(&mut self, name: &str, erase_objects: bool) -> Result<Handle, String> {
+        let name = name.trim().to_owned();
+        let handle = layer_handle(self.document(), &name)?;
+        if protected_layer(&name) {
+            return Err(format!("layer {name:?} cannot be deleted"));
+        }
+        if same_layer_name(&self.document().header.current_layer_name, &name) {
+            return Err("the current layer cannot be deleted".to_owned());
+        }
+        if name.contains('|') {
+            return Err("an externally referenced layer cannot be deleted".to_owned());
+        }
+        let key = name.to_uppercase();
+        let on_layer: Vec<Handle> = self
+            .document()
+            .entities()
+            .filter(|entity| entity.common().layer.to_uppercase() == key)
+            .map(|entity| entity.common().handle)
+            .collect();
+        if !on_layer.is_empty() && !erase_objects {
+            return Err(format!(
+                "layer {name:?} still holds {} object(s); pass erase_objects=True to erase them with the layer",
+                on_layer.len()
+            ));
+        }
+        self.push_undo("Delete layer");
+        self.document_mut().layers.remove(&name);
+        if !on_layer.is_empty() {
+            self.erase_entities_recording_designations(&on_layer);
+        }
+        self.finish_layer_change(&[name]);
+        Ok(handle)
+    }
+
+    fn layer_set_current(&mut self, name: &str) -> Result<Handle, String> {
+        let name = name.trim().to_owned();
+        let handle = layer_handle(self.document(), &name)?;
+        let stored = self
+            .document()
+            .layers
+            .get(&name)
+            .map(|l| l.name.clone())
+            .unwrap_or(name);
+        self.app.set_current_layer_name(self.tab, &stored)?;
+        Ok(handle)
+    }
+
+    fn app_id_create(&mut self, name: &str) -> Result<Handle, String> {
+        let name = validated_symbol_name(name, "an application name")?;
+        if self.document().app_ids.contains(&name) {
+            return Err(format!("application {name:?} is already registered"));
+        }
+        self.push_undo("Register application");
+        self.app.tabs[self.tab].scene.session.ensure_app_id(&name);
+        self.app.tabs[self.tab].dirty = true;
+        self.publish_document_view();
+        self.document()
+            .app_ids
+            .get(&name)
+            .map(|app| app.handle)
+            .ok_or_else(|| "the application could not be registered".to_owned())
     }
 
     /// Drive a real OCS command one step at a time (see
@@ -551,314 +559,330 @@ impl<'a> HostSession<'a> {
         &mut self,
         operation: ocs_plugin_api::host::TableOperation,
     ) -> Result<Handle, String> {
-        use document::objects::ObjectType;
         use ocs_plugin_api::host::TableOperation;
         if self.tab != self.app.active_tab {
             return Err(
                 "layout operations act on the active document; switch to it first".to_owned(),
             );
         }
-        let find = |doc: &Document, name: &str| -> Result<(String, Handle), String> {
-            doc.objects
-                .values()
-                .find_map(|object| match object {
-                    ObjectType::Layout(layout)
-                        if !layout.block_record.is_null()
-                            && layout.name.eq_ignore_ascii_case(name) =>
-                    {
-                        Some((layout.name.clone(), layout.handle))
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| format!("layout {name:?} does not exist"))
-        };
-        let names_taken = |app: &crate::app::OpenCADStudio, tab: usize, name: &str| {
-            app.tabs[tab]
-                .scene
-                .layout_names()
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(name))
-        };
         match operation {
-            TableOperation::LayoutCreate { name } => {
-                let name = validated_symbol_name(&name, "a layout name")?;
-                if names_taken(self.app, self.tab, &name) {
-                    return Err(format!("layout {name:?} already exists"));
-                }
-                self.push_undo("Create layout");
-                let handle = self
-                    .document_mut()
-                    .add_layout(&name)
-                    .map_err(|e| format!("the layout could not be created: {e}"))?;
-                let flags = i16::from(self.document().header.paper_space_linetype_scaling)
-                    | (i16::from(self.document().header.paper_space_limit_check) << 1);
-                let plot_style = self
-                    .app
-                    .plot_style_panel.active_plot_style
-                    .as_ref()
-                    .map(|style| style.name.clone())
-                    .unwrap_or_default();
-                for object in self.document_mut().objects.values_mut() {
-                    if let ObjectType::Layout(layout) = object {
-                        if layout.name == name {
-                            layout.flags = flags;
-                            crate::scene::apply_default_page_setup(layout, &plot_style);
-                            break;
-                        }
-                    }
-                }
-                self.app.tabs[self.tab].scene.ensure_sheet_viewport(&name);
-                self.finish_layout_change();
-                Ok(handle)
-            }
-            TableOperation::LayoutRename { from, to } => {
-                let (from, handle) = find(self.document(), from.trim())?;
-                if from.eq_ignore_ascii_case("Model") {
-                    return Err("the Model layout cannot be renamed".to_owned());
-                }
-                let to = validated_symbol_name(&to, "a layout name")?;
-                if to.eq_ignore_ascii_case("Model") {
-                    return Err("a layout cannot be named Model".to_owned());
-                }
-                if from.eq_ignore_ascii_case(&to) {
-                    return Err("the new layout name matches the current one (a case-only change is not supported)".to_owned());
-                }
-                if names_taken(self.app, self.tab, &to) {
-                    return Err(format!("layout {to:?} already exists"));
-                }
-                self.push_undo("Rename layout");
-                self.app.tabs[self.tab].scene.rename_layout(&from, &to);
-                // The layout dictionary is keyed by name; keep it in step.
-                let dict = self.document().header.acad_layout_dict_handle;
-                if let Some(ObjectType::Dictionary(dictionary)) =
-                    self.document_mut().objects.get_mut(&dict)
-                {
-                    for (key, _) in dictionary.entries.iter_mut() {
-                        if *key == from {
-                            *key = to.clone();
-                        }
-                    }
-                }
-                if self.app.tabs[self.tab].scene.session.current_layout == from {
-                    self.app.tabs[self.tab].scene.set_current_layout(to);
-                }
-                self.finish_layout_change();
-                Ok(handle)
-            }
-            TableOperation::LayoutDelete { name } => {
-                let (name, handle) = find(self.document(), name.trim())?;
-                if name.eq_ignore_ascii_case("Model") {
-                    return Err("the Model layout cannot be deleted".to_owned());
-                }
-                self.push_undo("Delete layout");
-                if self.app.tabs[self.tab].scene.session.current_layout == name {
-                    let _ = self.app.on_layout_switch("Model".to_owned());
-                }
-                if !self.app.tabs[self.tab].scene.delete_layout(&name) {
-                    return Err("the layout could not be deleted".to_owned());
-                }
-                self.finish_layout_change();
-                Ok(handle)
-            }
-            TableOperation::LayoutSetTabOrder { names } => {
-                let current: Vec<String> = self.app.tabs[self.tab]
-                    .scene
-                    .layout_names()
-                    .into_iter()
-                    .filter(|name| !name.eq_ignore_ascii_case("Model"))
-                    .collect();
-                let mut ordered = Vec::with_capacity(names.len());
-                for name in &names {
-                    let name = name.trim();
-                    let Some(found) = current.iter().find(|n| n.eq_ignore_ascii_case(name)) else {
-                        return Err(format!("layout {name:?} is not a paper-space layout"));
-                    };
-                    if ordered.contains(found) {
-                        return Err(format!("layout {found:?} is listed twice"));
-                    }
-                    ordered.push(found.clone());
-                }
-                if let Some(missing) = current.iter().find(|n| !ordered.contains(n)) {
-                    return Err(format!(
-                        "the order must list every paper-space layout; {missing:?} is missing"
-                    ));
-                }
-                if ordered == current {
-                    return Ok(Handle::NULL);
-                }
-                self.push_undo("Layout order");
-                self.app.tabs[self.tab].scene.set_layout_tab_order(&ordered);
-                self.finish_layout_change();
-                Ok(Handle::NULL)
-            }
-            TableOperation::LayoutSetCurrent { name } => {
-                let name = name.trim();
-                if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
-                    pending.switched_layout = true;
-                }
-                if name.eq_ignore_ascii_case("Model") {
-                    let _ = self.app.on_layout_switch("Model".to_owned());
-                    return Ok(Handle::NULL);
-                }
-                let (name, handle) = find(self.document(), name)?;
-                let _ = self.app.on_layout_switch(name);
-                self.publish_document_view();
-                Ok(handle)
-            }
+            TableOperation::LayoutCreate { name } => self.layout_create(&name),
+            TableOperation::LayoutRename { from, to } => self.layout_rename(&from, &to),
+            TableOperation::LayoutDelete { name } => self.layout_delete(&name),
+            TableOperation::LayoutSetTabOrder { names } => self.layout_set_tab_order(&names),
+            TableOperation::LayoutSetCurrent { name } => self.layout_set_current(&name),
             TableOperation::LayoutSetPlotSettings {
                 name,
                 texts,
                 reals,
                 ints,
-            } => {
-                let (name, handle) = find(self.document(), name.trim())?;
-                let layout = self
-                    .document()
-                    .objects
-                    .values()
-                    .find_map(|object| match object {
-                        ObjectType::Layout(layout) if layout.name == name => Some(layout),
-                        _ => None,
-                    })
-                    .ok_or_else(|| format!("layout '{name}' not found"))?;
-                let mut edited = layout.as_ref().clone();
-                ocs_plugin_api::host::apply_layout_plot_settings(&mut edited, &texts, &reals, &ints)?;
-                if edited == **layout {
-                    return Ok(handle);
-                }
-                // The DXF writer repeats the plot groups a layout was read with.
-                edited.raw_plot_settings_codes = None;
-                self.push_undo("Layout page setup");
-                for object in self.document_mut().objects.values_mut() {
-                    if let ObjectType::Layout(layout) = object {
-                        if layout.name == name {
-                            **layout = edited;
-                            break;
-                        }
-                    }
-                }
-                // A page set on a never-opened layout opens it, as PAGESETUP does.
-                let scene = &mut self.app.tabs[self.tab].scene;
-                if scene.layout_setup.unopened_layouts.remove(&name) {
-                    scene.initialize_layout_default_viewport(&name);
-                }
-                self.app.tabs[self.tab]
-                    .scene
-                    .invalidate_display_plot_style();
-                self.finish_layout_change();
-                Ok(handle)
-            }
+            } => self.layout_set_plot_settings(&name, &texts, &reals, &ints),
             TableOperation::LayoutSetPage {
                 name,
                 paper_size,
                 rotation,
                 scale,
-            } => {
-                let (name, handle) = find(self.document(), name.trim())?;
-                if name.eq_ignore_ascii_case("Model") {
-                    return Err("the Model layout has no sheet setup".to_owned());
-                }
-                if paper_size.is_none() && rotation.is_none() && scale.is_none() {
-                    return Err("no page setup properties to change".to_owned());
-                }
-                if let Some([width, height]) = paper_size {
-                    if !(width.is_finite()
-                        && height.is_finite()
-                        && width > 0.0
-                        && height > 0.0
-                        && width <= 100_000.0
-                        && height <= 100_000.0)
-                    {
-                        return Err(
-                            "the paper size must be positive and at most 100000 mm each way"
-                                .to_owned(),
-                        );
-                    }
-                }
-                let rotation_code = match rotation {
-                    None => None,
-                    Some(0) => Some(document::objects::PlotRotation::None),
-                    Some(90) => Some(document::objects::PlotRotation::Degrees90),
-                    Some(180) => Some(document::objects::PlotRotation::Degrees180),
-                    Some(270) => Some(document::objects::PlotRotation::Degrees270),
-                    Some(_) => {
-                        return Err(
-                            "the plot rotation must be 0, 90, 180 or 270 degrees".to_owned()
-                        );
-                    }
-                };
-                if let Some([numerator, denominator]) = scale {
-                    if !(numerator.is_finite()
-                        && denominator.is_finite()
-                        && numerator > 0.0
-                        && denominator > 0.0)
-                    {
-                        return Err(
-                            "the plot scale numerator and denominator must be positive".to_owned()
-                        );
-                    }
-                }
-                self.push_undo("Layout page setup");
-                for object in self.document_mut().objects.values_mut() {
-                    let ObjectType::Layout(layout) = object else {
-                        continue;
-                    };
-                    if layout.name != name {
-                        continue;
-                    }
-                    if let Some([width, height]) = paper_size {
-                        layout.paper_width = width;
-                        layout.paper_height = height;
-                        layout.paper_size = String::new();
-                        // A sheet set by size alone is printable to its edges,
-                        // also when a plot gave the earlier one margins.
-                        layout.plot_margin_left = 0.0;
-                        layout.plot_margin_bottom = 0.0;
-                        layout.plot_margin_right = 0.0;
-                        layout.plot_margin_top = 0.0;
-                        layout.plot_origin_x = 0.0;
-                        layout.plot_origin_y = 0.0;
-                    }
-                    if let Some(code) = rotation_code {
-                        layout.plot_rotation = code.to_code();
-                    }
-                    if let Some([numerator, denominator]) = scale {
-                        layout.plot_scale_numerator = numerator;
-                        layout.plot_scale_denominator = denominator;
-                        layout.plot_scale_factor = numerator / denominator;
-                        layout.plot_scale_type =
-                            document::objects::ScaledType::CustomScale.to_code();
-                        layout.plot_flags.use_standard_scale = false;
-                    }
-                    let quarter_turn = layout.plot_rotation
-                        == document::objects::PlotRotation::Degrees90.to_code()
-                        || layout.plot_rotation
-                            == document::objects::PlotRotation::Degrees270.to_code();
-                    let (x, y) = if quarter_turn {
-                        (layout.paper_height, layout.paper_width)
-                    } else {
-                        (layout.paper_width, layout.paper_height)
-                    };
-                    layout.min_limits = (0.0, 0.0);
-                    layout.max_limits = (x, y);
-                    layout.min_extents = (0.0, 0.0, 0.0);
-                    layout.max_extents = (x, y, 0.0);
-                    layout.raw_plot_settings_codes = None;
-                    break;
-                }
-                // A page set on a never-opened layout opens it, as PAGESETUP does.
-                let scene = &mut self.app.tabs[self.tab].scene;
-                if scene.layout_setup.unopened_layouts.remove(&name) {
-                    scene.initialize_layout_default_viewport(&name);
-                }
-                self.app.tabs[self.tab]
-                    .scene
-                    .invalidate_display_plot_style();
-                self.finish_layout_change();
-                Ok(handle)
-            }
+            } => self.layout_set_page(&name, paper_size, rotation, scale),
             _ => Err("unsupported table operation".to_owned()),
         }
+    }
+
+    fn layout_create(&mut self, name: &str) -> Result<Handle, String> {
+        use document::objects::ObjectType;
+        let name = validated_symbol_name(name, "a layout name")?;
+        if self.layout_name_taken(&name) {
+            return Err(format!("layout {name:?} already exists"));
+        }
+        self.push_undo("Create layout");
+        let handle = self
+            .document_mut()
+            .add_layout(&name)
+            .map_err(|e| format!("the layout could not be created: {e}"))?;
+        let flags = i16::from(self.document().header.paper_space_linetype_scaling)
+            | (i16::from(self.document().header.paper_space_limit_check) << 1);
+        let plot_style = self
+            .app
+            .plot_style_panel.active_plot_style
+            .as_ref()
+            .map(|style| style.name.clone())
+            .unwrap_or_default();
+        for object in self.document_mut().objects.values_mut() {
+            if let ObjectType::Layout(layout) = object {
+                if layout.name == name {
+                    layout.flags = flags;
+                    crate::scene::apply_default_page_setup(layout, &plot_style);
+                    break;
+                }
+            }
+        }
+        self.app.tabs[self.tab].scene.ensure_sheet_viewport(&name);
+        self.finish_layout_change();
+        Ok(handle)
+    }
+
+    fn layout_rename(&mut self, from: &str, to: &str) -> Result<Handle, String> {
+        use document::objects::ObjectType;
+        let (from, handle) = find_layout(self.document(), from.trim())?;
+        if from.eq_ignore_ascii_case("Model") {
+            return Err("the Model layout cannot be renamed".to_owned());
+        }
+        let to = validated_symbol_name(to, "a layout name")?;
+        if to.eq_ignore_ascii_case("Model") {
+            return Err("a layout cannot be named Model".to_owned());
+        }
+        if from.eq_ignore_ascii_case(&to) {
+            return Err("the new layout name matches the current one (a case-only change is not supported)".to_owned());
+        }
+        if self.layout_name_taken(&to) {
+            return Err(format!("layout {to:?} already exists"));
+        }
+        self.push_undo("Rename layout");
+        self.app.tabs[self.tab].scene.rename_layout(&from, &to);
+        // The layout dictionary is keyed by name; keep it in step.
+        let dict = self.document().header.acad_layout_dict_handle;
+        if let Some(ObjectType::Dictionary(dictionary)) =
+            self.document_mut().objects.get_mut(&dict)
+        {
+            for (key, _) in dictionary.entries.iter_mut() {
+                if *key == from {
+                    *key = to.clone();
+                }
+            }
+        }
+        if self.app.tabs[self.tab].scene.session.current_layout == from {
+            self.app.tabs[self.tab].scene.set_current_layout(to);
+        }
+        self.finish_layout_change();
+        Ok(handle)
+    }
+
+    fn layout_delete(&mut self, name: &str) -> Result<Handle, String> {
+        let (name, handle) = find_layout(self.document(), name.trim())?;
+        if name.eq_ignore_ascii_case("Model") {
+            return Err("the Model layout cannot be deleted".to_owned());
+        }
+        self.push_undo("Delete layout");
+        if self.app.tabs[self.tab].scene.session.current_layout == name {
+            let _ = self.app.on_layout_switch("Model".to_owned());
+        }
+        if !self.app.tabs[self.tab].scene.delete_layout(&name) {
+            return Err("the layout could not be deleted".to_owned());
+        }
+        self.finish_layout_change();
+        Ok(handle)
+    }
+
+    fn layout_set_tab_order(&mut self, names: &[String]) -> Result<Handle, String> {
+        let current: Vec<String> = self.app.tabs[self.tab]
+            .scene
+            .layout_names()
+            .into_iter()
+            .filter(|name| !name.eq_ignore_ascii_case("Model"))
+            .collect();
+        let mut ordered = Vec::with_capacity(names.len());
+        for name in names {
+            let name = name.trim();
+            let Some(found) = current.iter().find(|n| n.eq_ignore_ascii_case(name)) else {
+                return Err(format!("layout {name:?} is not a paper-space layout"));
+            };
+            if ordered.contains(found) {
+                return Err(format!("layout {found:?} is listed twice"));
+            }
+            ordered.push(found.clone());
+        }
+        if let Some(missing) = current.iter().find(|n| !ordered.contains(n)) {
+            return Err(format!(
+                "the order must list every paper-space layout; {missing:?} is missing"
+            ));
+        }
+        if ordered == current {
+            return Ok(Handle::NULL);
+        }
+        self.push_undo("Layout order");
+        self.app.tabs[self.tab].scene.set_layout_tab_order(&ordered);
+        self.finish_layout_change();
+        Ok(Handle::NULL)
+    }
+
+    fn layout_set_current(&mut self, name: &str) -> Result<Handle, String> {
+        let name = name.trim();
+        if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
+            pending.switched_layout = true;
+        }
+        if name.eq_ignore_ascii_case("Model") {
+            let _ = self.app.on_layout_switch("Model".to_owned());
+            return Ok(Handle::NULL);
+        }
+        let (name, handle) = find_layout(self.document(), name)?;
+        let _ = self.app.on_layout_switch(name);
+        self.publish_document_view();
+        Ok(handle)
+    }
+
+    fn layout_set_plot_settings(
+        &mut self,
+        name: &str,
+        texts: &[(i16, String)],
+        reals: &[(i16, f64)],
+        ints: &[(i16, i16)],
+    ) -> Result<Handle, String> {
+        use document::objects::ObjectType;
+        let (name, handle) = find_layout(self.document(), name.trim())?;
+        let layout = self
+            .document()
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::Layout(layout) if layout.name == name => Some(layout),
+                _ => None,
+            })
+            .ok_or_else(|| format!("layout '{name}' not found"))?;
+        let mut edited = layout.as_ref().clone();
+        ocs_plugin_api::host::apply_layout_plot_settings(&mut edited, texts, reals, ints)?;
+        if edited == **layout {
+            return Ok(handle);
+        }
+        // The DXF writer repeats the plot groups a layout was read with.
+        edited.raw_plot_settings_codes = None;
+        self.push_undo("Layout page setup");
+        for object in self.document_mut().objects.values_mut() {
+            if let ObjectType::Layout(layout) = object {
+                if layout.name == name {
+                    **layout = edited;
+                    break;
+                }
+            }
+        }
+        // A page set on a never-opened layout opens it, as PAGESETUP does.
+        let scene = &mut self.app.tabs[self.tab].scene;
+        if scene.layout_setup.unopened_layouts.remove(&name) {
+            scene.initialize_layout_default_viewport(&name);
+        }
+        self.app.tabs[self.tab]
+            .scene
+            .invalidate_display_plot_style();
+        self.finish_layout_change();
+        Ok(handle)
+    }
+
+    fn layout_set_page(
+        &mut self,
+        name: &str,
+        paper_size: Option<[f64; 2]>,
+        rotation: Option<u16>,
+        scale: Option<[f64; 2]>,
+    ) -> Result<Handle, String> {
+        use document::objects::ObjectType;
+        let (name, handle) = find_layout(self.document(), name.trim())?;
+        if name.eq_ignore_ascii_case("Model") {
+            return Err("the Model layout has no sheet setup".to_owned());
+        }
+        if paper_size.is_none() && rotation.is_none() && scale.is_none() {
+            return Err("no page setup properties to change".to_owned());
+        }
+        if let Some([width, height]) = paper_size {
+            if !(width.is_finite()
+                && height.is_finite()
+                && width > 0.0
+                && height > 0.0
+                && width <= 100_000.0
+                && height <= 100_000.0)
+            {
+                return Err(
+                    "the paper size must be positive and at most 100000 mm each way"
+                        .to_owned(),
+                );
+            }
+        }
+        let rotation_code = match rotation {
+            None => None,
+            Some(0) => Some(document::objects::PlotRotation::None),
+            Some(90) => Some(document::objects::PlotRotation::Degrees90),
+            Some(180) => Some(document::objects::PlotRotation::Degrees180),
+            Some(270) => Some(document::objects::PlotRotation::Degrees270),
+            Some(_) => {
+                return Err(
+                    "the plot rotation must be 0, 90, 180 or 270 degrees".to_owned()
+                );
+            }
+        };
+        if let Some([numerator, denominator]) = scale {
+            if !(numerator.is_finite()
+                && denominator.is_finite()
+                && numerator > 0.0
+                && denominator > 0.0)
+            {
+                return Err(
+                    "the plot scale numerator and denominator must be positive".to_owned()
+                );
+            }
+        }
+        self.push_undo("Layout page setup");
+        for object in self.document_mut().objects.values_mut() {
+            let ObjectType::Layout(layout) = object else {
+                continue;
+            };
+            if layout.name != name {
+                continue;
+            }
+            if let Some([width, height]) = paper_size {
+                layout.paper_width = width;
+                layout.paper_height = height;
+                layout.paper_size = String::new();
+                // A sheet set by size alone is printable to its edges,
+                // also when a plot gave the earlier one margins.
+                layout.plot_margin_left = 0.0;
+                layout.plot_margin_bottom = 0.0;
+                layout.plot_margin_right = 0.0;
+                layout.plot_margin_top = 0.0;
+                layout.plot_origin_x = 0.0;
+                layout.plot_origin_y = 0.0;
+            }
+            if let Some(code) = rotation_code {
+                layout.plot_rotation = code.to_code();
+            }
+            if let Some([numerator, denominator]) = scale {
+                layout.plot_scale_numerator = numerator;
+                layout.plot_scale_denominator = denominator;
+                layout.plot_scale_factor = numerator / denominator;
+                layout.plot_scale_type =
+                    document::objects::ScaledType::CustomScale.to_code();
+                layout.plot_flags.use_standard_scale = false;
+            }
+            let quarter_turn = layout.plot_rotation
+                == document::objects::PlotRotation::Degrees90.to_code()
+                || layout.plot_rotation
+                    == document::objects::PlotRotation::Degrees270.to_code();
+            let (x, y) = if quarter_turn {
+                (layout.paper_height, layout.paper_width)
+            } else {
+                (layout.paper_width, layout.paper_height)
+            };
+            layout.min_limits = (0.0, 0.0);
+            layout.max_limits = (x, y);
+            layout.min_extents = (0.0, 0.0, 0.0);
+            layout.max_extents = (x, y, 0.0);
+            layout.raw_plot_settings_codes = None;
+            break;
+        }
+        // A page set on a never-opened layout opens it, as PAGESETUP does.
+        let scene = &mut self.app.tabs[self.tab].scene;
+        if scene.layout_setup.unopened_layouts.remove(&name) {
+            scene.initialize_layout_default_viewport(&name);
+        }
+        self.app.tabs[self.tab]
+            .scene
+            .invalidate_display_plot_style();
+        self.finish_layout_change();
+        Ok(handle)
+    }
+
+    fn layout_name_taken(&self, name: &str) -> bool {
+        self.app.tabs[self.tab]
+            .scene
+            .layout_names()
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(name))
     }
 
     /// `TableOperation::CustomPropertiesSet`: what DWGPROPS OK does for the
@@ -1128,6 +1152,9 @@ impl<'a> HostSession<'a> {
         use crate::ui::messages::{FileOpenMsg, TabMsg};
         if self.step_lent() {
             return Err("a plugin that sets up the sheets cannot open a drawing".to_owned());
+        }
+        if !crate::servers::allowed(path) {
+            return Err(super::entities::server_refusal(path));
         }
         let path = std::path::PathBuf::from(path);
         let tab = match self.app.tab_showing(&path) {
@@ -1429,14 +1456,11 @@ impl<'a> HostSession<'a> {
         &mut self,
         name: String,
         layer: &str,
-        start_station: f64,
-        vertices: Vec<[f64; 2]>,
-        first_arc: Option<[f64; 2]>,
-        curves: &[ocs_plugin_api::host::CivilAlignmentCurve],
-        equations: &[ocs_plugin_api::host::CivilStationEquation],
+        geometry: AlignmentGeometry,
     ) -> Result<Handle, String> {
         use ocs_plugin_api::host::CivilAlignmentCurve as Curve;
         use ocs_survey::alignment_in::{Alignment, Corner, StationEquation};
+        let AlignmentGeometry { start_station, vertices, first_arc, curves, equations } = geometry;
         let name = name.trim().to_owned();
         if name.is_empty() {
             return Err("an alignment needs a name".to_owned());
@@ -1758,7 +1782,6 @@ impl<'a> HostSession<'a> {
         &mut self,
         operation: ocs_plugin_api::host::TableOperation,
     ) -> Result<Handle, String> {
-        use document::entities::EntityType as E;
         use ocs_plugin_api::host::TableOperation;
         match operation {
             TableOperation::BlockCreate {
@@ -1767,83 +1790,7 @@ impl<'a> HostSession<'a> {
                 base_point,
                 erase_originals,
                 description,
-            } => {
-                let name = validated_symbol_name(&name, "a block name")?;
-                if name.starts_with('*') {
-                    return Err("a block name cannot start with '*'".to_owned());
-                }
-                if self.document().block_records.get(&name).is_some() {
-                    return Err(format!("block {name:?} already exists"));
-                }
-                if base_point.iter().any(|v| !v.is_finite()) {
-                    return Err("the block base point must be finite".to_owned());
-                }
-                if entities.is_empty() {
-                    return Err("a block needs at least one entity".to_owned());
-                }
-                let mut seen = std::collections::HashSet::new();
-                let mut sources = Vec::with_capacity(entities.len());
-                for handle in &entities {
-                    if !seen.insert(handle.value()) {
-                        return Err(format!("entity {} is listed twice", handle.value()));
-                    }
-                    let entity = self
-                        .document()
-                        .get_entity(*handle)
-                        .ok_or_else(|| format!("entity {} does not exist", handle.value()))?;
-                    let owner = entity.common().owner_handle;
-                    let in_canvas = self
-                        .document()
-                        .block_records
-                        .iter()
-                        .any(|record| record.handle == owner && record.is_layout());
-                    if !in_canvas {
-                        return Err(format!(
-                            "entity {} is not in model or paper space",
-                            handle.value()
-                        ));
-                    }
-                    if matches!(
-                        entity,
-                        E::Viewport(_)
-                            | E::Block(_)
-                            | E::BlockEnd(_)
-                            | E::AttributeEntity(_)
-                            | E::Unknown(_)
-                    ) {
-                        return Err(format!(
-                            "entity {} of this kind cannot be placed in a block",
-                            handle.value()
-                        ));
-                    }
-                    sources.push(entity.clone());
-                }
-                if let Some(text) = &description {
-                    if text.chars().any(|c| c.is_control() && c != '\n') {
-                        return Err(
-                            "a block description cannot contain control characters".to_owned()
-                        );
-                    }
-                }
-                self.push_undo("Create block");
-                let base = glam::DVec3::new(base_point[0], base_point[1], base_point[2]);
-                self.app.tabs[self.tab]
-                    .scene
-                    .define_block_from_owned_entities(sources, &name, base)?;
-                let (stored, handle) = editable_block(self.document(), &name)?;
-                // The objects already lie relative to the base point; the
-                // block's own stays at zero, or it would count twice (#6382).
-                if let Some(text) = description {
-                    if let Some(record) = self.document_mut().block_records.get_mut(&stored) {
-                        record.description = text;
-                    }
-                }
-                if erase_originals {
-                    self.erase_entities_recording_designations(&entities);
-                }
-                self.finish_block_edit();
-                Ok(handle)
-            }
+            } => self.block_create(&name, &entities, base_point, erase_originals, description),
             TableOperation::BlockEntityAdd { block, entity }
                 if block.trim().eq_ignore_ascii_case("*Model_Space") =>
             {
@@ -1853,68 +1800,8 @@ impl<'a> HostSession<'a> {
                 }
                 Ok(handle)
             }
-            TableOperation::BlockEntityAdd { block, mut entity } => {
-                let (name, record_handle) = editable_block(self.document(), block.trim())?;
-                if matches!(
-                    entity,
-                    E::Viewport(_)
-                        | E::Block(_)
-                        | E::BlockEnd(_)
-                        | E::AttributeEntity(_)
-                        | E::Unknown(_)
-                        | E::RasterImage(_)
-                ) {
-                    return Err(
-                        "an entity of this kind cannot be added to a block from a script"
-                            .to_owned(),
-                    );
-                }
-                if self.app.tabs[self.tab].scene.block_edit.block_edit_block.is_some() {
-                    return Err(
-                        "finish the open block editor before adding entities to a block".to_owned(),
-                    );
-                }
-                if let E::Insert(insert) = &entity {
-                    if insert.block_name.eq_ignore_ascii_case(&name)
-                        || block_nests(self.document(), &insert.block_name, &name, 0)
-                    {
-                        return Err(format!(
-                            "inserting {:?} into {name:?} would nest a block inside itself",
-                            insert.block_name
-                        ));
-                    }
-                }
-                entity.common_mut().owner_handle = record_handle;
-                fill_scripted_hatch(&mut entity)?;
-                // As in a space, a hatch may get its boundary after it is made.
-                if !matches!(&entity, E::Hatch(hatch) if hatch.paths.is_empty()) {
-                    ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)?;
-                }
-                ocs_plugin_api::entity_coverage::bind_canvas_entity_references(
-                    self.document(),
-                    &mut entity,
-                )?;
-                if self
-                    .document()
-                    .layers
-                    .get(&entity.common().layer)
-                    .is_some_and(|layer| layer.is_locked())
-                {
-                    return Err(format!("layer {:?} is locked", entity.common().layer));
-                }
-                self.push_undo("Add to block");
-                entity.common_mut().handle = Handle::NULL;
-                entity.common_mut().owner_handle = record_handle;
-                // The scene routes an add into the block being edited; reuse that
-                // path so the entity gets the same preparation as any new entity.
-                self.app.tabs[self.tab].scene.block_edit.block_edit_block = Some(record_handle);
-                let handle = self.add_entity(entity);
-                self.app.tabs[self.tab].scene.block_edit.block_edit_block = None;
-                if handle.is_null() {
-                    return Err(format!("the entity could not be added to block {name:?}"));
-                }
-                self.finish_block_change();
-                Ok(handle)
+            TableOperation::BlockEntityAdd { block, entity } => {
+                self.block_entity_add(&block, entity)
             }
             TableOperation::BlockModify {
                 name,
@@ -1948,70 +1835,225 @@ impl<'a> HostSession<'a> {
                 self.finish_block_edit();
                 Ok(handle)
             }
-            TableOperation::BlockRename { from, to } => {
-                let from = from.trim().to_owned();
-                let to = to.trim().to_owned();
-                let open_edits = self.open_block_edits();
-                let handle = self
-                    .document()
-                    .block_records
-                    .get(&from)
-                    .map(|record| record.handle)
-                    .unwrap_or(Handle::NULL);
-                let own_scope = !self.undo_group_open();
-                self.push_undo(&format!("Rename block {from} to {to}"));
-                match crate::scene::block_service::rename(
-                    &mut self.app.tabs[self.tab].scene,
-                    &from,
-                    &to,
-                    &open_edits,
-                ) {
-                    Ok(_) => {
-                        self.finish_block_change();
-                        Ok(handle)
-                    }
-                    Err(error) => {
-                        if own_scope {
-                            self.app.discard_last_undo_entry(self.tab);
-                        }
-                        Err(error.to_string())
-                    }
-                }
-            }
-            TableOperation::BlockDelete { name } => {
-                let name = name.trim().to_owned();
-                // The external API has no force flag, so a referenced block is
-                // always refused here — same rule as the palette.
-                let open_edits = self.open_block_edits();
-                let handle = self
-                    .document()
-                    .block_records
-                    .get(&name)
-                    .map(|record| record.handle)
-                    .unwrap_or(Handle::NULL);
-                let own_scope = !self.undo_group_open();
-                self.push_undo(&format!("Delete block {name}"));
-                match crate::scene::block_service::delete(
-                    &mut self.app.tabs[self.tab].scene,
-                    &name,
-                    crate::scene::block_service::DeleteOptions {
-                        force: false,
-                        open_edits: &open_edits,
-                    },
-                ) {
-                    Ok(_) => {
-                        self.finish_block_change();
-                        Ok(handle)
-                    }
-                    Err(error) => {
-                        if own_scope {
-                            self.app.discard_last_undo_entry(self.tab);
-                        }
-                        Err(error.to_string())
-                    }
-                }
-            }
+            TableOperation::BlockRename { from, to } => self.block_rename(&from, &to),
+            TableOperation::BlockDelete { name } => self.block_delete(&name),
             _ => Err("unsupported table operation".to_owned()),
+        }
+    }
+
+    fn block_create(
+        &mut self,
+        name: &str,
+        entities: &[Handle],
+        base_point: [f64; 3],
+        erase_originals: bool,
+        description: Option<String>,
+    ) -> Result<Handle, String> {
+        use document::entities::EntityType as E;
+        let name = validated_symbol_name(name, "a block name")?;
+        if name.starts_with('*') {
+            return Err("a block name cannot start with '*'".to_owned());
+        }
+        if self.document().block_records.get(&name).is_some() {
+            return Err(format!("block {name:?} already exists"));
+        }
+        if base_point.iter().any(|v| !v.is_finite()) {
+            return Err("the block base point must be finite".to_owned());
+        }
+        if entities.is_empty() {
+            return Err("a block needs at least one entity".to_owned());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut sources = Vec::with_capacity(entities.len());
+        for handle in entities {
+            if !seen.insert(handle.value()) {
+                return Err(format!("entity {} is listed twice", handle.value()));
+            }
+            let entity = self
+                .document()
+                .get_entity(*handle)
+                .ok_or_else(|| format!("entity {} does not exist", handle.value()))?;
+            let owner = entity.common().owner_handle;
+            let in_canvas = self
+                .document()
+                .block_records
+                .iter()
+                .any(|record| record.handle == owner && record.is_layout());
+            if !in_canvas {
+                return Err(format!(
+                    "entity {} is not in model or paper space",
+                    handle.value()
+                ));
+            }
+            if matches!(
+                entity,
+                E::Viewport(_)
+                    | E::Block(_)
+                    | E::BlockEnd(_)
+                    | E::AttributeEntity(_)
+                    | E::Unknown(_)
+            ) {
+                return Err(format!(
+                    "entity {} of this kind cannot be placed in a block",
+                    handle.value()
+                ));
+            }
+            sources.push(entity.clone());
+        }
+        if let Some(text) = &description {
+            if text.chars().any(|c| c.is_control() && c != '\n') {
+                return Err(
+                    "a block description cannot contain control characters".to_owned()
+                );
+            }
+        }
+        self.push_undo("Create block");
+        let base = glam::DVec3::new(base_point[0], base_point[1], base_point[2]);
+        self.app.tabs[self.tab]
+            .scene
+            .define_block_from_owned_entities(sources, &name, base)?;
+        let (stored, handle) = editable_block(self.document(), &name)?;
+        // The objects already lie relative to the base point; the
+        // block's own stays at zero, or it would count twice (#6382).
+        if let Some(text) = description {
+            if let Some(record) = self.document_mut().block_records.get_mut(&stored) {
+                record.description = text;
+            }
+        }
+        if erase_originals {
+            self.erase_entities_recording_designations(entities);
+        }
+        self.finish_block_edit();
+        Ok(handle)
+    }
+
+    fn block_entity_add(&mut self, block: &str, mut entity: EntityType) -> Result<Handle, String> {
+        use document::entities::EntityType as E;
+        let (name, record_handle) = editable_block(self.document(), block.trim())?;
+        if matches!(
+            entity,
+            E::Viewport(_)
+                | E::Block(_)
+                | E::BlockEnd(_)
+                | E::AttributeEntity(_)
+                | E::Unknown(_)
+                | E::RasterImage(_)
+        ) {
+            return Err(
+                "an entity of this kind cannot be added to a block from a script"
+                    .to_owned(),
+            );
+        }
+        if self.app.tabs[self.tab].scene.block_edit.block_edit_block.is_some() {
+            return Err(
+                "finish the open block editor before adding entities to a block".to_owned(),
+            );
+        }
+        if let E::Insert(insert) = &entity {
+            if insert.block_name.eq_ignore_ascii_case(&name)
+                || block_nests(self.document(), &insert.block_name, &name, 0)
+            {
+                return Err(format!(
+                    "inserting {:?} into {name:?} would nest a block inside itself",
+                    insert.block_name
+                ));
+            }
+        }
+        entity.common_mut().owner_handle = record_handle;
+        fill_scripted_hatch(&mut entity)?;
+        // As in a space, a hatch may get its boundary after it is made.
+        if !matches!(&entity, E::Hatch(hatch) if hatch.paths.is_empty()) {
+            ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)?;
+        }
+        ocs_plugin_api::entity_coverage::bind_canvas_entity_references(
+            self.document(),
+            &mut entity,
+        )?;
+        if self
+            .document()
+            .layers
+            .get(&entity.common().layer)
+            .is_some_and(|layer| layer.is_locked())
+        {
+            return Err(format!("layer {:?} is locked", entity.common().layer));
+        }
+        self.push_undo("Add to block");
+        entity.common_mut().handle = Handle::NULL;
+        entity.common_mut().owner_handle = record_handle;
+        // The scene routes an add into the block being edited; reuse that
+        // path so the entity gets the same preparation as any new entity.
+        self.app.tabs[self.tab].scene.block_edit.block_edit_block = Some(record_handle);
+        let handle = self.add_entity(entity);
+        self.app.tabs[self.tab].scene.block_edit.block_edit_block = None;
+        if handle.is_null() {
+            return Err(format!("the entity could not be added to block {name:?}"));
+        }
+        self.finish_block_change();
+        Ok(handle)
+    }
+
+    fn block_rename(&mut self, from: &str, to: &str) -> Result<Handle, String> {
+        let from = from.trim().to_owned();
+        let to = to.trim().to_owned();
+        let open_edits = self.open_block_edits();
+        let handle = self
+            .document()
+            .block_records
+            .get(&from)
+            .map(|record| record.handle)
+            .unwrap_or(Handle::NULL);
+        let own_scope = !self.undo_group_open();
+        self.push_undo(&format!("Rename block {from} to {to}"));
+        match crate::scene::block_service::rename(
+            &mut self.app.tabs[self.tab].scene,
+            &from,
+            &to,
+            &open_edits,
+        ) {
+            Ok(_) => {
+                self.finish_block_change();
+                Ok(handle)
+            }
+            Err(error) => {
+                if own_scope {
+                    self.app.discard_last_undo_entry(self.tab);
+                }
+                Err(error.to_string())
+            }
+        }
+    }
+
+    fn block_delete(&mut self, name: &str) -> Result<Handle, String> {
+        let name = name.trim().to_owned();
+        // The external API has no force flag, so a referenced block is
+        // always refused here — same rule as the palette.
+        let open_edits = self.open_block_edits();
+        let handle = self
+            .document()
+            .block_records
+            .get(&name)
+            .map(|record| record.handle)
+            .unwrap_or(Handle::NULL);
+        let own_scope = !self.undo_group_open();
+        self.push_undo(&format!("Delete block {name}"));
+        match crate::scene::block_service::delete(
+            &mut self.app.tabs[self.tab].scene,
+            &name,
+            crate::scene::block_service::DeleteOptions {
+                force: false,
+                open_edits: &open_edits,
+            },
+        ) {
+            Ok(_) => {
+                self.finish_block_change();
+                Ok(handle)
+            }
+            Err(error) => {
+                if own_scope {
+                    self.app.discard_last_undo_entry(self.tab);
+                }
+                Err(error.to_string())
+            }
         }
     }
 
@@ -2062,70 +2104,16 @@ impl<'a> HostSession<'a> {
                       kind: TableStyleKind,
                       name: &str|
          -> Result<(String, Handle), String> {
-            let found = match kind {
-                TableStyleKind::Text => doc
-                    .text_styles
-                    .get(name)
-                    .map(|s| (s.name.clone(), s.handle)),
-                TableStyleKind::Dim => doc.dim_styles.get(name).map(|s| (s.name.clone(), s.handle)),
-            };
-            found.ok_or_else(|| {
-                format!(
-                    "{} style {name:?} does not exist",
-                    match kind {
-                        TableStyleKind::Text => "text",
-                        TableStyleKind::Dim => "dimension",
-                    }
-                )
-            })
+            match kind {
+                TableStyleKind::Text => {
+                    find_text_style(doc, name).map(|s| (s.name.clone(), s.handle))
+                }
+                TableStyleKind::Dim => find_dim_style(doc, name).map(|s| (s.name.clone(), s.handle)),
+            }
         };
         match operation {
-            TableOperation::TextStyleCreate { config } => {
-                let name = validated_symbol_name(&config.name, "a text style name")?;
-                if self.app.style_exists(StyleKind::Text, &name) {
-                    return Err(format!("text style {name:?} already exists"));
-                }
-                let mut style = document::tables::TextStyle::new(name.clone());
-                apply_text_style_config(&mut style, &config)?;
-                self.push_undo("Create text style");
-                let handle = self.document_mut().allocate_handle();
-                style.handle = handle;
-                self.document_mut()
-                    .text_styles
-                    .add(style)
-                    .map_err(|e| format!("the text style could not be created: {e}"))?;
-                self.finish_style_change(StyleKind::Text);
-                Ok(handle)
-            }
-            TableOperation::TextStyleModify { config } => {
-                let (name, handle) =
-                    stored(self.document(), TableStyleKind::Text, config.name.trim())?;
-                let mut style = self
-                    .document()
-                    .text_styles
-                    .get(&name)
-                    .cloned()
-                    .expect("checked above");
-                let before = style.clone();
-                if config
-                    == (ocs_plugin_api::host::TextStyleConfig {
-                        name: config.name.clone(),
-                        ..Default::default()
-                    })
-                {
-                    return Err("no text style properties to change".to_owned());
-                }
-                apply_text_style_config(&mut style, &config)?;
-                if style == before {
-                    return Ok(handle);
-                }
-                self.push_undo("Modify text style");
-                if let Some(slot) = self.document_mut().text_styles.get_mut(&name) {
-                    *slot = style;
-                }
-                self.finish_style_change(StyleKind::Text);
-                Ok(handle)
-            }
+            TableOperation::TextStyleCreate { config } => self.text_style_create(&config),
+            TableOperation::TextStyleModify { config } => self.text_style_modify(&config),
             TableOperation::DimStyleCreate {
                 name,
                 copy_from,
@@ -2136,15 +2124,7 @@ impl<'a> HostSession<'a> {
                     return Err(format!("dimension style {name:?} already exists"));
                 }
                 let base = match &copy_from {
-                    Some(source) => {
-                        let (source, _) =
-                            stored(self.document(), TableStyleKind::Dim, source.trim())?;
-                        self.document()
-                            .dim_styles
-                            .get(&source)
-                            .cloned()
-                            .expect("checked above")
-                    }
+                    Some(source) => find_dim_style(self.document(), source.trim())?.clone(),
                     None => document::tables::DimStyle::new(name.clone()),
                 };
                 let mut style = apply_dim_style_json(self.document(), &base, &properties)?;
@@ -2160,13 +2140,8 @@ impl<'a> HostSession<'a> {
                 Ok(handle)
             }
             TableOperation::DimStyleModify { name, properties } => {
-                let (name, handle) = stored(self.document(), TableStyleKind::Dim, name.trim())?;
-                let base = self
-                    .document()
-                    .dim_styles
-                    .get(&name)
-                    .cloned()
-                    .expect("checked above");
+                let base = find_dim_style(self.document(), name.trim())?.clone();
+                let (name, handle) = (base.name.clone(), base.handle);
                 let style = apply_dim_style_json(self.document(), &base, &properties)?;
                 if style == base {
                     return Ok(handle);
@@ -2235,6 +2210,50 @@ impl<'a> HostSession<'a> {
             }
             _ => Err("unsupported table operation".to_owned()),
         }
+    }
+
+    fn text_style_create(&mut self, config: &ocs_plugin_api::host::TextStyleConfig) -> Result<Handle, String> {
+        use crate::app::style_ops::StyleKind;
+        let name = validated_symbol_name(&config.name, "a text style name")?;
+        if self.app.style_exists(StyleKind::Text, &name) {
+            return Err(format!("text style {name:?} already exists"));
+        }
+        let mut style = document::tables::TextStyle::new(name.clone());
+        apply_text_style_config(&mut style, config)?;
+        self.push_undo("Create text style");
+        let handle = self.document_mut().allocate_handle();
+        style.handle = handle;
+        self.document_mut()
+            .text_styles
+            .add(style)
+            .map_err(|e| format!("the text style could not be created: {e}"))?;
+        self.finish_style_change(StyleKind::Text);
+        Ok(handle)
+    }
+
+    fn text_style_modify(&mut self, config: &ocs_plugin_api::host::TextStyleConfig) -> Result<Handle, String> {
+        use crate::app::style_ops::StyleKind;
+        let mut style = find_text_style(self.document(), config.name.trim())?.clone();
+        let (name, handle) = (style.name.clone(), style.handle);
+        let before = style.clone();
+        if *config
+            == (ocs_plugin_api::host::TextStyleConfig {
+                name: config.name.clone(),
+                ..Default::default()
+            })
+        {
+            return Err("no text style properties to change".to_owned());
+        }
+        apply_text_style_config(&mut style, config)?;
+        if style == before {
+            return Ok(handle);
+        }
+        self.push_undo("Modify text style");
+        if let Some(slot) = self.document_mut().text_styles.get_mut(&name) {
+            *slot = style;
+        }
+        self.finish_style_change(StyleKind::Text);
+        Ok(handle)
     }
 
     fn finish_style_change(&mut self, kind: crate::app::style_ops::StyleKind) {
@@ -2494,4 +2513,71 @@ fn style_modifier() -> (String, f64) {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());
     (crate::app::commands::parcels::user_name(), now)
+}
+
+fn layer_handle(doc: &Document, name: &str) -> Result<Handle, String> {
+    doc.layers
+        .get(name)
+        .map(|layer| layer.handle)
+        .ok_or_else(|| format!("layer {name:?} does not exist"))
+}
+
+/// The layers every drawing keeps.
+fn protected_layer(name: &str) -> bool {
+    let name = name.trim();
+    name == "0" || name.eq_ignore_ascii_case("Defpoints")
+}
+
+fn same_layer_name(a: &str, b: &str) -> bool {
+    a.trim().to_uppercase() == b.trim().to_uppercase()
+}
+
+fn check_layer_config(config: &ocs_plugin_api::host::LayerConfig) -> Result<(), String> {
+    use document::types::Color;
+    match &config.color {
+        Some(Color::ByLayer | Color::ByBlock | Color::None) => {
+            return Err("a layer color must be an index 1-255 or an RGB value".to_owned());
+        }
+        Some(Color::Index(0)) => return Err("a layer color index must be 1-255".to_owned()),
+        _ => {}
+    }
+    if let Some(document::types::LineWeight::Value(value)) = config.lineweight {
+        if !(0..=211).contains(&value) {
+            return Err("a layer lineweight must be between 0 and 211 (1/100 mm)".to_owned());
+        }
+    }
+    Ok(())
+}
+
+fn find_layout(doc: &Document, name: &str) -> Result<(String, Handle), String> {
+    use document::objects::ObjectType;
+    doc.objects
+        .values()
+        .find_map(|object| match object {
+            ObjectType::Layout(layout)
+                if !layout.block_record.is_null() && layout.name.eq_ignore_ascii_case(name) =>
+            {
+                Some((layout.name.clone(), layout.handle))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("layout {name:?} does not exist"))
+}
+
+fn find_text_style<'d>(
+    doc: &'d Document,
+    name: &str,
+) -> Result<&'d document::tables::TextStyle, String> {
+    doc.text_styles
+        .get(name)
+        .ok_or_else(|| format!("text style {name:?} does not exist"))
+}
+
+fn find_dim_style<'d>(
+    doc: &'d Document,
+    name: &str,
+) -> Result<&'d document::tables::DimStyle, String> {
+    doc.dim_styles
+        .get(name)
+        .ok_or_else(|| format!("dimension style {name:?} does not exist"))
 }

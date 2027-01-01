@@ -18,6 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::{DocumentTab, Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::ui::dock::PanelId;
+use crate::ui::messages::ArrowKey;
 use crate::ui::window::layer_walk::{
     self, LayerWalkMenuItem, LayerWalkMsg, LayerWalkRow, LayerWalkSession, LayerWalkSort,
 };
@@ -125,28 +126,27 @@ impl OpenCADStudio {
             &tab.layer_walk_combo,
             &tab.layer_walk_filters,
             tab.layer_walk_rows.len(),
-            self.keys.ctrl_down,
-            self.keys.shift_down,
-            self.layer_manager.layer_walk_col_w,
-            width,
-            chrome,
+            layer_walk::Frame {
+                ctrl: self.keys.ctrl_down,
+                shift: self.keys.shift_down,
+                col_w: self.layer_manager.layer_walk_col_w,
+                width,
+                chrome,
+            },
         )
     }
 
-    /// Whether the arrow keys belong to the walk list: a row was clicked and
-    /// nothing else took the keyboard since.
-    pub(super) fn layer_walk_owns_arrows(&self) -> bool {
-        self.tabs[self.active_tab]
-            .layer_walk
-            .as_ref()
-            .is_some_and(|s| s.list_focused)
-    }
-
-    /// The viewport (or any other widget) took the keyboard away from the list.
-    pub(super) fn layer_walk_lost_focus(&mut self) {
-        if let Some(session) = self.tabs[self.active_tab].layer_walk.as_mut() {
-            session.list_focused = false;
+    /// Up or Down after a click in the walk list. `None` leaves the key to the
+    /// rest of the app.
+    pub(super) fn layer_walk_arrow(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
+        let walk = self.tabs[self.active_tab].layer_walk.as_ref()?;
+        // The purge question and the inspect card are about the selection, so
+        // it stays as it is while one is open.
+        if !walk.list_focused || walk.purge_confirm || walk.inspect {
+            return None;
         }
+        let up = matches!(direction, ArrowKey::Up);
+        Some(self.on_layer_walk(LayerWalkMsg::KeyNav { up }))
     }
 
     /// The space being interacted with changed (layout switch, viewport
@@ -292,26 +292,7 @@ impl OpenCADStudio {
                 self.walk_apply();
             }
             LayerWalkMsg::RowDoubleClick { name, ctrl, shift } => {
-                {
-                    let tab = &mut self.tabs[i];
-                    let Some(session) = tab.layer_walk.as_mut() else {
-                        return Task::none();
-                    };
-                    // Ctrl / Shift + double-click works on the whole selection.
-                    let mut names: Vec<String> = if ctrl || shift {
-                        session.selected.clone()
-                    } else {
-                        vec![name]
-                    };
-                    if names.is_empty() {
-                        return Task::none();
-                    }
-                    names.sort();
-                    let held: FxHashSet<_> = session.held.iter().collect();
-                    let all_held = names.iter().all(|n| held.contains(n));
-                    layer_walk::set_held(session, &names, !all_held);
-                }
-                self.walk_apply();
+                self.walk_toggle_hold_rows(i, name, ctrl || shift);
             }
             LayerWalkMsg::ToggleHold { name } => {
                 {
@@ -337,64 +318,19 @@ impl OpenCADStudio {
                 }
             }
             LayerWalkMsg::RowRelease { name } => {
-                {
-                    let tab = &mut self.tabs[i];
-                    let index = tab.layer_walk_rows.iter().position(|r| r.name == name);
-                    if let (Some(index), Some(session)) = (index, tab.layer_walk.as_mut()) {
-                        if session.drag_start.is_none() || session.drag_start == Some(index) {
-                            return Task::none();
-                        }
-                        layer_walk::drag_select(&tab.layer_walk_rows, session, index);
-                    }
-                }
-                self.walk_apply();
+                self.walk_drag_select(i, name);
             }
-            LayerWalkMsg::KeyNav { up } => {
-                let tab = &mut self.tabs[i];
-                let Some(session) = tab.layer_walk.as_mut() else {
-                    return Task::none();
-                };
-                if layer_walk::key_navigate(&tab.layer_walk_rows, session, up).is_none() {
-                    return Task::none();
-                }
-                let offset = session.reveal_anchor();
-                self.walk_apply();
-                if let Some(y) = offset {
-                    return iced::widget::operation::scroll_to(
-                        iced::advanced::widget::Id::new(layer_walk::LIST_ID),
-                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-                    );
-                }
-            }
+            LayerWalkMsg::KeyNav { up } => return self.walk_key_navigate(i, up),
             LayerWalkMsg::FilterEdit(text) => {
                 // Typing is inert until Enter.
                 if let Some(session) = self.tabs[i].layer_walk.as_mut() {
                     session.filter_buf = text;
+                    // The arrows belong to the field now, not to the list.
+                    session.list_focused = false;
                 }
             }
             LayerWalkMsg::FilterApply => {
-                let buf = self.tabs[i]
-                    .layer_walk
-                    .as_ref()
-                    .map(|s| s.filter_buf.trim().to_string())
-                    .unwrap_or_default();
-                let saved = if buf.is_empty() {
-                    None
-                } else {
-                    self.tabs[i]
-                        .layer_walk_filters
-                        .iter()
-                        .find(|f| f.eq_ignore_ascii_case(&buf))
-                        .cloned()
-                };
-                let tab = &mut self.tabs[i];
-                if let Some(session) = tab.layer_walk.as_mut() {
-                    session.set_pattern((!buf.is_empty()).then_some(buf), &tab.layer_walk_rows);
-                    session.saved_active = saved;
-                    if session.pattern.is_none() {
-                        session.show_only_matching = false;
-                    }
-                }
+                self.walk_apply_filter(i);
             }
             LayerWalkMsg::FilterClear => {
                 let tab = &mut self.tabs[i];
@@ -430,26 +366,7 @@ impl OpenCADStudio {
                 self.dock_ui.dock_drag_last = None;
             }
             LayerWalkMsg::Sort(col) => {
-                let tab = &mut self.tabs[i];
-                let Some(session) = tab.layer_walk.as_mut() else {
-                    return Task::none();
-                };
-                if session.sort == col {
-                    session.sort_asc = !session.sort_asc;
-                } else {
-                    session.sort = col;
-                    session.sort_asc = true;
-                }
-                let rows = &mut tab.layer_walk_rows;
-                let anchor = session.anchor.and_then(|i| rows.get(i)).map(|r| r.handle);
-                let drag = session
-                    .drag_start
-                    .and_then(|i| rows.get(i))
-                    .map(|r| r.handle);
-                layer_walk::sort_rows(rows, session.sort, session.sort_asc);
-                session.anchor = anchor.and_then(|h| rows.iter().position(|r| r.handle == h));
-                session.drag_start = drag.and_then(|h| rows.iter().position(|r| r.handle == h));
-                session.refresh_matches(rows);
+                self.walk_sort_rows(i, col);
             }
             LayerWalkMsg::MenuItem(item) => return self.walk_menu_item(item),
             LayerWalkMsg::ToggleRestoreOnExit(on) => {
@@ -465,22 +382,7 @@ impl OpenCADStudio {
             }
             LayerWalkMsg::SelectObjects => return self.walk_select_objects(),
             LayerWalkMsg::Purge => {
-                let any = {
-                    let tab = &self.tabs[i];
-                    let Some(session) = tab.layer_walk.as_ref() else {
-                        return Task::none();
-                    };
-                    let selected: FxHashSet<&str> =
-                        session.selected.iter().map(String::as_str).collect();
-                    tab.layer_walk_rows
-                        .iter()
-                        .any(|r| r.purged && selected.contains(r.name.as_str()))
-                };
-                if any {
-                    if let Some(session) = self.tabs[i].layer_walk.as_mut() {
-                        session.purge_confirm = true;
-                    }
-                }
+                self.walk_ask_purge(i);
             }
             LayerWalkMsg::PurgeConfirm(yes) => {
                 if let Some(session) = self.tabs[i].layer_walk.as_mut() {
@@ -504,6 +406,135 @@ impl OpenCADStudio {
             LayerWalkMsg::Close => self.close_layer_walk(false),
         }
         Task::none()
+    }
+
+    /// Hold or release the double-clicked row, or the whole selection.
+    fn walk_toggle_hold_rows(&mut self, i: usize, name: String, whole_selection: bool) {
+        {
+            let tab = &mut self.tabs[i];
+            let Some(session) = tab.layer_walk.as_mut() else {
+                return;
+            };
+            // Ctrl / Shift + double-click works on the whole selection.
+            let mut names: Vec<String> = if whole_selection {
+                session.selected.clone()
+            } else {
+                vec![name]
+            };
+            if names.is_empty() {
+                return;
+            }
+            names.sort();
+            let held: FxHashSet<_> = session.held.iter().collect();
+            let all_held = names.iter().all(|n| held.contains(n));
+            layer_walk::set_held(session, &names, !all_held);
+        }
+        self.walk_apply();
+    }
+
+    /// Select the rows from the one the press began on to this one.
+    fn walk_drag_select(&mut self, i: usize, name: String) {
+        {
+            let tab = &mut self.tabs[i];
+            let index = tab.layer_walk_rows.iter().position(|r| r.name == name);
+            if let (Some(index), Some(session)) = (index, tab.layer_walk.as_mut()) {
+                if session.drag_start.is_none() || session.drag_start == Some(index) {
+                    return;
+                }
+                layer_walk::drag_select(&tab.layer_walk_rows, session, index);
+            }
+        }
+        self.walk_apply();
+    }
+
+    /// Move the selection one row up or down and keep it in view.
+    fn walk_key_navigate(&mut self, i: usize, up: bool) -> Task<Message> {
+        let tab = &mut self.tabs[i];
+        let Some(session) = tab.layer_walk.as_mut() else {
+            return Task::none();
+        };
+        if layer_walk::key_navigate(&tab.layer_walk_rows, session, up).is_none() {
+            return Task::none();
+        }
+        let offset = session.reveal_anchor();
+        self.walk_apply();
+        if let Some(y) = offset {
+            return iced::widget::operation::scroll_to(
+                iced::advanced::widget::Id::new(layer_walk::LIST_ID),
+                iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+            );
+        }
+        Task::none()
+    }
+
+    /// Use the typed filter; it is a saved one when the drawing holds it.
+    fn walk_apply_filter(&mut self, i: usize) {
+        let buf = self.tabs[i]
+            .layer_walk
+            .as_ref()
+            .map(|s| s.filter_buf.trim().to_string())
+            .unwrap_or_default();
+        let saved = if buf.is_empty() {
+            None
+        } else {
+            self.tabs[i]
+                .layer_walk_filters
+                .iter()
+                .find(|f| f.eq_ignore_ascii_case(&buf))
+                .cloned()
+        };
+        let tab = &mut self.tabs[i];
+        if let Some(session) = tab.layer_walk.as_mut() {
+            session.set_pattern((!buf.is_empty()).then_some(buf), &tab.layer_walk_rows);
+            session.saved_active = saved;
+            if session.pattern.is_none() {
+                session.show_only_matching = false;
+            }
+        }
+    }
+
+    /// Sort by `col`, or turn its order round; the anchors follow their rows.
+    fn walk_sort_rows(&mut self, i: usize, col: LayerWalkSort) {
+        let tab = &mut self.tabs[i];
+        let Some(session) = tab.layer_walk.as_mut() else {
+            return;
+        };
+        if session.sort == col {
+            session.sort_asc = !session.sort_asc;
+        } else {
+            session.sort = col;
+            session.sort_asc = true;
+        }
+        let rows = &mut tab.layer_walk_rows;
+        let anchor = session.anchor.and_then(|i| rows.get(i)).map(|r| r.handle);
+        let drag = session
+            .drag_start
+            .and_then(|i| rows.get(i))
+            .map(|r| r.handle);
+        layer_walk::sort_rows(rows, session.sort, session.sort_asc);
+        session.anchor = anchor.and_then(|h| rows.iter().position(|r| r.handle == h));
+        session.drag_start = drag.and_then(|h| rows.iter().position(|r| r.handle == h));
+        session.refresh_matches(rows);
+    }
+
+    /// Ask before purging, when a selected layer can be purged.
+    fn walk_ask_purge(&mut self, i: usize) {
+        let any = {
+            let tab = &self.tabs[i];
+            let Some(session) = tab.layer_walk.as_ref() else {
+                return;
+            };
+            let selected: FxHashSet<&str> =
+                session.selected.iter().map(String::as_str).collect();
+            tab.layer_walk_rows
+                .iter()
+                .any(|r| r.purged && selected.contains(r.name.as_str()))
+        };
+        if any {
+            if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                session.purge_confirm = true;
+            }
+        }
     }
 
     fn walk_menu_item(&mut self, item: LayerWalkMenuItem) -> Task<Message> {

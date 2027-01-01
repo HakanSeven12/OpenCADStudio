@@ -292,7 +292,7 @@ impl PdfAttachCommand {
         if self.kind == UnderlayType::Pdf {
             match prompt_gate(&path, text, true) {
                 Ok(n) => notice = n,
-                Err(ask) => return ask,
+                Err(ask) => return CmdResult::Request(*ask),
             }
         }
         match self.open(&path) {
@@ -494,11 +494,11 @@ fn prompt_gate(
     path: &str,
     input: &str,
     attach: bool,
-) -> Result<Option<String>, CmdResult> {
+) -> Result<Option<String>, Box<HostRequest>> {
     match pdf_password::gate(path, !attach) {
         pdf_password::Gate::Open => Ok(None),
         pdf_password::Gate::Remembered => Ok(Some(pdf_password::remembered_notice(path))),
-        pdf_password::Gate::Ask { stage, remembered } => Err(CmdResult::Request(HostRequest::PdfPassword {
+        pdf_password::Gate::Ask { stage, remembered } => Err(Box::new(HostRequest::PdfPassword {
             path: path.to_string(),
             input: input.to_string(),
             stage,

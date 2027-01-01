@@ -12,7 +12,7 @@ use crate::io::model_import::{ModelFormat, UpAxis};
 use crate::modules::insert::dgn_import::{self, DgnImportCommand, DgnImportRequest, ReferenceMode};
 use crate::ui::window::import_dialogs::{
     unsupported_reason, DgnImportState, DgnReadFrom, DgnWindowRead, ImportDialogMsg,
-    ImportFileState, Support, FORMATS,
+    ImportFileState, Support, TdsImportState, TdsMaterialState, FORMATS,
 };
 use crate::ui::messages::TabMsg;
 
@@ -179,6 +179,91 @@ fn split_up_axis(rest: &str) -> (Option<UpAxis>, &str) {
         _ => return (None, rest),
     };
     (Some(up), path.trim().trim_matches('"'))
+}
+
+/// What the `which` import window does, for its Help button.
+fn import_help(which: &str) -> std::borrow::Cow<'static, str> {
+    match which {
+        "dgn" => crate::t!(
+            "Imports a DGN model as drawing objects: levels as layers, cells as blocks."
+        ),
+        "3ds" => std::borrow::Cow::Owned(crate::tr!("import-3ds", "help")),
+        "3ds-material" => {
+            std::borrow::Cow::Owned(crate::tr!("import-3ds-alert", "help"))
+        }
+        _ => {
+            crate::t!("Imports a file of the chosen format with the format's importer.")
+        }
+    }
+}
+
+/// An edit in the 3D Studio Import window.
+fn edit_tds_window(s: &mut TdsImportState, message: ImportDialogMsg) {
+    match message {
+        ImportDialogMsg::TdsCheck(k, on) => {
+            if let Some(c) = s.checked.get_mut(k) {
+                *c = on;
+            }
+        }
+        ImportDialogMsg::TdsAll => s.checked.iter_mut().for_each(|c| *c = true),
+        ImportDialogMsg::TdsClear => s.checked.iter_mut().for_each(|c| *c = false),
+        ImportDialogMsg::TdsFilter(k) => s.filter = k.min(4),
+        ImportDialogMsg::TdsSearch(text) => s.search = text,
+        ImportDialogMsg::TdsLayers(k) => s.layers = k.min(3),
+        ImportDialogMsg::TdsMulti(k) => s.multi = k.min(3),
+        _ => {}
+    }
+}
+
+/// An edit in the window that asks for the material of a mesh with several.
+fn edit_tds_material_window(s: &mut TdsMaterialState, message: ImportDialogMsg) {
+    match message {
+        ImportDialogMsg::TdsMatChoice(k) => {
+            s.choice = k.min(2);
+            s.list_open = false;
+        }
+        ImportDialogMsg::TdsMatList(open) => s.list_open = open && s.choice == 2,
+        ImportDialogMsg::TdsMatPick(k) => {
+            let count = s.queue.first().map_or(0, |(_, m)| m.len());
+            s.choice = 2;
+            s.material = k.min(count);
+            s.list_open = false;
+        }
+        ImportDialogMsg::TdsMatRemember(on) => s.remember = on,
+        _ => {}
+    }
+}
+
+/// An edit in the DGN Import window that leaves its model as read.
+fn edit_dgn_window(s: &mut DgnImportState, message: ImportDialogMsg) {
+    match message {
+        ImportDialogMsg::DgnCurrent(on) => s.current_drawing = on,
+        ImportDialogMsg::DgnPrefix(on) => s.prefix_duplicates = on,
+        ImportDialogMsg::DgnSub(on) => s.sub_units = on,
+        ImportDialogMsg::DgnExplode(on) => s.explode_text_nodes = on,
+        ImportDialogMsg::DgnReferences(mode) => s.references = mode,
+        ImportDialogMsg::DgnExisting(choice) => s.existing_reference = choice,
+        ImportDialogMsg::DgnMappingTab(tab) => s.mapping_tab = tab.min(3),
+        _ => {}
+    }
+}
+
+/// An edit in the Import File window.
+fn edit_import_file_window(s: &mut ImportFileState, message: ImportDialogMsg) {
+    match message {
+        ImportDialogMsg::Path(path) | ImportDialogMsg::Picked(Some(path)) => {
+            s.path = path;
+            s.error = None;
+        }
+        ImportDialogMsg::Format(k) => {
+            s.format = k.min(FORMATS.len() - 1);
+            s.error = None;
+        }
+        ImportDialogMsg::Search(text) => s.search = text,
+        ImportDialogMsg::YUp(on) => s.y_up = on,
+        ImportDialogMsg::OnlySupported(on) => s.only_supported = on,
+        _ => {}
+    }
 }
 
 impl OpenCADStudio {
@@ -611,25 +696,17 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match message {
             ImportDialogMsg::Help(which) => {
-                let help = match which {
-                    "dgn" => crate::t!(
-                        "Imports a DGN model as drawing objects: levels as layers, cells as blocks."
-                    ),
-                    "3ds" => std::borrow::Cow::Owned(crate::tr!("import-3ds", "help")),
-                    "3ds-material" => {
-                        std::borrow::Cow::Owned(crate::tr!("import-3ds-alert", "help"))
-                    }
-                    _ => {
-                        crate::t!("Imports a file of the chosen format with the format's importer.")
-                    }
-                };
-                self.command_line.push_info(help.as_ref());
+                self.command_line.push_info(import_help(which).as_ref());
             }
             // ── Import File ──────────────────────────────────────────────
-            ImportDialogMsg::Path(path) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.path = path;
-                    s.error = None;
+            ImportDialogMsg::Path(_)
+            | ImportDialogMsg::Picked(Some(_))
+            | ImportDialogMsg::Format(_)
+            | ImportDialogMsg::Search(_)
+            | ImportDialogMsg::YUp(_)
+            | ImportDialogMsg::OnlySupported(_) => {
+                if let Some(state) = self.dialogs.import_dialogs.file.as_mut() {
+                    edit_import_file_window(state, message);
                 }
             }
             ImportDialogMsg::Recent(n) => {
@@ -639,117 +716,10 @@ impl OpenCADStudio {
                     s.error = None;
                 }
             }
-            ImportDialogMsg::Format(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.format = k.min(FORMATS.len() - 1);
-                    s.error = None;
-                }
-            }
-            ImportDialogMsg::Search(text) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.search = text;
-                }
-            }
-            ImportDialogMsg::YUp(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.y_up = on;
-                }
-            }
-            ImportDialogMsg::OnlySupported(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.only_supported = on;
-                }
-            }
-            ImportDialogMsg::Browse => {
-                let Some(s) = self.dialogs.import_dialogs.file.as_ref() else {
-                    return Task::none();
-                };
-                let f = &FORMATS[s.format];
-                let filters = vec![(
-                    format!("{} ({})", f.name, f.patterns),
-                    f.extensions.iter().map(|e| e.to_string()).collect(),
-                )];
-                let title = crate::t!("Import File").into_owned();
-                return Task::perform(pick(title, filters), |path| {
-                    Message::ImportDialog(ImportDialogMsg::Picked(path))
-                });
-            }
-            ImportDialogMsg::Picked(Some(path)) => {
-                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                    s.path = path;
-                    s.error = None;
-                }
-            }
+            ImportDialogMsg::Browse => return self.browse_import_file(),
             ImportDialogMsg::Picked(None) => {}
             ImportDialogMsg::IfcPlan(event) => return self.update_ifc_plan(event),
-            ImportDialogMsg::ImportOk => {
-                let Some(s) = self.dialogs.import_dialogs.file.as_ref() else {
-                    return Task::none();
-                };
-                let path = s.path.trim().trim_matches('"').to_string();
-                let format = s.format;
-                let error = if path.is_empty() {
-                    Some(crate::t!("Filename cannot be blank").into_owned())
-                } else if !exists(&path) {
-                    Some(format!("File {path} does not exist."))
-                } else {
-                    None
-                };
-                let routed = match error {
-                    Some(error) => Err(error),
-                    None => route(&path, Some(format)),
-                };
-                match routed {
-                    Ok(Route::IfcPlan) => return self.read_ifc_plan(&path),
-                    Err(error) => {
-                        if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
-                            s.error = Some(error);
-                        }
-                    }
-                    Ok(Route::Pdf) => {
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.dispatch_command(&format!("_PDFIMPORTFILE {path}"));
-                    }
-                    // The Import File window stays open during the read: the
-                    // DGN Import window takes its place, or it shows the
-                    // error.
-                    Ok(Route::Dgn(not_dgn)) => {
-                        return self
-                            .read_dgn_for_dialog(&path, DgnReadFrom::ImportFileWindow(not_dgn));
-                    }
-                    Ok(Route::Model(kind)) => {
-                        // Asked in the window for these two formats only.
-                        let up = match kind {
-                            ModelFormat::Step | ModelFormat::Iges if s.y_up => UpAxis::Y,
-                            _ => UpAxis::Z,
-                        };
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.import_model_up(i, &path, kind, up);
-                    }
-                    Ok(Route::Wmf) => {
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.import_wmf(i, &path, false);
-                    }
-                    Ok(Route::Svg) => {
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.import_svg(i, &path, false);
-                    }
-                    Ok(Route::Tds) => {
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.read_tds_for_dialog(&path);
-                    }
-                    Ok(Route::Obj) => {
-                        self.remember_import(&path);
-                        self.close_active_modal();
-                        return self.on_obj_import_path_some(path.into());
-                    }
-                }
-            }
+            ImportDialogMsg::ImportOk => return self.import_chosen_file(i),
             // ── 3D Studio Import ─────────────────────────────────────────
             ImportDialogMsg::TdsChange => {
                 let title = crate::t!("Import File").into_owned();
@@ -766,76 +736,25 @@ impl OpenCADStudio {
                 self.finish_tds_import(tab_id, generation, *request, scene, *import)
             }
             ImportDialogMsg::TdsPicked(None) => {}
-            ImportDialogMsg::TdsCheck(k, on) => {
-                if let Some(c) = self
-                    .dialogs.import_dialogs
-                    .tds
-                    .as_mut()
-                    .and_then(|s| s.checked.get_mut(k))
-                {
-                    *c = on;
+            ImportDialogMsg::TdsCheck(..)
+            | ImportDialogMsg::TdsAll
+            | ImportDialogMsg::TdsClear
+            | ImportDialogMsg::TdsFilter(_)
+            | ImportDialogMsg::TdsSearch(_)
+            | ImportDialogMsg::TdsLayers(_)
+            | ImportDialogMsg::TdsMulti(_) => {
+                if let Some(state) = self.dialogs.import_dialogs.tds.as_mut() {
+                    edit_tds_window(state, message);
                 }
             }
-            ImportDialogMsg::TdsAll | ImportDialogMsg::TdsClear => {
-                let on = matches!(message, ImportDialogMsg::TdsAll);
-                if let Some(s) = self.dialogs.import_dialogs.tds.as_mut() {
-                    s.checked.iter_mut().for_each(|c| *c = on);
-                }
-            }
-            ImportDialogMsg::TdsFilter(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds.as_mut() {
-                    s.filter = k.min(4);
-                }
-            }
-            ImportDialogMsg::TdsSearch(text) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds.as_mut() {
-                    s.search = text;
-                }
-            }
-            ImportDialogMsg::TdsLayers(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds.as_mut() {
-                    s.layers = k.min(3);
-                }
-            }
-            ImportDialogMsg::TdsMulti(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds.as_mut() {
-                    s.multi = k.min(3);
-                }
-            }
-            ImportDialogMsg::TdsOk => {
-                let Some(state) = self.dialogs.import_dialogs.tds.take() else {
-                    return Task::none();
-                };
-                if !state.checked.iter().any(|c| *c) {
-                    self.dialogs.import_dialogs.tds = Some(state);
-                    return Task::none();
-                }
-                self.close_active_modal();
-                return self.start_tds_import(i, state);
-            }
+            ImportDialogMsg::TdsOk => return self.import_chosen_tds_objects(i),
             // ── Multiple-material mesh ──────────────────────────────────
-            ImportDialogMsg::TdsMatChoice(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds_material.as_mut() {
-                    s.choice = k.min(2);
-                    s.list_open = false;
-                }
-            }
-            ImportDialogMsg::TdsMatList(open) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds_material.as_mut() {
-                    s.list_open = open && s.choice == 2;
-                }
-            }
-            ImportDialogMsg::TdsMatPick(k) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds_material.as_mut() {
-                    let count = s.queue.first().map_or(0, |(_, m)| m.len());
-                    s.choice = 2;
-                    s.material = k.min(count);
-                    s.list_open = false;
-                }
-            }
-            ImportDialogMsg::TdsMatRemember(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.tds_material.as_mut() {
-                    s.remember = on;
+            ImportDialogMsg::TdsMatChoice(_)
+            | ImportDialogMsg::TdsMatList(_)
+            | ImportDialogMsg::TdsMatPick(_)
+            | ImportDialogMsg::TdsMatRemember(_) => {
+                if let Some(state) = self.dialogs.import_dialogs.tds_material.as_mut() {
+                    edit_tds_material_window(state, message);
                 }
             }
             ImportDialogMsg::TdsMatApply => return self.answer_tds_material(),
@@ -888,98 +807,184 @@ impl OpenCADStudio {
                     }
                 }
             }
-            ImportDialogMsg::DgnCurrent(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.current_drawing = on;
+            ImportDialogMsg::DgnCurrent(_)
+            | ImportDialogMsg::DgnPrefix(_)
+            | ImportDialogMsg::DgnSub(_)
+            | ImportDialogMsg::DgnExplode(_)
+            | ImportDialogMsg::DgnReferences(_)
+            | ImportDialogMsg::DgnExisting(_)
+            | ImportDialogMsg::DgnMappingTab(_) => {
+                if let Some(state) = self.dialogs.import_dialogs.dgn.as_mut() {
+                    edit_dgn_window(state, message);
                 }
             }
-            ImportDialogMsg::DgnPrefix(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.prefix_duplicates = on;
+            ImportDialogMsg::DgnCodePage(label) => return self.choose_dgn_code_page(&label),
+            ImportDialogMsg::DgnOk => return self.import_chosen_dgn_model(i),
+        }
+        Task::none()
+    }
+
+    /// Browse in the Import File window: the files of the chosen format.
+    fn browse_import_file(&self) -> Task<Message> {
+        let Some(s) = self.dialogs.import_dialogs.file.as_ref() else {
+            return Task::none();
+        };
+        let f = &FORMATS[s.format];
+        let filters = vec![(
+            format!("{} ({})", f.name, f.patterns),
+            f.extensions.iter().map(|e| e.to_string()).collect(),
+        )];
+        let title = crate::t!("Import File").into_owned();
+        Task::perform(pick(title, filters), |path| {
+            Message::ImportDialog(ImportDialogMsg::Picked(path))
+        })
+    }
+
+    /// OK in the 3D Studio Import window; it stays open while nothing is
+    /// ticked.
+    fn import_chosen_tds_objects(&mut self, i: usize) -> Task<Message> {
+        let Some(state) = self.dialogs.import_dialogs.tds.take() else {
+            return Task::none();
+        };
+        if !state.checked.iter().any(|c| *c) {
+            self.dialogs.import_dialogs.tds = Some(state);
+            return Task::none();
+        }
+        self.close_active_modal();
+        self.start_tds_import(i, state)
+    }
+
+    /// The text code page chosen in the DGN Import window.
+    fn choose_dgn_code_page(&mut self, label: &str) -> Task<Message> {
+        if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
+            // The picker labels map to the page the parser takes; an
+            // unknown label keeps the dialog as it was.
+            let Some(code_page) =
+                crate::modules::insert::dgn_import::code_page_from_label(label)
+            else {
+                return Task::none();
+            };
+            s.code_page = code_page;
+            // Re-decode the mapping rows and unit names with the new
+            // page, the way switching models does, so the preview
+            // layer names match the level names the import will use.
+            return self.decode_dgn_model();
+        }
+        Task::none()
+    }
+
+    /// OK in the Import File window: imports the file with the importer of
+    /// the chosen format, or shows in the window why it cannot.
+    fn import_chosen_file(&mut self, i: usize) -> Task<Message> {
+        let Some(s) = self.dialogs.import_dialogs.file.as_ref() else {
+            return Task::none();
+        };
+        let path = s.path.trim().trim_matches('"').to_string();
+        let format = s.format;
+        let error = if path.is_empty() {
+            Some(crate::t!("Filename cannot be blank").into_owned())
+        } else if !exists(&path) {
+            Some(format!("File {path} does not exist."))
+        } else {
+            None
+        };
+        let routed = match error {
+            Some(error) => Err(error),
+            None => route(&path, Some(format)),
+        };
+        match routed {
+            Ok(Route::IfcPlan) => return self.read_ifc_plan(&path),
+            Err(error) => {
+                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
+                    s.error = Some(error);
                 }
             }
-            ImportDialogMsg::DgnSub(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.sub_units = on;
-                }
-            }
-            ImportDialogMsg::DgnExplode(on) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.explode_text_nodes = on;
-                }
-            }
-            ImportDialogMsg::DgnCodePage(label) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    // The picker labels map to the page the parser takes; an
-                    // unknown label keeps the dialog as it was.
-                    let Some(code_page) =
-                        crate::modules::insert::dgn_import::code_page_from_label(&label)
-                    else {
-                        return Task::none();
-                    };
-                    s.code_page = code_page;
-                    // Re-decode the mapping rows and unit names with the new
-                    // page, the way switching models does, so the preview
-                    // layer names match the level names the import will use.
-                    return self.decode_dgn_model();
-                }
-            }
-            ImportDialogMsg::DgnReferences(mode) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.references = mode;
-                }
-            }
-            ImportDialogMsg::DgnExisting(choice) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.existing_reference = choice;
-                }
-            }
-            ImportDialogMsg::DgnMappingTab(tab) => {
-                if let Some(s) = self.dialogs.import_dialogs.dgn.as_mut() {
-                    s.mapping_tab = tab.min(3);
-                }
-            }
-            ImportDialogMsg::DgnOk => {
-                let Some(s) = self.dialogs.import_dialogs.dgn.as_ref() else {
-                    return Task::none();
-                };
-                let request = DgnImportRequest {
-                    path: s.path.clone(),
-                    model: s
-                        .models
-                        .get(s.model)
-                        .map(|m| m.label.clone())
-                        .unwrap_or_default(),
-                    sub_units: s.sub_units,
-                    explode_text_nodes: s.explode_text_nodes,
-                    current_drawing: s.current_drawing,
-                    prefix_duplicates: s.prefix_duplicates,
-                    references: s.references,
-                    existing_reference: s.existing_reference,
-                    // The window's picker chooses the V7 text code page; it
-                    // overrides the code-page token the command line stored.
-                    code_page: s.code_page,
-                };
-                // The window's choices become DGNIMPORTMODE and the kept
-                // settings the command line imports with.
-                dgn_import::set_settings(dgn_import::DgnImportSettings {
-                    mode: match (s.current_drawing, s.prefix_duplicates) {
-                        (false, _) => 0,
-                        (true, false) => 1,
-                        (true, true) => 2,
-                    },
-                    explode_text_nodes: s.explode_text_nodes,
-                    references: s.references,
-                    existing_reference: s.existing_reference,
-                    code_page: s.code_page,
-                });
-                self.prefs.dgn_import = dgn_import::settings();
-                self.save_config();
+            Ok(Route::Pdf) => {
+                self.remember_import(&path);
                 self.close_active_modal();
-                return self.run_dgn_import(i, request);
+                return self.dispatch_command(&format!("_PDFIMPORTFILE {path}"));
+            }
+            // The Import File window stays open during the read: the
+            // DGN Import window takes its place, or it shows the
+            // error.
+            Ok(Route::Dgn(not_dgn)) => {
+                return self
+                    .read_dgn_for_dialog(&path, DgnReadFrom::ImportFileWindow(not_dgn));
+            }
+            Ok(Route::Model(kind)) => {
+                // Asked in the window for these two formats only.
+                let up = match kind {
+                    ModelFormat::Step | ModelFormat::Iges if s.y_up => UpAxis::Y,
+                    _ => UpAxis::Z,
+                };
+                self.remember_import(&path);
+                self.close_active_modal();
+                return self.import_model_up(i, &path, kind, up);
+            }
+            Ok(Route::Wmf) => {
+                self.remember_import(&path);
+                self.close_active_modal();
+                return self.import_wmf(i, &path, false);
+            }
+            Ok(Route::Svg) => {
+                self.remember_import(&path);
+                self.close_active_modal();
+                return self.import_svg(i, &path, false);
+            }
+            Ok(Route::Tds) => {
+                self.remember_import(&path);
+                self.close_active_modal();
+                return self.read_tds_for_dialog(&path);
+            }
+            Ok(Route::Obj) => {
+                self.remember_import(&path);
+                self.close_active_modal();
+                return self.on_obj_import_path_some(path.into());
             }
         }
         Task::none()
+    }
+
+    /// OK in the DGN Import window: its choices are kept as the settings of
+    /// the next import, and the chosen model is imported.
+    fn import_chosen_dgn_model(&mut self, i: usize) -> Task<Message> {
+        let Some(s) = self.dialogs.import_dialogs.dgn.as_ref() else {
+            return Task::none();
+        };
+        let request = DgnImportRequest {
+            path: s.path.clone(),
+            model: s
+                .models
+                .get(s.model)
+                .map(|m| m.label.clone())
+                .unwrap_or_default(),
+            sub_units: s.sub_units,
+            explode_text_nodes: s.explode_text_nodes,
+            current_drawing: s.current_drawing,
+            prefix_duplicates: s.prefix_duplicates,
+            references: s.references,
+            existing_reference: s.existing_reference,
+            // The window's picker chooses the V7 text code page; it
+            // overrides the code-page token the command line stored.
+            code_page: s.code_page,
+        };
+        // The window's choices become DGNIMPORTMODE and the kept
+        // settings the command line imports with.
+        dgn_import::set_settings(dgn_import::DgnImportSettings {
+            mode: match (s.current_drawing, s.prefix_duplicates) {
+                (false, _) => 0,
+                (true, false) => 1,
+                (true, true) => 2,
+            },
+            explode_text_nodes: s.explode_text_nodes,
+            references: s.references,
+            existing_reference: s.existing_reference,
+            code_page: s.code_page,
+        });
+        self.prefs.dgn_import = dgn_import::settings();
+        self.save_config();
+        self.close_active_modal();
+        self.run_dgn_import(i, request)
     }
 
     /// The import: the model and its references read and converted off the
@@ -1506,109 +1511,9 @@ fn place_converted(
     converted: dgn_import::Converted,
     naming: &Naming,
 ) -> HashMap<String, String> {
-    let mut layers: HashMap<String, String> = HashMap::new();
-    for (name, color) in &converted.layers {
-        let doc = &scene.session.document;
-        let taken = |n: &str| doc.layers.iter().any(|l| l.name.eq_ignore_ascii_case(n));
-        let target = naming.name('l', name, &taken);
-        if !scene
-            .session.document
-            .layers
-            .iter()
-            .any(|l| l.name.eq_ignore_ascii_case(&target))
-        {
-            let mut layer = document::tables::Layer::new(target.as_str());
-            layer.handle = scene.session.document.allocate_handle();
-            layer.color = *color;
-            if converted.layers_off.contains(name) {
-                layer.flags.off = true;
-            }
-            let _ = scene.session.document.layers.add(layer);
-        }
-        layers.insert(name.clone(), target);
-    }
-    let mut styles: HashMap<String, String> = HashMap::new();
-    for (name, font) in &converted.styles {
-        let doc = &scene.session.document;
-        let taken = |n: &str| {
-            doc.text_styles
-                .iter()
-                .any(|s| s.name.eq_ignore_ascii_case(n))
-        };
-        let target = naming.name('s', name, &taken);
-        if !scene
-            .session.document
-            .text_styles
-            .iter()
-            .any(|s| s.name.eq_ignore_ascii_case(&target))
-        {
-            let mut style = document::tables::TextStyle::new(target.as_str());
-            style.handle = scene.session.document.allocate_handle();
-            style.font_file = font.clone();
-            let _ = scene.session.document.text_styles.add(style);
-        }
-        styles.insert(name.clone(), target);
-    }
-    // Dimension styles take the values the file gives them, their text in
-    // the text style they name and closed arrows (a leader none); without
-    // values, the drawing's style of the same name (else the current one).
-    let mut dim_styles: HashMap<String, String> = HashMap::new();
-    for (name, values) in &converted.dim_styles {
-        let doc = &scene.session.document;
-        let taken = |n: &str| {
-            doc.dim_styles
-                .iter()
-                .any(|s| s.name.eq_ignore_ascii_case(n))
-        };
-        let target = naming.name('s', name, &taken);
-        if !scene
-            .session.document
-            .dim_styles
-            .iter()
-            .any(|s| s.name.eq_ignore_ascii_case(&target))
-        {
-            let doc = &scene.session.document;
-            let base = values.clone().or_else(|| {
-                doc.dim_styles
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(name))
-                    .or_else(|| {
-                        doc.dim_styles.iter().find(|s| {
-                            s.name
-                                .eq_ignore_ascii_case(&doc.header.current_dimstyle_name)
-                        })
-                    })
-                    .cloned()
-            });
-            let mut style =
-                base.unwrap_or_else(|| document::tables::DimStyle::new(target.as_str()));
-            if values.is_some() {
-                let text = styles
-                    .get(&style.dimtxsty)
-                    .cloned()
-                    .unwrap_or_else(|| style.dimtxsty.clone());
-                if let Some(t) = scene
-                    .session.document
-                    .text_styles
-                    .iter()
-                    .find(|t| t.name.eq_ignore_ascii_case(&text))
-                {
-                    style.dimtxsty = t.name.clone();
-                    style.dimtxsty_handle = t.handle;
-                }
-                let arrow = crate::entities::arrowheads::resolve(&mut scene.session.document, "_Closed");
-                style.dimblk1 = arrow.unwrap_or(document::Handle::NULL);
-                style.dimblk2 = style.dimblk1;
-                style.dimldrblk =
-                    crate::entities::arrowheads::resolve(&mut scene.session.document, "_None")
-                        .unwrap_or(document::Handle::NULL);
-            }
-            style.name = target.clone();
-            style.handle = scene.session.document.allocate_handle();
-            let _ = scene.session.document.dim_styles.add(style);
-        }
-        dim_styles.insert(name.clone(), target);
-    }
+    let layers = add_layers(scene, &converted, naming);
+    let styles = add_text_styles(scene, &converted, naming);
+    let dim_styles = add_dimension_styles(scene, &converted, naming, &styles);
     let mut blocks: HashMap<String, String> = HashMap::new();
     // Names the drawing has or this import gave, upper-cased: one lookup
     // each, however many blocks the file brings.
@@ -1696,6 +1601,138 @@ fn place_converted(
     let handles = scene.add_entities(entities);
     scene.bind_outline_hatches(&handles);
     layers
+}
+
+/// Adds the converted layers the drawing has not; the names as placed.
+fn add_layers(
+    scene: &mut crate::scene::Scene,
+    converted: &dgn_import::Converted,
+    naming: &Naming,
+) -> HashMap<String, String> {
+    let mut layers: HashMap<String, String> = HashMap::new();
+    for (name, color) in &converted.layers {
+        let doc = &scene.session.document;
+        let taken = |n: &str| doc.layers.iter().any(|l| l.name.eq_ignore_ascii_case(n));
+        let target = naming.name('l', name, &taken);
+        if !scene
+            .session.document
+            .layers
+            .iter()
+            .any(|l| l.name.eq_ignore_ascii_case(&target))
+        {
+            let mut layer = document::tables::Layer::new(target.as_str());
+            layer.handle = scene.session.document.allocate_handle();
+            layer.color = *color;
+            if converted.layers_off.contains(name) {
+                layer.flags.off = true;
+            }
+            let _ = scene.session.document.layers.add(layer);
+        }
+        layers.insert(name.clone(), target);
+    }
+    layers
+}
+
+/// Adds the converted text styles the drawing has not; the names as placed.
+fn add_text_styles(
+    scene: &mut crate::scene::Scene,
+    converted: &dgn_import::Converted,
+    naming: &Naming,
+) -> HashMap<String, String> {
+    let mut styles: HashMap<String, String> = HashMap::new();
+    for (name, font) in &converted.styles {
+        let doc = &scene.session.document;
+        let taken = |n: &str| {
+            doc.text_styles
+                .iter()
+                .any(|s| s.name.eq_ignore_ascii_case(n))
+        };
+        let target = naming.name('s', name, &taken);
+        if !scene
+            .session.document
+            .text_styles
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(&target))
+        {
+            let mut style = document::tables::TextStyle::new(target.as_str());
+            style.handle = scene.session.document.allocate_handle();
+            style.font_file = font.clone();
+            let _ = scene.session.document.text_styles.add(style);
+        }
+        styles.insert(name.clone(), target);
+    }
+    styles
+}
+
+/// Adds the converted dimension styles the drawing has not; the names as
+/// placed. `styles` are the names of the text styles as placed.
+fn add_dimension_styles(
+    scene: &mut crate::scene::Scene,
+    converted: &dgn_import::Converted,
+    naming: &Naming,
+    styles: &HashMap<String, String>,
+) -> HashMap<String, String> {
+    // Dimension styles take the values the file gives them, their text in
+    // the text style they name and closed arrows (a leader none); without
+    // values, the drawing's style of the same name (else the current one).
+    let mut dim_styles: HashMap<String, String> = HashMap::new();
+    for (name, values) in &converted.dim_styles {
+        let doc = &scene.session.document;
+        let taken = |n: &str| {
+            doc.dim_styles
+                .iter()
+                .any(|s| s.name.eq_ignore_ascii_case(n))
+        };
+        let target = naming.name('s', name, &taken);
+        if !scene
+            .session.document
+            .dim_styles
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(&target))
+        {
+            let doc = &scene.session.document;
+            let base = values.clone().or_else(|| {
+                doc.dim_styles
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name))
+                    .or_else(|| {
+                        doc.dim_styles.iter().find(|s| {
+                            s.name
+                                .eq_ignore_ascii_case(&doc.header.current_dimstyle_name)
+                        })
+                    })
+                    .cloned()
+            });
+            let mut style =
+                base.unwrap_or_else(|| document::tables::DimStyle::new(target.as_str()));
+            if values.is_some() {
+                let text = styles
+                    .get(&style.dimtxsty)
+                    .cloned()
+                    .unwrap_or_else(|| style.dimtxsty.clone());
+                if let Some(t) = scene
+                    .session.document
+                    .text_styles
+                    .iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(&text))
+                {
+                    style.dimtxsty = t.name.clone();
+                    style.dimtxsty_handle = t.handle;
+                }
+                let arrow = crate::entities::arrowheads::resolve(&mut scene.session.document, "_Closed");
+                style.dimblk1 = arrow.unwrap_or(document::Handle::NULL);
+                style.dimblk2 = style.dimblk1;
+                style.dimldrblk =
+                    crate::entities::arrowheads::resolve(&mut scene.session.document, "_None")
+                        .unwrap_or(document::Handle::NULL);
+            }
+            style.name = target.clone();
+            style.handle = scene.session.document.allocate_handle();
+            let _ = scene.session.document.dim_styles.add(style);
+        }
+        dim_styles.insert(name.clone(), target);
+    }
+    dim_styles
 }
 
 /// A dimension whose text the user has not placed gets the place its style

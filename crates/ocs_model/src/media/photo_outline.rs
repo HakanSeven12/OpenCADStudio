@@ -42,7 +42,9 @@ pub fn photo_outline(rgba: &[u8], width: usize, height: usize) -> Option<Vec<[f6
     let mut hidden = vec![false; area];
     for paint in [[255 - TOLERANCE, 255], [0, TOLERANCE]] {
         let mask: Vec<bool> = rgba[..area * 4]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| p[3] == 0 || p[..3].iter().all(|c| (paint[0]..=paint[1]).contains(c)))
             .collect();
         let reach = (width.max(height) / 1500).max(1);

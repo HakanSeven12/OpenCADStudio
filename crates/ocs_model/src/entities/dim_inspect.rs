@@ -148,31 +148,6 @@ pub fn remove(common: &mut EntityCommon) -> bool {
     true
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn round_trip_and_remove() {
-        let mut common = EntityCommon::default();
-        let inspection = Inspection {
-            shape: Shape::Angular,
-            label: Some("LBL".into()),
-            rate: Some("50%".into()),
-        };
-        set(&mut common, &inspection);
-        let flags = pairs(common.extended_data.get_record(APP).unwrap())
-            .into_iter()
-            .find(|(c, _)| *c == FLAGS)
-            .map(|(_, v)| v);
-        assert_eq!(flags, Some(XDataValue::Integer16(50)));
-        assert_eq!(read(&common.extended_data), Some(inspection));
-        assert!(remove(&mut common));
-        assert_eq!(read(&common.extended_data), None);
-        assert!(!remove(&mut common));
-    }
-}
-
 /// The value text moved for the inspection layout and the label, rate and
 /// frame drawn around it, as entities in the value text's plane.
 ///
@@ -186,7 +161,6 @@ pub fn layout(
     document: &document::Document,
     gap: f64,
 ) -> Vec<document::EntityType> {
-    use document::entities::text::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
     use document::entities::{Arc, Line};
     use document::types::Vector3;
     use document::EntityType;
@@ -234,36 +208,7 @@ pub fn layout(
     };
     // Centre of the value text as it was placed.
     let value_width = advance(&plain);
-    let center = match &value {
-        EntityType::Text(text) => {
-            let dx = match text.horizontal_alignment {
-                H::Left => value_width / 2.0,
-                H::Right => -value_width / 2.0,
-                _ => 0.0,
-            };
-            let dy = match text.vertical_alignment {
-                V::Baseline | V::Bottom => height / 2.0,
-                V::Top => -height / 2.0,
-                _ => 0.0,
-            };
-            along(anchor, dx, dy)
-        }
-        EntityType::MText(mtext) => {
-            use document::entities::AttachmentPoint as A;
-            let dx = match mtext.attachment_point {
-                A::TopLeft | A::MiddleLeft | A::BottomLeft => value_width / 2.0,
-                A::TopRight | A::MiddleRight | A::BottomRight => -value_width / 2.0,
-                _ => 0.0,
-            };
-            let dy = match mtext.attachment_point {
-                A::BottomLeft | A::BottomCenter | A::BottomRight => height / 2.0,
-                A::TopLeft | A::TopCenter | A::TopRight => -height / 2.0,
-                _ => 0.0,
-            };
-            along(anchor, dx, dy)
-        }
-        _ => anchor,
-    };
+    let center = value_center(&value, anchor, value_width, height, &along);
 
     let mut parts: Vec<(Option<String>, f64)> = Vec::new();
     if let Some(label) = &inspection.label {
@@ -278,22 +223,6 @@ pub fn layout(
     let half_h = height / 2.0 + gap;
     let left = -total / 2.0;
 
-    let place = |mut entity: EntityType, at: Vector3| -> EntityType {
-        match &mut entity {
-            EntityType::Text(text) => {
-                text.insertion_point = at;
-                text.alignment_point = None;
-                text.horizontal_alignment = H::Center;
-                text.vertical_alignment = V::Middle;
-            }
-            EntityType::MText(mtext) => {
-                mtext.insertion_point = at;
-                mtext.attachment_point = document::entities::AttachmentPoint::MiddleCenter;
-            }
-            _ => {}
-        }
-        entity
-    };
     let line = |a: Vector3, b: Vector3| {
         let mut line = Line::from_points(a, b);
         line.common = part_common(&value);
@@ -317,9 +246,9 @@ pub fn layout(
                     _ => Vector3::UNIT_Z,
                 };
                 part.common = part_common(&value);
-                out.push(place(EntityType::Text(Box::new(part)), at));
+                out.push(centred_at(EntityType::Text(Box::new(part)), at));
             }
-            None => out.push(place(value.clone(), at)),
+            None => out.push(centred_at(value.clone(), at)),
         }
         x += width;
         if index + 1 < parts.len() {
@@ -374,6 +303,71 @@ pub fn layout(
     out
 }
 
+/// Centre of a value text placed at `anchor`, `width` and `height` large, by
+/// its alignment. `along` steps from a point in the text's directions.
+fn value_center(
+    value: &document::EntityType,
+    anchor: document::types::Vector3,
+    width: f64,
+    height: f64,
+    along: &dyn Fn(document::types::Vector3, f64, f64) -> document::types::Vector3,
+) -> document::types::Vector3 {
+    use document::entities::text::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
+    use document::EntityType;
+
+    match value {
+        EntityType::Text(text) => {
+            let dx = match text.horizontal_alignment {
+                H::Left => width / 2.0,
+                H::Right => -width / 2.0,
+                _ => 0.0,
+            };
+            let dy = match text.vertical_alignment {
+                V::Baseline | V::Bottom => height / 2.0,
+                V::Top => -height / 2.0,
+                _ => 0.0,
+            };
+            along(anchor, dx, dy)
+        }
+        EntityType::MText(mtext) => {
+            use document::entities::AttachmentPoint as A;
+            let dx = match mtext.attachment_point {
+                A::TopLeft | A::MiddleLeft | A::BottomLeft => width / 2.0,
+                A::TopRight | A::MiddleRight | A::BottomRight => -width / 2.0,
+                _ => 0.0,
+            };
+            let dy = match mtext.attachment_point {
+                A::BottomLeft | A::BottomCenter | A::BottomRight => height / 2.0,
+                A::TopLeft | A::TopCenter | A::TopRight => -height / 2.0,
+                _ => 0.0,
+            };
+            along(anchor, dx, dy)
+        }
+        _ => anchor,
+    }
+}
+
+/// The text `entity` centred at `at`.
+fn centred_at(mut entity: document::EntityType, at: document::types::Vector3) -> document::EntityType {
+    use document::entities::text::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
+    use document::EntityType;
+
+    match &mut entity {
+        EntityType::Text(text) => {
+            text.insertion_point = at;
+            text.alignment_point = None;
+            text.horizontal_alignment = H::Center;
+            text.vertical_alignment = V::Middle;
+        }
+        EntityType::MText(mtext) => {
+            mtext.insertion_point = at;
+            mtext.attachment_point = document::entities::AttachmentPoint::MiddleCenter;
+        }
+        _ => {}
+    }
+    entity
+}
+
 /// The value text's properties for an added part, without its handle and
 /// XDATA.
 fn part_common(value: &document::EntityType) -> EntityCommon {
@@ -402,4 +396,29 @@ fn plain(value: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_remove() {
+        let mut common = EntityCommon::default();
+        let inspection = Inspection {
+            shape: Shape::Angular,
+            label: Some("LBL".into()),
+            rate: Some("50%".into()),
+        };
+        set(&mut common, &inspection);
+        let flags = pairs(common.extended_data.get_record(APP).unwrap())
+            .into_iter()
+            .find(|(c, _)| *c == FLAGS)
+            .map(|(_, v)| v);
+        assert_eq!(flags, Some(XDataValue::Integer16(50)));
+        assert_eq!(read(&common.extended_data), Some(inspection));
+        assert!(remove(&mut common));
+        assert_eq!(read(&common.extended_data), None);
+        assert!(!remove(&mut common));
+    }
 }

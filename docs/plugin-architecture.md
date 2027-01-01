@@ -275,6 +275,19 @@ impl BuiltinPlugin for ExamplePlugin {
 ocs_plugin_api::export_plugin!(ExamplePlugin);
 ```
 
+A button comes in three sizes, which can stand in one panel:
+
+| Size | Icon | In the height of a panel | `RibbonItem` |
+|---|---|---|---|
+| Large | 32 px | 1 | `LargeTool`, `LargeDropdown` |
+| Medium (API v117) | 24 px | 2 | `MediumTool`, `MediumDropdown`, with `show_label` for the name beside the icon |
+| Small | 16 px | 3 | `Tool`, `Dropdown`; with the name `LabeledTool`, `LabeledDropdown` |
+
+Items of one size that follow each other share a column until it is full; another
+size starts a new column. In a narrow window the host draws large and medium
+buttons small. A host older than v117 can't read the medium ones, so a plugin that
+uses them declares API v117.
+
 ```toml
 # plugin.toml — shipped beside the binary; values mirror MANIFEST
 [plugin]
@@ -698,6 +711,30 @@ The halo shows in the drawing and the viewports of a sheet, and goes out in PDF,
 SVG and picture files and to a printer. On screen a text too small to read has
 none. Left out are DWF files, the line under or through a text, and the
 preview of a text while it is being moved.
+
+Nothing of it is saved, exactly as above.
+
+### Layers hidden on the Model tab alone (API v121)
+
+A plugin that draws two systems over each other, each with its own sheet, can
+take one of them out of sight while the user works on the other. Turning the
+layers off would empty the sheet of that system too; `drawing.marks@1` does not:
+
+```json
+{"model_hidden_layers": ["CEILING-PIPES", "CEILING-TEXT"]}
+```
+
+Objects on those layers are then not shown on the Model tab, and cannot be
+picked or snapped to there. Sheets and their viewports show them, also a
+viewport the user has entered, and so does every plot and export, the one of the
+Model tab included. The layer table stays as it is: no undo step, and the
+drawing does not count as changed.
+
+The list takes the place of the one the plugin gave before; an empty list ends
+it, as `"clear": true` does. Layers go by name, so one that is made later is
+hidden too. It lasts through layer commands, erasing and a look at a sheet, and a
+layer walk the user opens only hides more. Selected objects that go out of sight
+are deselected.
 
 Nothing of it is saved, exactly as above.
 

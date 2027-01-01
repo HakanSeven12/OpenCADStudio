@@ -18,6 +18,15 @@ pub struct ViewSpec<'a> {
     pub style_viewport: Option<Handle>,
 }
 
+/// The camera a pick or a snap is read through: the view projection relative
+/// to the eye, the eye, and the pane it fills.
+#[derive(Clone, Copy, Debug)]
+pub struct PickView {
+    pub view_rot: glam::Mat4,
+    pub eye: glam::DVec3,
+    pub bounds: iced::Rectangle,
+}
+
 impl<'a> ViewSpec<'a> {
     /// The same view against another background.
     pub fn with_bg(self, bg: [f32; 4]) -> Self {

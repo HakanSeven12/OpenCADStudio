@@ -54,9 +54,9 @@ fn picture(doc: &Document, handle: Handle) -> (Handle, String, f64, Vec<f64>) {
                 right = right.max(line.start.x).max(line.end.x);
             }
             Some(EntityType::MText(text)) => {
-                for c in 0..4 {
+                for (c, x) in texts.iter_mut().enumerate() {
                     if text.value == format!("C{c}") {
-                        texts[c] = text.insertion_point.x;
+                        *x = text.insertion_point.x;
                     }
                 }
             }

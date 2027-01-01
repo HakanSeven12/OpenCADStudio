@@ -83,8 +83,9 @@ const WEB_ALIAS_KEY: &str = "opencadstudio.aliases";
 /// MLR / MLAL / QL dropped); version 15 TS (TABLESTYLE) and CT (CTABLESTYLE);
 /// version 16 dropped WO (WIPEOUT has no alias); version 17 DDLTYPE
 /// (LINETYPE); version 19 DST, DDIM and DIMSTY (DIMSTYLE); version 23 the
-/// defaults that never had a migration entry.
-const DEFAULT_ALIASES_VERSION: u32 = 23;
+/// defaults that never had a migration entry; version 24 the defaults added
+/// after that (RECTANGLE and DTEXT among them).
+const DEFAULT_ALIASES_VERSION: u32 = 24;
 
 #[cfg(target_arch = "wasm32")]
 const WEB_ALIAS_VERSION_KEY: &str = "opencadstudio.aliases.version";
@@ -147,6 +148,82 @@ fn introduced_at(version: u32) -> &'static [(&'static str, &'static str)] {
             ("TH", "THICKNESS"), ("TOR", "TORUS"), ("UNHIDE", "UNISOLATEOBJECTS"),
             ("UNI", "UNION"), ("VSM", "VISUALSTYLES"), ("V", "VIEW"), ("WE", "WEDGE"),
             ("W", "WBLOCK"), ("ZIP", "ETRANSMIT"), ("Z", "ZOOM"),
+        ],
+        // Added to the table after version 23 without a version of their own.
+        24 => &[
+            ("-BMAKE", "-BLOCK"),
+            ("-WB", "-WBLOCK"),
+            ("3DMOVE", "MOVE"),
+            ("3DO", "3DORBIT"),
+            ("3DSCALE", "SCALE"),
+            ("ALIGN3D", "3DALIGN"),
+            ("AMPOWERDIM", "POWERDIM"),
+            ("AMSURFSYM", "SURFSYM"),
+            ("AMWELDSYM", "WELDSYM"),
+            ("ARRAY3D", "3DARRAY"),
+            ("BHATCH", "HATCH"),
+            ("BLE", "BLEND"),
+            ("BLOCKSPALETTE", "BLOCKPALETTE"),
+            ("BMAKE", "BLOCK"),
+            ("CCONSTRAINT", "GCCOINCIDENT"),
+            ("CLR", "CLEAR"),
+            ("COLOUR", "COLOR"),
+            ("CONSTRUCTIONLINE", "XLINE"),
+            ("DC", "ADCENTER"),
+            ("DDCOLOR", "COLOR"),
+            ("DDSTYLE", "STYLE"),
+            ("DDUNITS", "UNITS"),
+            ("DESELALL", "DESELECT"),
+            ("DIMJOG", "DIMJOGGED"),
+            ("DIMTED", "DIMTEDIT"),
+            ("DOUGHNUT", "DONUT"),
+            ("DRE", "DIMEDIT"),
+            ("DRM", "DRAWINGRECOVERY"),
+            ("DSPACE", "DIMSPACE"),
+            ("DTEXT", "TEXT"),
+            ("DWGPROP", "DWGPROPS"),
+            ("EATTEXT", "DATAEXTRACTION"),
+            ("ECONSTRAINT", "GCEQUAL"),
+            ("FITSPLINE", "SPLINEFIT"),
+            ("FXCONSTRAINT", "GCFIX"),
+            ("IMAGE", "IMAGEATTACH"),
+            ("LAS", "LAYERSTATE"),
+            ("LAYOUTPANEL", "LAYOUTMANAGER"),
+            ("LCONSTRAINT", "GCCOLLINEAR"),
+            ("LMAN", "LAYERSTATE"),
+            ("MIRROR3D", "3DMIRROR"),
+            ("MTEDIT", "TEXTEDIT"),
+            ("NCOPYALL", "NCOPY"),
+            ("OP", "OPTIONS"),
+            ("PASTE", "PASTECLIP"),
+            ("PCONSTRAINT", "GCPARALLEL"),
+            ("PLOTSTYLEPANEL", "PLOTSTYLEEDITOR"),
+            ("PLUGINS", "PLUGINMANAGER"),
+            ("PREFERENCES", "OPTIONS"),
+            ("PROPS", "PROPERTIES"),
+            ("PSELECT", "SELECT"),
+            ("PYR", "PYRAMID"),
+            ("QCONSTRAINT", "GCPERPENDICULAR"),
+            ("QL", "LEADER"),
+            ("QLEADER", "LEADER"),
+            ("RECTANGLE", "RECTANG"),
+            ("REG", "REGION"),
+            ("ROTATE3D", "3DROTATE"),
+            ("SCALE3D", "SCALE"),
+            ("SCR", "SCRIPT"),
+            ("SELH", "SELHANDLES"),
+            ("SELSIM", "SELECTSIMILAR"),
+            ("SL", "SLICE"),
+            ("SOLIDCHAMFER", "CHAMFEREDGE"),
+            ("SOLIDFILLET", "FILLETEDGE"),
+            ("STPOUT", "STEPOUT"),
+            ("SYCONSTRAINT", "GCSYMMETRIC"),
+            ("TCONSTRAINT", "GCTANGENT"),
+            ("TEDIT", "TEXTEDIT"),
+            ("VCONSTRAINT", "GCVERTICAL"),
+            ("VPSYNC", "SYNCPVIEWPORTS"),
+            ("VS", "VSCURRENT"),
+            ("WB", "WBLOCK"),
         ],
         _ => &[],
     }
@@ -711,5 +788,92 @@ mod tests {
         assert!(changed);
         assert_eq!(stored.get("R"), None);
         assert_eq!(stored.get("HB").map(String::as_str), Some("HATCHTOBACK"));
+    }
+
+    /// The defaults that no version introduced: a profile of any age has them.
+    /// Do not add to this list. A new default goes into a new version in
+    /// `introduced_at`.
+    #[rustfmt::skip]
+    const IN_EVERY_PROFILE: &[(&str, &str)] = &[
+        ("3O", "3DORBIT"), ("A", "ARC"), ("AA", "AREA"), ("ADC", "ADCENTER"),
+        ("AL", "ALIGN"), ("AR", "ARRAY"), ("ATE", "ATTEDIT"), ("BAP", "BREAKATPOINT"),
+        ("BR", "BREAK"), ("C", "CIRCLE"), ("CC", "COPYCLIP"), ("CHA", "CHAMFER"),
+        ("CO", "COPY"), ("CX", "CUTCLIP"), ("DAL", "DIMALIGNED"), ("DAN", "DIMANGULAR"),
+        ("DBA", "DIMBASELINE"), ("DBR", "DIMBREAK"), ("DCE", "DIMCENTER"), ("DCO", "DIMCONTINUE"),
+        ("DDI", "DIMDIAMETER"), ("DE", "DESELECT"), ("DED", "DIMEDIT"), ("DI", "DIST"),
+        ("DIV", "DIVIDE"), ("DJL", "DIMJOGLINE"), ("DJO", "DIMJOGGED"), ("DLI", "DIMLINEAR"),
+        ("DO", "DONUT"), ("DOR", "DIMORDINATE"), ("DRA", "DIMRADIUS"), ("DT", "TEXT"),
+        ("E", "ERASE"), ("ED", "DDEDIT"), ("EL", "ELLIPSE"), ("EX", "EXTEND"),
+        ("EXT", "EXTRUDE"), ("F", "FILLET"), ("FI", "FILTER"), ("G", "GROUP"),
+        ("H", "HATCH"), ("HE", "HATCHEDIT"), ("HI", "HIDE"), ("INF", "INTERFERE"),
+        ("J", "JOIN"), ("L", "LINE"), ("LA", "LAYERS"), ("LE", "QLEADER"),
+        ("LEN", "LENGTHEN"), ("LI", "LIST"), ("M", "MOVE"), ("MA", "MATCHPROP"),
+        ("ME", "MEASURE"), ("MEA", "MEASUREGEOM"), ("MI", "MIRROR"), ("ML", "MLINE"),
+        ("MLA", "MLEADERALIGN"), ("MLC", "MLEADERCOLLECT"), ("MLD", "MLEADER"), ("MS", "MSPACE"),
+        ("MT", "MTEXT"), ("MV", "MVIEW"), ("O", "OFFSET"), ("P", "PAN"),
+        ("PC", "PASTECLIP"), ("PE", "PEDIT"), ("PL", "PLINE"), ("PO", "POINT"),
+        ("POL", "POLYGON"), ("PR", "PROPERTIES"), ("PW", "PLOTWINDOW"), ("QP", "QUICKPRINT"),
+        ("QS", "QSELECT"), ("REC", "RECT"), ("REV", "REVOLVE"), ("RO", "ROTATE"),
+        ("SA", "SELECTALL"), ("SC", "SCALE"), ("SO", "SOLID"), ("SPE", "SPLINEDIT"),
+        ("SPL", "SPLINE"), ("SS", "STRETCH"), ("SSM", "SHEETSET"), ("T", "MTEXT"),
+        ("TOL", "TOLERANCE"), ("TP", "TOOLPALETTES"), ("TR", "TRIM"), ("U", "UNDO"),
+        ("UG", "UNGROUP"), ("UN", "UNITS"), ("X", "EXPLODE"), ("XA", "XATTACH"),
+        ("XL", "XLINE"), ("XR", "XREF"),
+    ];
+
+    /// The default table as version 23 had it.
+    fn defaults_of_version_23() -> FxHashMap<String, String> {
+        let mut table = map(IN_EVERY_PROFILE);
+        for version in 2..=23 {
+            table.extend(map(introduced_at(version)));
+        }
+        assert_eq!(table.len(), 183);
+        table
+    }
+
+    /// The defaults `stored` lacks or has with another command.
+    fn missed(stored: &FxHashMap<String, String>) -> Vec<String> {
+        let mut missed: Vec<String> = default_map()
+            .into_iter()
+            .filter(|(alias, command)| stored.get(alias) != Some(command))
+            .map(|(alias, command)| format!("{alias} = {command}"))
+            .collect();
+        missed.sort();
+        missed
+    }
+
+    /// The table got more defaults after version 23 with no new version, so
+    /// profiles of version 23 never received them.
+    #[test]
+    fn a_profile_of_version_23_gets_the_defaults_added_after_it() {
+        let mut stored = defaults_of_version_23();
+        migrate_aliases(&mut stored, 23);
+        for (alias, command) in [("RECTANGLE", "RECTANG"), ("DTEXT", "TEXT")] {
+            assert_eq!(stored.get(alias).map(String::as_str), Some(command));
+        }
+        assert_eq!(missed(&stored), [""; 0]);
+    }
+
+    /// What the user did with the aliases stays: one of their own, and a
+    /// default they removed.
+    #[test]
+    fn a_profile_of_version_23_keeps_what_the_user_changed() {
+        let mut stored = defaults_of_version_23();
+        stored.insert("DTEXT".into(), "MTEXT".into());
+        stored.remove("L");
+        assert!(migrate_aliases(&mut stored, 23));
+        assert_eq!(stored.get("DTEXT").map(String::as_str), Some("MTEXT"));
+        assert_eq!(stored.get("L"), None);
+    }
+
+    /// Every default reaches the oldest profile. One that does not was added
+    /// to the table without a version: increase `DEFAULT_ALIASES_VERSION` and
+    /// list it in `introduced_at`.
+    #[test]
+    fn every_default_reaches_an_old_profile() {
+        let mut stored = map(IN_EVERY_PROFILE);
+        migrate_aliases(&mut stored, 1);
+        assert_eq!(missed(&stored), [""; 0]);
+        assert_eq!(stored.len(), default_map().len());
     }
 }

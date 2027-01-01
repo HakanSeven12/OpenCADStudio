@@ -1011,92 +1011,11 @@ mod loader {
             if !d.lib_present {
                 continue;
             }
-            if ocs_plugin_api::version_info::uses_acadrust_gate(d.api_version)
-                && d.acadrust_declared
-                && d.acadrust_source.is_none()
+            if let Some(reason) =
+                build_refusal(d).or_else(|| trust_refusal(d, &lockfile, lock_path.as_deref()))
             {
-                eprintln!(
-                    "[plugin] {} declares codec metadata but has no fingerprint; cannot verify compatibility",
-                    d.id
-                );
-            }
-            if !d.acadrust_compatible() {
-                let host_src = ocs_plugin_api::version_info::host_acadrust_source();
-                let plugin_hash = d
-                    .acadrust_source
-                    .as_deref()
-                    .and_then(ocs_plugin_api::version_info::acadrust_source_hash)
-                    .unwrap_or("unknown");
-                let host_hash = ocs_plugin_api::version_info::acadrust_source_hash(host_src)
-                    .unwrap_or("unknown");
-                out.push((
-                    d.id.clone(),
-                    Err(format!(
-                        "Plugin built for codec @{plugin_hash}, but this host uses @{host_hash}"
-                    )),
-                ));
+                out.push((d.id.clone(), Err(reason)));
                 continue;
-            }
-            // A package that names its wire schema is refused before its
-            // runner starts, in the words its runner would use (#3898).
-            if !d.wire_schema_compatible() {
-                let schema = d.wire_schema.as_deref().unwrap_or_default();
-                out.push((
-                    d.id.clone(),
-                    Err(crate::plugin_catalog::wire_schema_mismatch_error(schema)),
-                ));
-                continue;
-            }
-            if !d.rustc_compatible() {
-                let host_rustc = ocs_plugin_api::version_info::host_rustc_version();
-                let plugin_rustc = d.rustc_version.as_deref().unwrap_or("unknown");
-                out.push((
-                    d.id.clone(),
-                    Err(format!(
-                        "Plugin built with {plugin_rustc}, host requires {host_rustc} - rebuild required"
-                    )),
-                ));
-                continue;
-            }
-            match super::evaluate_plugin_trust(d, &lockfile) {
-                super::PluginTrustState::Bundled | super::PluginTrustState::Approved { .. } => {}
-                super::PluginTrustState::Unapproved { sha256, .. } => {
-                    out.push((
-                        d.id.clone(),
-                        Err(format!(
-                            "plugin_untrusted: awaiting first-load approval (sha256: {sha256})"
-                        )),
-                    ));
-                    continue;
-                }
-                super::PluginTrustState::HashMismatch {
-                    expected, actual, ..
-                } => {
-                    out.push((
-                        d.id.clone(),
-                        Err(format!(
-                            "plugin_hash_mismatch: native library changed on disk (expected {expected}, actual {actual})"
-                        )),
-                    ));
-                    continue;
-                }
-                // A package that cannot be hashed (no library, unreadable
-                // file) is a package problem, not a lockfile one.
-                super::PluginTrustState::Unverifiable(error) if lockfile.is_ok() => {
-                    out.push((d.id.clone(), Err(error)));
-                    continue;
-                }
-                super::PluginTrustState::Unverifiable(error) => {
-                    let loc = lock_path
-                        .as_deref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| "plugin.lock.json".to_string());
-                    out.push((
-                        d.id.clone(),
-                        Err(format!("plugin_lockfile_error: {loc}: {error}")),
-                    ));
-                    continue;
-                }
             }
             let Some(path) = super::lib_file_for(d) else {
                 out.push((
@@ -1131,6 +1050,76 @@ mod loader {
         crate::plugin::region_decoders::sync(&manager);
         MANAGER.with(|m| *m.borrow_mut() = Some(manager));
         out
+    }
+
+    /// Why a package's library cannot run in this host, from what its build
+    /// recorded.
+    fn build_refusal(d: &super::ExternalPlugin) -> Option<String> {
+        if ocs_plugin_api::version_info::uses_acadrust_gate(d.api_version)
+            && d.acadrust_declared
+            && d.acadrust_source.is_none()
+        {
+            eprintln!(
+                "[plugin] {} declares codec metadata but has no fingerprint; cannot verify compatibility",
+                d.id
+            );
+        }
+        if !d.acadrust_compatible() {
+            let host_src = ocs_plugin_api::version_info::host_acadrust_source();
+            let plugin_hash = d
+                .acadrust_source
+                .as_deref()
+                .and_then(ocs_plugin_api::version_info::acadrust_source_hash)
+                .unwrap_or("unknown");
+            let host_hash = ocs_plugin_api::version_info::acadrust_source_hash(host_src)
+                .unwrap_or("unknown");
+            return Some(format!(
+                "Plugin built for codec @{plugin_hash}, but this host uses @{host_hash}"
+            ));
+        }
+        // A package that names its wire schema is refused before its
+        // runner starts, in the words its runner would use (#3898).
+        if !d.wire_schema_compatible() {
+            let schema = d.wire_schema.as_deref().unwrap_or_default();
+            return Some(crate::plugin_catalog::wire_schema_mismatch_error(schema));
+        }
+        if !d.rustc_compatible() {
+            let host_rustc = ocs_plugin_api::version_info::host_rustc_version();
+            let plugin_rustc = d.rustc_version.as_deref().unwrap_or("unknown");
+            return Some(format!(
+                "Plugin built with {plugin_rustc}, host requires {host_rustc} - rebuild required"
+            ));
+        }
+        None
+    }
+
+    /// Why a package's library may not be loaded: the user has not approved it,
+    /// or it is not the one that was approved.
+    fn trust_refusal(
+        d: &super::ExternalPlugin,
+        lockfile: &Result<super::PluginLockfile, String>,
+        lock_path: Option<&std::path::Path>,
+    ) -> Option<String> {
+        match super::evaluate_plugin_trust(d, lockfile) {
+            super::PluginTrustState::Bundled | super::PluginTrustState::Approved { .. } => None,
+            super::PluginTrustState::Unapproved { sha256, .. } => Some(format!(
+                "plugin_untrusted: awaiting first-load approval (sha256: {sha256})"
+            )),
+            super::PluginTrustState::HashMismatch {
+                expected, actual, ..
+            } => Some(format!(
+                "plugin_hash_mismatch: native library changed on disk (expected {expected}, actual {actual})"
+            )),
+            // A package that cannot be hashed (no library, unreadable
+            // file) is a package problem, not a lockfile one.
+            super::PluginTrustState::Unverifiable(error) if lockfile.is_ok() => Some(error),
+            super::PluginTrustState::Unverifiable(error) => {
+                let loc = lock_path
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "plugin.lock.json".to_string());
+                Some(format!("plugin_lockfile_error: {loc}: {error}"))
+            }
+        }
     }
 
     /// Ids of the plugins currently loaded in the process store.
@@ -1264,14 +1253,11 @@ mod loader {
                     &plugin_kind_check,
                     &plugin_field_catalog,
                 )
-                .map(|id| {
-                    let process = manager
-                        .grip_endpoint(&id)
-                        .map(|(process, _, _)| process)
-                        .expect("just loaded");
-                    (id, process)
-                })
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string())
+                .and_then(|id| match manager.grip_endpoint(&id) {
+                    Some((process, _, _)) => Ok((id, process)),
+                    None => Err(format!("plugin {id} is not loaded")),
+                });
             *guard = Some(manager);
             result
         })

@@ -194,7 +194,9 @@ mod tests {
     /// The pixels of a raster, one after the other.
     fn pixels(raster: &[u8]) -> Vec<[u8; 4]> {
         raster
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], p[3]])
             .collect()
     }

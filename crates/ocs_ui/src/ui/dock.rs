@@ -1108,9 +1108,11 @@ impl DockState {
                 return number;
             }
         }
-        (1..)
-            .find(|n| !taken(*n) && !self.plugin_panels.values().any(|used| used == n))
-            .expect("fewer panels than numbers")
+        let mut number = 1;
+        while taken(number) || self.plugin_panels.values().any(|used| *used == number) {
+            number += 1;
+        }
+        number
     }
 
     /// Once the layout names its plugin panels, drop the places of the ones
@@ -1353,7 +1355,7 @@ impl DockState {
     fn detach(&mut self, id: PanelId) -> Option<(DockSide, usize, usize, f32, bool)> {
         self.floating.retain(|f| f.id != id);
         let (side, gi) = self.location(id)?;
-        let (pos, weight) = self.groups_mut(side)[gi].remove(id).expect("located");
+        let (pos, weight) = self.groups_mut(side)[gi].remove(id)?;
         if !self.groups(side)[gi].panels.is_empty() {
             return Some((side, gi, pos, weight, false));
         }
@@ -1633,6 +1635,10 @@ pub enum DockDrag {
     Rollover,
 }
 
+/// The pallet being moved, the group if a whole group moves, and where it
+/// would land.
+pub type Movement = (PanelId, Option<(DockSide, usize)>, Option<DropTarget>);
+
 impl DockDrag {
     /// Start moving `panel` (a whole group with `group`).
     pub fn moving(panel: PanelId, group: Option<(DockSide, usize)>) -> Self {
@@ -1690,7 +1696,7 @@ impl DockDrag {
 
     /// The pallet being moved, the group if a whole group moves, and where
     /// it would land (once past the drag threshold).
-    pub fn movement(&self) -> Option<(PanelId, Option<(DockSide, usize)>, Option<DropTarget>)> {
+    pub fn movement(&self) -> Option<Movement> {
         match *self {
             DockDrag::Move {
                 panel,
@@ -2522,11 +2528,13 @@ mod tests {
 
     #[test]
     fn join_group_index_counts_groups_before_the_move() {
-        let mut state = DockState::default();
-        state.left = vec![
-            DockGroup::single(PanelId::BlockPalette),
-            DockGroup::single(PanelId::Properties),
-        ];
+        let mut state = DockState {
+            left: vec![
+                DockGroup::single(PanelId::BlockPalette),
+                DockGroup::single(PanelId::Properties),
+            ],
+            ..DockState::default()
+        };
         state.right.clear();
         // Group 1 (Properties) is group 0 once the palette's group is gone.
         assert!(state.join_group(PanelId::BlockPalette, DockSide::Left, 1, 1));
@@ -2581,11 +2589,13 @@ mod tests {
 
     #[test]
     fn shift_split_keeps_combined_share_and_minimum() {
-        let mut state = DockState::default();
-        state.left = vec![DockGroup::stack(vec![
-            PanelId::BlockPalette,
-            PanelId::Properties,
-        ])];
+        let mut state = DockState {
+            left: vec![DockGroup::stack(vec![
+                PanelId::BlockPalette,
+                PanelId::Properties,
+            ])],
+            ..DockState::default()
+        };
         state.shift_split(DockSide::Left, 0, 0, 1, 0.5, 0.1);
         assert_eq!(state.left[0].weights, vec![1.5, 0.5]);
         state.shift_split(DockSide::Left, 0, 0, 1, 10.0, 0.1);

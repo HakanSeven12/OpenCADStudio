@@ -20,10 +20,11 @@ fn pe_url_strings(entity: &EntityType) -> impl Iterator<Item = &str> {
         })
 }
 
+#[derive(Default)]
 pub(super) struct SelectionTypes {
-    epoch: u64,
-    block: Handle,
-    membership: Option<u64>,
+    /// The epoch, block and selection the list was made for; None before the
+    /// first one.
+    made_for: Option<(u64, Handle, Option<u64>)>,
     handles: std::collections::BTreeMap<String, Vec<(usize, Handle)>>,
 }
 
@@ -35,6 +36,207 @@ pub(super) struct SimilarMatches {
     mode: u16,
     keys: SimilarKeys,
     handles: std::sync::Arc<Vec<Handle>>,
+}
+
+/// The properties every object has, with the editor each value needs.
+fn common_properties(
+    layers: &[String],
+    linetypes: &[String],
+) -> Vec<crate::filter::QSelectPropertyChoice> {
+    use crate::filter::{QSelectPropertyChoice, QSelectValueEditor};
+    let choice =
+        |field: &str, label: String, editor: QSelectValueEditor| QSelectPropertyChoice {
+            field: field.to_string(),
+            label,
+            editor,
+        };
+    vec![
+        choice(
+            "handle",
+            crate::t!("Handle").into_owned(),
+            QSelectValueEditor::Text,
+        ),
+        choice(
+            "color",
+            crate::t!("Color").into_owned(),
+            QSelectValueEditor::Choice(vec!["ByLayer".into(), "ByBlock".into()]),
+        ),
+        choice(
+            "layer",
+            crate::t!("Layer").into_owned(),
+            QSelectValueEditor::Choice(layers.to_vec()),
+        ),
+        choice(
+            "linetype",
+            crate::t!("Linetype").into_owned(),
+            QSelectValueEditor::Choice(linetypes.to_vec()),
+        ),
+        choice(
+            "linetype_scale",
+            crate::t!("Linetype scale").into_owned(),
+            QSelectValueEditor::Number,
+        ),
+        choice(
+            "plot_style",
+            crate::t!("Plot style").into_owned(),
+            QSelectValueEditor::Choice(vec![
+                "ByLayer".into(),
+                "ByBlock".into(),
+                "ByColor".into(),
+            ]),
+        ),
+        choice(
+            "lineweight",
+            crate::t!("Lineweight").into_owned(),
+            QSelectValueEditor::Choice(vec![
+                "ByLayer".into(),
+                "ByBlock".into(),
+                "Default".into(),
+            ]),
+        ),
+        choice(
+            "transparency",
+            crate::t!("Transparency").into_owned(),
+            QSelectValueEditor::Choice(vec!["ByLayer".into()]),
+        ),
+        choice(
+            "hyperlink",
+            crate::t!("Hyperlink").into_owned(),
+            QSelectValueEditor::Text,
+        ),
+    ]
+}
+
+/// The editor for a property `field` that shows `value`; None for rows that
+/// hold no value to compare.
+fn value_editor(
+    field: &str,
+    value: crate::scene::model::object::PropValue,
+    layers: &[String],
+    linetypes: &[String],
+) -> Option<crate::filter::QSelectValueEditor> {
+    use crate::filter::QSelectValueEditor;
+    use crate::scene::model::object::PropValue;
+    if field == "material" {
+        return Some(QSelectValueEditor::Choice(vec![
+            "ByLayer".into(),
+            "ByBlock".into(),
+            "Custom".into(),
+        ]));
+    }
+    Some(match value {
+        PropValue::PlainText(_) | PropValue::Hyperlink(_) => {
+            QSelectValueEditor::Text
+        }
+        PropValue::ReadOnly(ref value)
+        | PropValue::ReadOnlyWithTooltip { ref value, .. }
+        | PropValue::EditText(ref value)
+        | PropValue::EditNumber(ref value, _) => {
+            let field = field.to_ascii_lowercase();
+            let textual = [
+                "name",
+                "text",
+                "content",
+                "style",
+                "tag",
+                "prompt",
+                "value",
+                "description",
+                "format",
+                "font",
+                "path",
+                "file",
+                "url",
+            ]
+            .iter()
+            .any(|part| field.contains(part));
+            if !textual
+                && crate::entities::common::parse_shown_number(value)
+                    .is_some()
+            {
+                QSelectValueEditor::Number
+            } else {
+                QSelectValueEditor::Text
+            }
+        }
+        PropValue::LayerChoice(_) => {
+            QSelectValueEditor::Choice(layers.to_vec())
+        }
+        PropValue::Choice { ref options, .. }
+        | PropValue::ChoiceWithTooltip { ref options, .. } => {
+            QSelectValueEditor::Choice(options.clone())
+        }
+        PropValue::EditChoice {
+            ref value,
+            ref options,
+        } => {
+            let mut values = options.clone();
+            if !values.iter().any(|item| item == value) {
+                values.push(value.clone());
+            }
+            QSelectValueEditor::Choice(values)
+        }
+        PropValue::ColorChoice(_) | PropValue::NamedColorChoice { .. } => {
+            QSelectValueEditor::Choice(vec![
+                "ByLayer".into(),
+                "ByBlock".into(),
+            ])
+        }
+        PropValue::LwChoice(_) | PropValue::FieldLwChoice { .. } => {
+            QSelectValueEditor::Choice(vec![
+                "ByLayer".into(),
+                "ByBlock".into(),
+                "Default".into(),
+            ])
+        }
+        PropValue::LinetypeChoice(_) => {
+            QSelectValueEditor::Choice(linetypes.to_vec())
+        }
+        PropValue::HatchPatternChoice(value) => {
+            let mut patterns: Vec<String> =
+                crate::scene::model::hatch_patterns::catalog()
+                    .iter()
+                    .map(|entry| entry.name.clone())
+                    .collect();
+            if !patterns.iter().any(|item| item == &value) {
+                patterns.push(value);
+            }
+            QSelectValueEditor::Choice(patterns)
+        }
+        PropValue::BoolToggle { .. } => {
+            QSelectValueEditor::Choice(vec!["false".into(), "true".into()])
+        }
+        PropValue::AttrText { .. } => QSelectValueEditor::Text,
+        PropValue::PluginParam { .. } | PropValue::PluginEdit { .. } => {
+            // A class parameter's record value is text to the
+            // quick-select reader; the committed edit stays on
+            // the class's own record path (API v14).
+            QSelectValueEditor::Text
+        }
+        PropValue::BlockNumber { .. }
+        | PropValue::BlockChoice { .. }
+        | PropValue::Stepper { .. }
+        | PropValue::ColorVaries
+        | PropValue::LwVaries
+        | PropValue::FieldLwVaries { .. }
+        | PropValue::EntityLink { .. }
+        | PropValue::ParamRow { .. }
+        | PropValue::ParamAddRow
+        | PropValue::ParamsVisibilityToggle(_) => return None,
+    })
+}
+
+/// What one erase took out of the drawing.
+#[derive(Default)]
+struct Erased {
+    handles: HashSet<Handle>,
+    changes: Vec<(Handle, ChangeKind)>,
+    /// The blocks the entities stood in.
+    owners: Vec<Handle>,
+    /// The begin and end marks of blocks among them.
+    sentinels: Vec<(Handle, ChangeKind)>,
+    selection_changed: bool,
+    hover_changed: bool,
 }
 
 impl Scene {
@@ -74,18 +276,11 @@ impl Scene {
     /// Clicking/copying/deleting either side expands to the complete pair.
     /// Every LEADER that points at `annotation`, resolved once per
     /// `geometry_epoch` rather than by walking the document per handle.
-    fn leaders_by_annotation(&self) -> std::cell::Ref<'_, (u64, HashMap<Handle, Vec<Handle>>)> {
-        {
-            let cache = self.caches.leaders_by_annotation_cache.borrow();
-            if cache
-                .as_ref()
-                .is_some_and(|(epoch, _)| *epoch == self.epochs.geometry_epoch)
-            {
-                drop(cache);
-                return std::cell::Ref::map(self.caches.leaders_by_annotation_cache.borrow(), |c| {
-                    c.as_ref().unwrap()
-                });
-            }
+    fn leaders_by_annotation(&self) -> std::cell::Ref<'_, HashMap<Handle, Vec<Handle>>> {
+        let cache = &self.caches.leaders_by_annotation_cache;
+        let epoch = Some(self.epochs.geometry_epoch);
+        if cache.borrow().0 == epoch {
+            return std::cell::Ref::map(cache.borrow(), |(_, leaders)| leaders);
         }
         let mut by_annotation: HashMap<Handle, Vec<Handle>> = HashMap::default();
         for entity in self.session.document.entities() {
@@ -98,10 +293,8 @@ impl Scene {
                 }
             }
         }
-        *self.caches.leaders_by_annotation_cache.borrow_mut() = Some((self.epochs.geometry_epoch, by_annotation));
-        std::cell::Ref::map(self.caches.leaders_by_annotation_cache.borrow(), |c| {
-            c.as_ref().unwrap()
-        })
+        *cache.borrow_mut() = (epoch, by_annotation);
+        std::cell::Ref::map(cache.borrow(), |(_, leaders)| leaders)
     }
 
     fn expanded_with_leaders(&self, handles: &[Handle]) -> Vec<Handle> {
@@ -115,7 +308,7 @@ impl Scene {
                     expanded.push(leader.annotation_handle);
                 }
             }
-            if let Some(pointing) = leaders.1.get(&handle) {
+            if let Some(pointing) = leaders.get(&handle) {
                 expanded.extend(pointing.iter().copied());
             }
             expanded[start..].sort_unstable_by_key(Handle::value);
@@ -388,12 +581,10 @@ impl Scene {
     }
 
     fn selection_types(&self, block: Handle, current_selection: bool) -> std::cell::Ref<'_, SelectionTypes> {
-        let epoch = self.epochs.geometry_epoch;
         let membership = current_selection.then_some(self.session.selection_set.membership_generation);
+        let made_for = Some((self.epochs.geometry_epoch, block, membership));
         let cache = &self.caches.selection_types;
-        if !cache.borrow().as_ref().is_some_and(|entry| {
-            entry.epoch == epoch && entry.block == block && entry.membership == membership
-        }) {
+        if cache.borrow().made_for != made_for {
             let selected;
             let candidates = if current_selection {
                 selected = self.selected_handles_in_order();
@@ -417,9 +608,9 @@ impl Scene {
                     }
                 }
             }
-            *cache.borrow_mut() = Some(SelectionTypes { epoch, block, membership, handles });
+            *cache.borrow_mut() = SelectionTypes { made_for, handles };
         }
-        std::cell::Ref::map(cache.borrow(), |entry| entry.as_ref().expect("selection types cached"))
+        cache.borrow()
     }
 
     /// Select the current space's objects on `layers` (names, any case).
@@ -631,43 +822,6 @@ impl Scene {
         self.session.selection_set.selected.len()
     }
 
-    /// Builds a selection from the chosen scope and filter. Exclude mode
-    /// keeps candidates that do not match. Append mode unions the result
-    /// with the selection that existed before the query.
-    ///
-    /// `type_name` of `None` means "any type". `property_field` of
-    /// `None` skips the property test (only the type filter applies).
-    /// The operator's `Any` variant also skips the property test.
-    /// Numeric operators (`Gt` / `Lt`) parse both sides as `f64` and
-    /// reject anything non-numeric.
-    pub fn qselect(
-        &mut self,
-        scope: crate::filter::QSelectScope,
-        type_name: Option<&str>,
-        property_field: Option<&str>,
-        op: crate::filter::QSelectOp,
-        value: &str,
-        mode: crate::filter::QSelectMode,
-        append: bool,
-    ) -> usize {
-        let condition = crate::filter::QSelectCondition {
-            type_filter: type_name.map(str::to_owned),
-            property: property_field.map(|field| crate::filter::QSelectPropertyChoice {
-                field: field.to_owned(),
-                label: field.to_owned(),
-                editor: crate::filter::QSelectValueEditor::Text,
-            }),
-            operator: op,
-            value: value.to_owned(),
-        };
-        let result = if append {
-            crate::filter::QSelectResult::Add
-        } else {
-            crate::filter::QSelectResult::New
-        };
-        self.qselect_conditions(scope, &[condition], mode, result)
-    }
-
     /// The scope's objects the conditions find (or, in Exclude mode, don't),
     /// without touching the selection.
     pub fn qselect_matches(
@@ -873,7 +1027,6 @@ impl Scene {
     ) -> Vec<crate::filter::QSelectPropertyChoice> {
         use crate::filter::{QSelectPropertyChoice, QSelectValueEditor};
         use crate::entities::traits::{entity_type_name, EntityTypeOps};
-        use crate::scene::model::object::PropValue;
 
         let candidate_handles: Vec<Handle> = self
             .qselect_candidate_handles(scope)
@@ -900,67 +1053,7 @@ impl Scene {
                 .map(|linetype| linetype.name.clone()),
         );
 
-        let choice =
-            |field: &str, label: String, editor: QSelectValueEditor| QSelectPropertyChoice {
-                field: field.to_string(),
-                label,
-                editor,
-            };
-        let mut out = vec![
-            choice(
-                "handle",
-                crate::t!("Handle").into_owned(),
-                QSelectValueEditor::Text,
-            ),
-            choice(
-                "color",
-                crate::t!("Color").into_owned(),
-                QSelectValueEditor::Choice(vec!["ByLayer".into(), "ByBlock".into()]),
-            ),
-            choice(
-                "layer",
-                crate::t!("Layer").into_owned(),
-                QSelectValueEditor::Choice(layer_options.clone()),
-            ),
-            choice(
-                "linetype",
-                crate::t!("Linetype").into_owned(),
-                QSelectValueEditor::Choice(linetype_options.clone()),
-            ),
-            choice(
-                "linetype_scale",
-                crate::t!("Linetype scale").into_owned(),
-                QSelectValueEditor::Number,
-            ),
-            choice(
-                "plot_style",
-                crate::t!("Plot style").into_owned(),
-                QSelectValueEditor::Choice(vec![
-                    "ByLayer".into(),
-                    "ByBlock".into(),
-                    "ByColor".into(),
-                ]),
-            ),
-            choice(
-                "lineweight",
-                crate::t!("Lineweight").into_owned(),
-                QSelectValueEditor::Choice(vec![
-                    "ByLayer".into(),
-                    "ByBlock".into(),
-                    "Default".into(),
-                ]),
-            ),
-            choice(
-                "transparency",
-                crate::t!("Transparency").into_owned(),
-                QSelectValueEditor::Choice(vec!["ByLayer".into()]),
-            ),
-            choice(
-                "hyperlink",
-                crate::t!("Hyperlink").into_owned(),
-                QSelectValueEditor::Text,
-            ),
-        ];
+        let mut out = common_properties(&layer_options, &linetype_options);
         if let Some(t) = type_name {
             let text_style_names: Vec<String> = self
                 .session.document
@@ -991,115 +1084,16 @@ impl Scene {
                         if out.iter().any(|item| item.field == prop.field) {
                             continue;
                         }
-                        let editor = if prop.field == "material" {
-                            QSelectValueEditor::Choice(vec![
-                                "ByLayer".into(),
-                                "ByBlock".into(),
-                                "Custom".into(),
-                            ])
-                        } else {
-                            match prop.value {
-                                PropValue::PlainText(_) | PropValue::Hyperlink(_) => {
-                                    QSelectValueEditor::Text
-                                }
-                                PropValue::ReadOnly(ref value)
-                                | PropValue::ReadOnlyWithTooltip { ref value, .. }
-                                | PropValue::EditText(ref value)
-                                | PropValue::EditNumber(ref value, _) => {
-                                    let field = prop.field.to_ascii_lowercase();
-                                    let textual = [
-                                        "name",
-                                        "text",
-                                        "content",
-                                        "style",
-                                        "tag",
-                                        "prompt",
-                                        "value",
-                                        "description",
-                                        "format",
-                                        "font",
-                                        "path",
-                                        "file",
-                                        "url",
-                                    ]
-                                    .iter()
-                                    .any(|part| field.contains(part));
-                                    if !textual
-                                        && crate::entities::common::parse_shown_number(value)
-                                            .is_some()
-                                    {
-                                        QSelectValueEditor::Number
-                                    } else {
-                                        QSelectValueEditor::Text
-                                    }
-                                }
-                                PropValue::LayerChoice(_) => {
-                                    QSelectValueEditor::Choice(layer_options.clone())
-                                }
-                                PropValue::Choice { ref options, .. }
-                                | PropValue::ChoiceWithTooltip { ref options, .. } => {
-                                    QSelectValueEditor::Choice(options.clone())
-                                }
-                                PropValue::EditChoice {
-                                    ref value,
-                                    ref options,
-                                } => {
-                                    let mut values = options.clone();
-                                    if !values.iter().any(|item| item == value) {
-                                        values.push(value.clone());
-                                    }
-                                    QSelectValueEditor::Choice(values)
-                                }
-                                PropValue::ColorChoice(_) | PropValue::NamedColorChoice { .. } => {
-                                    QSelectValueEditor::Choice(vec![
-                                        "ByLayer".into(),
-                                        "ByBlock".into(),
-                                    ])
-                                }
-                                PropValue::LwChoice(_) | PropValue::FieldLwChoice { .. } => {
-                                    QSelectValueEditor::Choice(vec![
-                                        "ByLayer".into(),
-                                        "ByBlock".into(),
-                                        "Default".into(),
-                                    ])
-                                }
-                                PropValue::LinetypeChoice(_) => {
-                                    QSelectValueEditor::Choice(linetype_options.clone())
-                                }
-                                PropValue::HatchPatternChoice(value) => {
-                                    let mut patterns: Vec<String> =
-                                        crate::scene::model::hatch_patterns::catalog()
-                                            .iter()
-                                            .map(|entry| entry.name.clone())
-                                            .collect();
-                                    if !patterns.iter().any(|item| item == &value) {
-                                        patterns.push(value);
-                                    }
-                                    QSelectValueEditor::Choice(patterns)
-                                }
-                                PropValue::BoolToggle { .. } => {
-                                    QSelectValueEditor::Choice(vec!["false".into(), "true".into()])
-                                }
-                                PropValue::AttrText { .. } => QSelectValueEditor::Text,
-                                PropValue::PluginParam { .. } | PropValue::PluginEdit { .. } => {
-                                    // A class parameter's record value is text to the
-                                    // quick-select reader; the committed edit stays on
-                                    // the class's own record path (API v14).
-                                    QSelectValueEditor::Text
-                                }
-                                PropValue::BlockNumber { .. }
-                                | PropValue::BlockChoice { .. }
-                                | PropValue::Stepper { .. }
-                                | PropValue::ColorVaries
-                                | PropValue::LwVaries
-                                | PropValue::FieldLwVaries { .. }
-                                | PropValue::EntityLink { .. }
-                                | PropValue::ParamRow { .. }
-                                | PropValue::ParamAddRow
-                                | PropValue::ParamsVisibilityToggle(_) => continue,
-                            }
+                        let Some(editor) =
+                            value_editor(prop.field, prop.value, &layer_options, &linetype_options)
+                        else {
+                            continue;
                         };
-                        out.push(choice(prop.field, prop.label, editor));
+                        out.push(QSelectPropertyChoice {
+                            field: prop.field.to_string(),
+                            label: prop.label,
+                            editor,
+                        });
                     }
                 }
             }
@@ -1386,6 +1380,75 @@ impl Scene {
         };
         crate::entities::arch::keep_plans(&self.session.document, &erase_handles);
 
+        let managers_by_section = self.section_managers();
+
+        let mut gone = Erased::default();
+
+        for &h in &erase_handles {
+            // Objects on a locked layer can't be erased. Reference-only
+            // entities are plugin-owned: only the plugin-owned erase path
+            // may remove them.
+            if respect_layer_locks && self.is_layer_locked(h) {
+                continue;
+            }
+            if respect_reference_only && (self.session.is_reference_only(h) || self.native_edit_disabled(h))
+            {
+                continue;
+            }
+            let managers = managers_by_section.get(&h).cloned().unwrap_or_default();
+            self.erase_entity(h, managers, &mut gone);
+        }
+        let Erased {
+            handles: handle_set,
+            mut changes,
+            owners,
+            sentinels,
+            selection_changed,
+            hover_changed,
+        } = gone;
+        crate::entities::layout_sheet::sync_layout_viewports(
+            &mut self.session.document,
+            changes.iter().map(|(handle, _)| *handle),
+        );
+        // Erased dimensions take their DIMASSOC along.
+        self.detach_erased_dimension_associations(&handle_set);
+        // The walls an erased wall or opening joined or cut close again.
+        let erased: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+        let written = crate::entities::arch::redraw_neighbours(&mut self.session.document, &erased);
+        changes.extend(self.keep_written(written).into_iter().map(|handle| (handle, ChangeKind::Modified)));
+        // Once for the whole batch: per handle this is quadratic in the selection.
+        if selection_changed {
+            self.session.selection_set.selected_order
+                .retain(|selected| !handle_set.contains(selected));
+            self.session.bump_selection_set();
+        } else if hover_changed {
+            self.bump_hover();
+        }
+        self.leave_groups(&handle_set);
+        // Deleting top-level entities/inserts leaves block definitions intact.
+        // Report the exact erased handles so derived caches drop just those and
+        // the resident set removes only their wires (bump_entities drops them
+        // from the tessellation memos too).
+        if !changes.is_empty() {
+            let touched_blocks =
+                self.touched_block_definition_names(&sentinels, &owners, &[]);
+            // Erasing drawn objects leaves the index naming handles that are
+            // gone, which no query minds; erasing from a definition changes
+            // the block graph.
+            if !touched_blocks.is_empty() {
+                self.invalidate_dependency_index();
+            }
+            self.invalidate_association_hints();
+            if touched_blocks.is_empty() {
+                self.bump_entities(&changes);
+            } else {
+                self.bump_entities_with_block_deps(&changes, &[], &touched_blocks, false);
+            }
+        }
+    }
+
+    /// The section managers that list each section object.
+    fn section_managers(&self) -> HashMap<Handle, Vec<Handle>> {
         // One pass over document.objects instead of a scan per erased handle.
         let mut managers_by_section: HashMap<Handle, Vec<Handle>> = HashMap::default();
         for (handle, object) in self.session.document.objects.iter() {
@@ -1400,151 +1463,125 @@ impl Scene {
                 }
             }
         }
+        managers_by_section
+    }
 
-        let mut handle_set: HashSet<Handle> = HashSet::default();
-        let mut erased: Vec<(Handle, ChangeKind)> = Vec::new();
-        let mut candidate_block_handles: Vec<Handle> = Vec::new();
-        let mut sentinel_handles: Vec<(Handle, ChangeKind)> = Vec::new();
-        let mut selection_changed = false;
-        let mut hover_changed = false;
-
-        for &h in &erase_handles {
-            // Objects on a locked layer can't be erased. Reference-only
-            // entities are plugin-owned: only the plugin-owned erase path
-            // may remove them.
-            if respect_layer_locks && self.is_layer_locked(h) {
-                continue;
-            }
-            if respect_reference_only && (self.session.is_reference_only(h) || self.native_edit_disabled(h))
-            {
-                continue;
-            }
-            let settings_handle = self.session.document.get_entity(h).and_then(|entity| match entity {
-                EntityType::Extended(extended) => match &extended.data {
-                    document::entities::ExtendedEntityData::SectionObject(data)
-                        if !data.settings_handle.is_null() =>
-                    {
-                        Some(data.settings_handle)
-                    }
-                    _ => None,
-                },
-                _ => None,
-            });
-            if let Some(entity) = self.session.document.get_entity(h) {
-                let owner = entity.common().owner_handle;
-                if !owner.is_null() {
-                    candidate_block_handles.push(owner);
-                }
-                if matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
-                    sentinel_handles.push((h, ChangeKind::Removed));
-                }
-                self.session
-                    .erased_dictionaries
-                    .extend(crate::scene::block_actions::instance::extension_dictionaries(entity));
-            }
-            let section_managers: Vec<Handle> =
-                managers_by_section.get(&h).cloned().unwrap_or_default();
-            // Delta-undo: capture the removed entity so an undo can re-insert it.
-            if self.session.is_recording_undo() {
-                let before = self.session.document.get_entity_arc(h);
-                self.record_undo_before(h, before);
-                if let Some(settings_handle) = settings_handle {
-                    let before = self.session.document.objects.get(&settings_handle).cloned();
-                    self.session.record_undo_object_before(settings_handle, before);
-                }
-                for &manager_handle in &section_managers {
-                    let before = self.session.document.objects.get(&manager_handle).cloned();
-                    self.session.record_undo_object_before(manager_handle, before);
-                }
-                // The designation set is scene state, not document state: a
-                // designated entity's set entry joins the same first-touch
-                // recording so undo restores entity and designation together.
-                if self.session.visibility.reference_only.is_marked(h) {
-                    self.record_undo_reference_designation_before(h);
-                }
-            }
-            self.remove_image_definition_reactor(h);
-            self.delete_solid_history(h);
-            if let Some(settings_handle) = settings_handle {
-                self.session.document.objects.remove(&settings_handle);
-            }
-            for manager_handle in section_managers {
-                if let Some(ObjectType::ClassObject(object)) =
-                    self.session.document.objects.get_mut(&manager_handle)
+    /// Take the entity `h` out of the drawing with all that is kept for it
+    /// alone, `section_managers` being the section managers that list it.
+    fn erase_entity(&mut self, h: Handle, section_managers: Vec<Handle>, gone: &mut Erased) {
+        let settings_handle = self.session.document.get_entity(h).and_then(|entity| match entity {
+            EntityType::Extended(extended) => match &extended.data {
+                document::entities::ExtendedEntityData::SectionObject(data)
+                    if !data.settings_handle.is_null() =>
                 {
-                    if let document::objects::ClassObjectData::SectionManager(manager) =
-                        &mut object.data
-                    {
-                        manager.sections.retain(|section| *section != h);
-                    }
+                    Some(data.settings_handle)
                 }
+                _ => None,
+            },
+            _ => None,
+        });
+        if let Some(entity) = self.session.document.get_entity(h) {
+            let owner = entity.common().owner_handle;
+            if !owner.is_null() {
+                gone.owners.push(owner);
             }
-            self.remember_removed_cache_categories(h);
-            // A COGO point leaves the drawing's point database and point groups with it.
-            if self.session.document.get_entity(h).is_some_and(|e| {
-                crate::entities::civil::civil_class(e) == Some("AECC_COGO_POINT")
-            }) {
-                if self.session.is_recording_undo() {
-                    let points: Vec<(Handle, ObjectType)> = self
-                        .session.document
-                        .objects
-                        .iter()
-                        .filter(|(_, o)| {
-                            matches!(o, ObjectType::Civil(a) if a.dxf_name.starts_with("AECC_POINT")
-                                || a.dxf_name == "AECC_QUERY_STATEMENT")
-                        })
-                        .map(|(h, o)| (*h, o.clone()))
-                        .collect();
-                    for (handle, before) in points {
-                        self.session.record_undo_object_before(handle, Some(before));
-                    }
-                }
-                let _ = document::classes::aec::civil::remove_cogo_point(&mut self.session.document, h);
+            if matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
+                gone.sentinels.push((h, ChangeKind::Removed));
             }
-            self.session.document.remove_entity_arc(h);
-            // The set entry dies with its entity (an absent entity is never
-            // reference-only). Undo restores it through the recorded channel.
-            self.session.visibility.reference_only.remove(h);
-            selection_changed |= self.session.selection_set.selected.remove(&h);
-            if self.highlights.hover_highlight == Some(h) {
-                self.highlights.hover_highlight = None;
-                self.highlights.hover_expanded.clear();
-                hover_changed = true;
+            self.session
+                .erased_dictionaries
+                .extend(crate::scene::block_actions::instance::extension_dictionaries(entity));
+        }
+        // Delta-undo: capture the removed entity so an undo can re-insert it.
+        if self.session.is_recording_undo() {
+            let before = self.session.document.get_entity_arc(h);
+            self.record_undo_before(h, before);
+            if let Some(settings_handle) = settings_handle {
+                let before = self.session.document.objects.get(&settings_handle).cloned();
+                self.session.record_undo_object_before(settings_handle, before);
             }
-            hover_changed |= self.highlights.constraint_hover_highlights.remove(&h);
-            hover_changed |= self.highlights.box_hover_highlights.remove(&h);
-            if self
-                .highlights.constraint_hover_refs
-                .iter()
-                .any(|reference| reference.entity == h)
+            for &manager_handle in &section_managers {
+                let before = self.session.document.objects.get(&manager_handle).cloned();
+                self.session.record_undo_object_before(manager_handle, before);
+            }
+            // The designation set is scene state, not document state: a
+            // designated entity's set entry joins the same first-touch
+            // recording so undo restores entity and designation together.
+            if self.session.visibility.reference_only.is_marked(h) {
+                self.record_undo_reference_designation_before(h);
+            }
+        }
+        self.remove_image_definition_reactor(h);
+        self.delete_solid_history(h);
+        if let Some(settings_handle) = settings_handle {
+            self.session.document.objects.remove(&settings_handle);
+        }
+        for manager_handle in section_managers {
+            if let Some(ObjectType::ClassObject(object)) =
+                self.session.document.objects.get_mut(&manager_handle)
             {
-                self.highlights.constraint_hover_refs.clear();
-                self.highlights.constraint_hover_wires.clear();
-                self.highlights.constraint_hover_highlights.clear();
-                hover_changed = true;
+                if let document::objects::ClassObjectData::SectionManager(manager) =
+                    &mut object.data
+                {
+                    manager.sections.retain(|section| *section != h);
+                }
             }
-            self.clear_derived_caches_for(h);
-            handle_set.insert(h);
-            erased.push((h, ChangeKind::Removed));
         }
-        crate::entities::layout_sheet::sync_layout_viewports(
-            &mut self.session.document,
-            erased.iter().map(|(handle, _)| *handle),
-        );
-        // Erased dimensions take their DIMASSOC along.
-        self.detach_erased_dimension_associations(&handle_set);
-        // The walls an erased wall or opening joined or cut close again.
-        let gone: Vec<Handle> = erased.iter().map(|(handle, _)| *handle).collect();
-        let written = crate::entities::arch::redraw_neighbours(&mut self.session.document, &gone);
-        erased.extend(self.keep_written(written).into_iter().map(|handle| (handle, ChangeKind::Modified)));
-        // Once for the whole batch: per handle this is quadratic in the selection.
-        if selection_changed {
-            self.session.selection_set.selected_order
-                .retain(|selected| !handle_set.contains(selected));
-            self.session.bump_selection_set();
-        } else if hover_changed {
-            self.bump_hover();
+        self.remember_removed_cache_categories(h);
+        self.erase_cogo_point(h);
+        self.session.document.remove_entity_arc(h);
+        // The set entry dies with its entity (an absent entity is never
+        // reference-only). Undo restores it through the recorded channel.
+        self.session.visibility.reference_only.remove(h);
+        gone.selection_changed |= self.session.selection_set.selected.remove(&h);
+        if self.highlights.hover_highlight == Some(h) {
+            self.highlights.hover_highlight = None;
+            self.highlights.hover_expanded.clear();
+            gone.hover_changed = true;
         }
+        gone.hover_changed |= self.highlights.constraint_hover_highlights.remove(&h);
+        gone.hover_changed |= self.highlights.box_hover_highlights.remove(&h);
+        if self
+            .highlights.constraint_hover_refs
+            .iter()
+            .any(|reference| reference.entity == h)
+        {
+            self.highlights.constraint_hover_refs.clear();
+            self.highlights.constraint_hover_wires.clear();
+            self.highlights.constraint_hover_highlights.clear();
+            gone.hover_changed = true;
+        }
+        self.clear_derived_caches_for(h);
+        gone.handles.insert(h);
+        gone.changes.push((h, ChangeKind::Removed));
+    }
+
+    /// A COGO point leaves the drawing's point database and point groups with it.
+    fn erase_cogo_point(&mut self, h: Handle) {
+        if self.session.document.get_entity(h).is_some_and(|e| {
+            crate::entities::civil::civil_class(e) == Some("AECC_COGO_POINT")
+        }) {
+            if self.session.is_recording_undo() {
+                let points: Vec<(Handle, ObjectType)> = self
+                    .session.document
+                    .objects
+                    .iter()
+                    .filter(|(_, o)| {
+                        matches!(o, ObjectType::Civil(a) if a.dxf_name.starts_with("AECC_POINT")
+                            || a.dxf_name == "AECC_QUERY_STATEMENT")
+                    })
+                    .map(|(h, o)| (*h, o.clone()))
+                    .collect();
+                for (handle, before) in points {
+                    self.session.record_undo_object_before(handle, Some(before));
+                }
+            }
+            let _ = document::classes::aec::civil::remove_cogo_point(&mut self.session.document, h);
+        }
+    }
+
+    /// Take erased handles out of the groups; a group left empty goes too.
+    fn leave_groups(&mut self, handle_set: &HashSet<Handle>) {
         // Capture exactly the group objects that this erase will rewrite, plus
         // the group dictionary when an emptied group will be removed. Do this
         // before taking mutable object-map borrows below.
@@ -1605,26 +1642,6 @@ impl Scene {
                 dict.entries.retain(|(_, h)| h != gh);
             }
             self.session.document.objects.remove(gh);
-        }
-        // Deleting top-level entities/inserts leaves block definitions intact.
-        // Report the exact erased handles so derived caches drop just those and
-        // the resident set removes only their wires (bump_entities drops them
-        // from the tessellation memos too).
-        if !erased.is_empty() {
-            let touched_blocks =
-                self.touched_block_definition_names(&sentinel_handles, &candidate_block_handles, &[]);
-            // Erasing drawn objects leaves the index naming handles that are
-            // gone, which no query minds; erasing from a definition changes
-            // the block graph.
-            if !touched_blocks.is_empty() {
-                self.invalidate_dependency_index();
-            }
-            self.invalidate_association_hints();
-            if touched_blocks.is_empty() {
-                self.bump_entities(&erased);
-            } else {
-                self.bump_entities_with_block_deps(&erased, &[], &touched_blocks, false);
-            }
         }
     }
 
@@ -1955,7 +1972,7 @@ mod tests {
         assert_eq!(
             scene.qselect_conditions(
                 QSelectScope::CurrentSpace,
-                &[layer_fal.clone()],
+                std::slice::from_ref(&layer_fal),
                 QSelectMode::Include,
                 crate::filter::QSelectResult::New
             ),
@@ -2049,7 +2066,7 @@ mod tests {
 
         // Picked in an order that is neither creation nor handle order.
         let picked = |handles: &[Handle]| -> Vec<Handle> {
-            let mut order: Vec<_> = handles.iter().copied().collect();
+            let mut order = handles.to_vec();
             order.reverse();
             order.retain(|h| h.value() % 3 != 0);
             order
@@ -2098,8 +2115,7 @@ mod tests {
         let annotation = scene.add_entity(line(0.0));
         let unrelated = scene.add_entity(line(5.0));
         let mut leader_on = |target: Handle| {
-            let mut leader = Leader::default();
-            leader.annotation_handle = target;
+            let leader = Leader { annotation_handle: target, ..Leader::default() };
             scene.add_entity(EntityType::Leader(Box::new(leader)))
         };
         // Two leaders share one annotation; a third points nowhere.

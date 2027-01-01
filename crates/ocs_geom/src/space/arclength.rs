@@ -122,7 +122,7 @@ fn integrate_speed(curve: &NurbsCurve3, from: f64, to: f64) -> f64 {
     // Five-point Gauss-Legendre quadrature, avoiding derivative ambiguity at knots.
     const NODES: [(f64, f64); 5] = [(0.0, 0.5688888888888889),
         (-0.5384693101056831, 0.4786286704993665), (0.5384693101056831, 0.4786286704993665),
-        (-0.9061798459386640, 0.2369268850561891), (0.9061798459386640, 0.2369268850561891)];
+        (-0.906179845938664, 0.2369268850561891), (0.906179845938664, 0.2369268850561891)];
     let (start, end) = curve.domain();
     let half = (to - from) * 0.5; let middle = (from + to) * 0.5;
     half * (end - start) * NODES.iter().map(|(node, weight)| {

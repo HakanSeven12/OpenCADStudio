@@ -838,7 +838,7 @@ pub enum Msg {
     /// menu under the button, whose bottom right corner is this far from
     /// the pointer.
     MoreMenu(TreeTarget, iced::Vector),
-    /// + above the tree: the menu of what can be added to the picked row; on
+    /// The + above the tree: the menu of what can be added to the picked row; on
     /// the Properties page, its Copy.
     AddMenu,
     /// Where the last press was, and the window's size.
@@ -1068,7 +1068,7 @@ pub enum Msg {
 }
 
 fn msg(m: Msg) -> Message {
-    Message::Cui(crate::ui::cui::Msg::Editor(m))
+    Message::Cui(crate::ui::cui::Msg::Editor(Box::new(m)))
 }
 
 /// The window's size before it is resized: the three columns need the
@@ -1093,6 +1093,9 @@ impl Ctx<'_> {
         depth.saturating_sub(u16::from(single))
     }
 }
+
+/// Says what a command does.
+pub type Describe<'a> = Box<dyn Fn(&str) -> String + 'a>;
 
 /// What the window reads.
 pub struct Ctx<'a> {

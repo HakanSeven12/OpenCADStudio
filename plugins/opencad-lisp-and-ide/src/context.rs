@@ -582,6 +582,23 @@ impl HostApi for DebugHost {
         }
         Ok(ocs_plugin_api::host::Handle::new(1001))
     }
+    fn entity_bounds(
+        &self,
+        entity: &ocs_plugin_api::host::EntityType,
+    ) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        if let Some(s) = &self.sender {
+            use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+            return match s.request(PluginRequest::EntityBounds {
+                entity: Box::new(entity.clone()),
+            }) {
+                Ok(PluginResponse::EntityBounds(res)) => res,
+                Ok(PluginResponse::Error(err)) => Err(err),
+                Ok(other) => Err(format!("unexpected EntityBounds response: {other:?}")),
+                Err(err) => Err(err.to_string()),
+            };
+        }
+        Err("entity_bounds requires a connected host".to_string())
+    }
     fn table_operation(&mut self, operation: ocs_plugin_api::host::TableOperation) -> Result<ocs_plugin_api::host::Handle, String> {
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};

@@ -12,91 +12,73 @@ fn is_dimension(entity: &document::EntityType) -> bool {
 }
 
 impl OpenCADStudio {
-    pub(super) fn dispatch_dim_inspect(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
-        let (name, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
-        match name
-            .trim_start_matches(['_', '.'])
-            .to_ascii_uppercase()
-            .as_str()
-        {
-            "DIMINSPECT" => {
-                let handles = self.selected_dimension_handles(i);
-                self.open_dim_inspect(i, handles);
-            }
-            // The window's Select dimensions: back with what was picked.
-            "DIMINSPECT_DIALOG" => {
-                let handles = self.selected_dimension_handles(i);
-                self.open_dim_inspect(i, handles);
-            }
-            "-DIMINSPECT" => {
-                let command = DimInspectCommand::new();
-                self.command_line
-                    .push_info(&crate::command::CadCommand::prompt(&command));
-                self.command_line
-                    .set_step_options(crate::command::CadCommand::options(&command));
-                self.tabs[i].active_cmd = Some(Box::new(command));
-            }
-            "DIMINSPECT_SELECT" => {
-                use crate::modules::draw::select::SelectObjectsCommand;
-                self.tabs[i].scene.session.deselect_all();
-                let picked = format!("_DIMINSPECT_PICKED {}", rest.trim());
-                let select = SelectObjectsCommand::filtered(
-                    "-DIMINSPECT",
-                    &picked,
-                    "Select dimensions:",
-                    is_dimension,
-                );
-                self.command_line
-                    .push_info(&crate::command::CadCommand::prompt(&select));
-                self.tabs[i].active_cmd = Some(Box::new(select));
-            }
-            "DIMINSPECT_PICKED" => {
-                let handles = self.selected_dimension_handles(i);
-                if handles.is_empty() {
-                    return Some(Task::none());
-                }
-                if rest.trim().eq_ignore_ascii_case("REMOVE") {
-                    let count = self.remove_dim_inspection(i, &handles);
-                    self.tabs[i].scene.session.deselect_all();
-                    self.command_line.push_output(&crate::tr!(
-                        "dim-inspect",
-                        "removed",
-                        count = count
-                    ));
-                } else {
-                    let command = DimInspectCommand::adding(handles);
-                    self.command_line
-                        .push_info(&crate::command::CadCommand::prompt(&command));
-                    self.command_line
-                        .set_step_options(crate::command::CadCommand::options(&command));
-                    self.tabs[i].active_cmd = Some(Box::new(command));
-                }
-            }
-            "DIMINSPECT_APPLY" => {
-                let fields: Vec<&str> = rest.splitn(4, SEP).collect();
-                let [shape, label, rate, handles] = fields.as_slice() else {
-                    return Some(Task::none());
-                };
-                let inspection = Inspection {
-                    shape: match *shape {
-                        "A" => Shape::Angular,
-                        "N" => Shape::None,
-                        _ => Shape::Round,
-                    },
-                    label: (!label.is_empty()).then(|| label.to_string()),
-                    rate: Some(rate.to_string()),
-                };
-                let handles: Vec<Handle> = handles
-                    .split(',')
-                    .filter_map(|h| u64::from_str_radix(h, 16).ok())
-                    .map(Handle::new)
-                    .collect();
-                self.apply_dim_inspection(i, &handles, &inspection);
-                self.tabs[i].scene.session.deselect_all();
-            }
-            _ => return None,
+    /// Starts -DIMINSPECT's prompts.
+    fn start_dim_inspect(&mut self, i: usize, command: DimInspectCommand) {
+        self.command_line
+            .push_info(&crate::command::CadCommand::prompt(&command));
+        self.command_line
+            .set_step_options(crate::command::CadCommand::options(&command));
+        self.tabs[i].active_cmd = Some(Box::new(command));
+    }
+
+    /// `_DIMINSPECT_SELECT <ADD|REMOVE>`: picks the dimensions for it.
+    fn dim_inspect_select(&mut self, i: usize, action: &str) {
+        use crate::modules::draw::select::SelectObjectsCommand;
+        self.tabs[i].scene.session.deselect_all();
+        let picked = format!("_DIMINSPECT_PICKED {action}");
+        let select = SelectObjectsCommand::filtered(
+            "-DIMINSPECT",
+            &picked,
+            "Select dimensions:",
+            is_dimension,
+        );
+        self.command_line
+            .push_info(&crate::command::CadCommand::prompt(&select));
+        self.tabs[i].active_cmd = Some(Box::new(select));
+    }
+
+    /// `_DIMINSPECT_PICKED <ADD|REMOVE>`: back with the dimensions picked.
+    fn dim_inspect_picked(&mut self, i: usize, action: &str) {
+        let handles = self.selected_dimension_handles(i);
+        if handles.is_empty() {
+            return;
         }
-        Some(Task::none())
+        if action.eq_ignore_ascii_case("REMOVE") {
+            let count = self.remove_dim_inspection(i, &handles);
+            self.tabs[i].scene.session.deselect_all();
+            self.command_line.push_output(&crate::tr!(
+                "dim-inspect",
+                "removed",
+                count = count
+            ));
+        } else {
+            self.start_dim_inspect(i, DimInspectCommand::adding(handles));
+        }
+    }
+
+    /// `_DIMINSPECT_APPLY`: the inspection the prompts describe, for the
+    /// dimensions they name.
+    fn dim_inspect_apply(&mut self, i: usize, rest: &str) {
+        let fields: Vec<&str> = rest.splitn(4, SEP).collect();
+        let [shape, label, rate, handles] = fields.as_slice() else {
+            return;
+        };
+        let inspection = Inspection {
+            shape: match *shape {
+                "A" => Shape::Angular,
+                "N" => Shape::None,
+                _ => Shape::Round,
+            },
+            label: (!label.is_empty()).then(|| label.to_string()),
+            rate: Some(rate.to_string()),
+        };
+        let handles: Vec<Handle> = handles
+            .split(',')
+            .filter_map(|h| u64::from_str_radix(h, 16).ok())
+            .map(Handle::new)
+            .collect();
+        self.apply_dim_inspection(i, &handles, &inspection);
+        self.tabs[i].scene.session.deselect_all();
     }
 
     fn selected_dimension_handles(&self, i: usize) -> Vec<Handle> {
@@ -279,7 +261,44 @@ impl OpenCADStudio {
     }
 }
 
-inventory::submit!(crate::app::commands::AppCommandFamily {
-    order: 90,
-    dispatch: |app, cmd, i| app.dispatch_dim_inspect(cmd, i),
+inventory::submit!(super::AppCommandStart::new(&["DIMINSPECT"], |app, _, i| {
+    let handles = app.selected_dimension_handles(i);
+    app.open_dim_inspect(i, handles);
+    Some(Task::none())
+}));
+// The window's Select dimensions: back with what was picked.
+inventory::submit!(super::AppCommandMatch {
+    matches: |cmd| super::is_step(cmd, &["_DIMINSPECT_DIALOG"]),
+    start: |app, _, i| {
+        let handles = app.selected_dimension_handles(i);
+        app.open_dim_inspect(i, handles);
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandStart::new(&["-DIMINSPECT"], |app, _, i| {
+    app.start_dim_inspect(i, DimInspectCommand::new());
+    Some(Task::none())
+}));
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_DIMINSPECT_SELECT ",
+    start: |app, cmd, i| {
+        app.dim_inspect_select(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_DIMINSPECT_PICKED ",
+    start: |app, cmd, i| {
+        app.dim_inspect_picked(i, super::words_after_verb(cmd));
+        Some(Task::none())
+    },
+});
+inventory::submit!(super::AppCommandPrefix {
+    prefix: "_DIMINSPECT_APPLY ",
+    start: |app, cmd, i| {
+        // The separators at the end count: nothing is trimmed.
+        let (_, rest) = cmd.split_once(' ')?;
+        app.dim_inspect_apply(i, rest);
+        Some(Task::none())
+    },
 });

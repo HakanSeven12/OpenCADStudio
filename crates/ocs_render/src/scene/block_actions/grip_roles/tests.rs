@@ -61,30 +61,40 @@ fn block_displacement_grip_roles_follow_native_key_point_bindings() {
             for (key, bit) in keys {
                 let mut doc = baseline.clone();
                 let frame = [DVec3::new(0.5, -0.5, 0.), DVec3::new(1.5, 0.5, 0.)];
-                let action = create_with_options(
+                let action = create_with_frame_points(
                     &mut doc,
                     definition,
                     kind,
                     handle,
                     key,
                     &targets[..1],
-                    DVec3::ZERO,
-                    needs_frame(kind).then_some(frame),
-                    None,
+                    ActionPlace {
+                        location: DVec3::ZERO,
+                        frame: needs_frame(kind)
+                            .then_some(frame)
+                            .as_ref()
+                            .map(|points| points.as_slice()),
+                        array_offsets: None,
+                    },
                 )
                 .unwrap();
                 let expected = bit;
                 assert_eq!(mask(&doc, definition, &p), expected);
-                create_with_options(
+                create_with_frame_points(
                     &mut union_doc,
                     definition,
                     kind,
                     handle,
                     key,
                     &targets[..1],
-                    DVec3::ZERO,
-                    needs_frame(kind).then_some(frame),
-                    None,
+                    ActionPlace {
+                        location: DVec3::ZERO,
+                        frame: needs_frame(kind)
+                            .then_some(frame)
+                            .as_ref()
+                            .map(|points| points.as_slice()),
+                        array_offsets: None,
+                    },
                 )
                 .unwrap();
                 union_expected |= bit;
@@ -146,16 +156,14 @@ fn block_xy_shared_coordinate_grips_drive_endpoint_actions() {
         )
         .unwrap();
         config::set(&mut doc, definition, handle, Some(4)).unwrap();
-        create_with_options(
+        create_with_frame_points(
             &mut doc,
             definition,
             Kind::Move,
             handle,
             Some(XyKeyPoint::End),
             &targets[..1],
-            DVec3::ZERO,
-            None,
-            None,
+            ActionPlace { location: DVec3::ZERO, frame: None, array_offsets: None },
         )
         .unwrap();
         let insert = doc
@@ -232,16 +240,14 @@ fn block_key_point_synthetic_suppresses_unassociated_base_grip() {
     );
 
     // Associate an action ONLY with End key point (role 1)
-    create_with_options(
+    create_with_frame_points(
         &mut doc,
         definition,
         Kind::Move,
         handle,
         Some(XyKeyPoint::End),
         &targets[..1],
-        DVec3::ZERO,
-        None,
-        None,
+        ActionPlace { location: DVec3::ZERO, frame: None, array_offsets: None },
     )
     .unwrap();
 

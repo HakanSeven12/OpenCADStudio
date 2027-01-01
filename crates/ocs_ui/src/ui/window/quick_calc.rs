@@ -517,7 +517,6 @@ impl QuickCalcPalette {
     /// Apply `msg` to the pallet; `ctx` is there when [`Self::needs_context`]
     /// says so. Returns what the application has to do around it.
     pub fn update(&mut self, msg: QuickCalcMsg, ctx: Option<&CalcContext>) -> QuickCalcEffect {
-        let ctx = || ctx.expect("the context, built for this message");
         // Doing anything else in the pallet closes an open flyout.
         if !matches!(
             msg,
@@ -538,32 +537,13 @@ impl QuickCalcPalette {
                 self.typing = true;
                 QuickCalcEffect::None
             }
-            QuickCalcMsg::Submit | QuickCalcMsg::Key(Key::Eval) => {
-                self.typing = true;
-                if self.submit(ctx()).is_some_and(|done| done.assign.is_some()) {
-                    QuickCalcEffect::SaveAndFocus
-                } else {
-                    QuickCalcEffect::FocusInput
-                }
-            }
-            QuickCalcMsg::PasteToCommandLine => {
-                let Some(value) = self.current_value(ctx()) else {
-                    self.set_flash(crate::t!("Nothing to paste yet").into_owned());
-                    return QuickCalcEffect::None;
-                };
-                self.set_flash(crate::tf!("Sent {} to the command line", value.display()).into_owned());
-                self.typing = false;
-                QuickCalcEffect::PasteToCommandLine(full_text(&value))
-            }
-            QuickCalcMsg::Copy => match self.current_value(ctx()) {
-                Some(value) => {
-                    self.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
-                    QuickCalcEffect::Copy(full_text(&value))
-                }
-                None => {
-                    self.set_flash(crate::t!("Nothing to copy yet").into_owned());
-                    QuickCalcEffect::None
-                }
+            QuickCalcMsg::Submit
+            | QuickCalcMsg::Key(Key::Eval)
+            | QuickCalcMsg::PasteToCommandLine
+            | QuickCalcMsg::Copy
+            | QuickCalcMsg::Memory(_) => match ctx {
+                Some(ctx) => self.evaluate(msg, ctx),
+                None => QuickCalcEffect::None,
             },
             QuickCalcMsg::HistoryCopy(i) => match self.history.get(i) {
                 Some(entry) => {
@@ -604,13 +584,6 @@ impl QuickCalcPalette {
             }
             QuickCalcMsg::Key(key) => {
                 if let Some(status) = self.press(key) {
-                    self.set_flash(status);
-                }
-                self.typing = true;
-                QuickCalcEffect::FocusInput
-            }
-            QuickCalcMsg::Memory(op) => {
-                if let Some(status) = self.memory_op(op, ctx()) {
                     self.set_flash(status);
                 }
                 self.typing = true;
@@ -669,6 +642,47 @@ impl QuickCalcPalette {
                 self.expire_flash();
                 QuickCalcEffect::None
             }
+        }
+    }
+
+    /// The messages of [`Self::needs_context`], which evaluate the input.
+    fn evaluate(&mut self, msg: QuickCalcMsg, ctx: &CalcContext) -> QuickCalcEffect {
+        match msg {
+            QuickCalcMsg::Submit | QuickCalcMsg::Key(Key::Eval) => {
+                self.typing = true;
+                if self.submit(ctx).is_some_and(|done| done.assign.is_some()) {
+                    QuickCalcEffect::SaveAndFocus
+                } else {
+                    QuickCalcEffect::FocusInput
+                }
+            }
+            QuickCalcMsg::PasteToCommandLine => {
+                let Some(value) = self.current_value(ctx) else {
+                    self.set_flash(crate::t!("Nothing to paste yet").into_owned());
+                    return QuickCalcEffect::None;
+                };
+                self.set_flash(crate::tf!("Sent {} to the command line", value.display()).into_owned());
+                self.typing = false;
+                QuickCalcEffect::PasteToCommandLine(full_text(&value))
+            }
+            QuickCalcMsg::Copy => match self.current_value(ctx) {
+                Some(value) => {
+                    self.set_flash(crate::tf!("Copied {}", value.display()).into_owned());
+                    QuickCalcEffect::Copy(full_text(&value))
+                }
+                None => {
+                    self.set_flash(crate::t!("Nothing to copy yet").into_owned());
+                    QuickCalcEffect::None
+                }
+            },
+            QuickCalcMsg::Memory(op) => {
+                if let Some(status) = self.memory_op(op, ctx) {
+                    self.set_flash(status);
+                }
+                self.typing = true;
+                QuickCalcEffect::FocusInput
+            }
+            _ => QuickCalcEffect::None,
         }
     }
 }

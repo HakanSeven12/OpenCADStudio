@@ -189,7 +189,7 @@ mod tests {
     fn move_and_copy_keep_the_guide_and_object_together_at_survey_coordinates() {
         use crate::modules::draw::modify::copy::CopyCommand;
 
-        let base = DVec3::new(6_517_636.1566, 6_568_363.8997, 0.0);
+        let base = DVec3::new(6_517_636.156_6, 6_568_363.899_7, 0.0);
         let end = base + DVec3::new(0.8, 0.15, 0.0);
         let wire = WireModel::solid_f64(
             "line".into(),

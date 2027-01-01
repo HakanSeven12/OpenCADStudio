@@ -29,7 +29,7 @@ fn pline_arc_switch_preview_and_render() {
     let mut cmd = crate::modules::draw::draw::polyline::PlineCommand::new();
     cmd.on_point(glam::DVec3::new(0.0, 0.0, 0.0));
     let _res = cmd.on_point(glam::DVec3::new(10.0, 0.0, 0.0));
-    cmd.document_feedback_mut().map(|c| c.set_live_handle(document::Handle::new(1)));
+    if let Some(c) = cmd.document_feedback_mut() { c.set_live_handle(document::Handle::new(1)) }
     cmd.on_text_input("A");
 
     let test_points = [
@@ -71,23 +71,23 @@ fn pline_arc_switch_preview_and_render() {
             pipeline.render(
                 &mut encoder,
                 &target,
-                iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
-                iced::Rectangle {
+                RenderPlace {
+                    raster: iced::Rectangle::with_size(iced::Size::new(512.0, 512.0)),
+                    surface_dest: iced::Rectangle {
                     x: 0,
                     y: 0,
                     width: 512,
                     height: 512,
                 },
-                iced::Rectangle {
+                    surface_clip: iced::Rectangle {
                     x: 0,
                     y: 0,
                     width: 512,
                     height: 512,
+                },
                 },
                 [0.0, 0.0, 0.0, 1.0],
-                false,
-                false,
-                false,
+                SolidStyle::default(),
             );
             queue.submit(Some(encoder.finish()));
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

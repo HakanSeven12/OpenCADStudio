@@ -109,13 +109,16 @@ pub(crate) fn sort_message(panel_id: Option<&str>, table: &str, column: usize) -
     }
 }
 
+/// The column a table is sorted by, and whether upwards.
+type ShownSort = Option<(usize, bool)>;
+
 impl<'a> FormControlView<'a> {
     /// The table `id`'s display sort, column widths and header click.
     pub(super) fn table_columns(
         &self,
         id: &str,
     ) -> (
-        Option<(usize, bool)>,
+        ShownSort,
         Option<&'a Vec<u16>>,
         impl Fn(usize) -> Option<Message> + use<'a>,
     ) {

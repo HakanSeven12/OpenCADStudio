@@ -132,3 +132,75 @@ fn an_empty_cloud_is_refused_in_words() {
     let found = run(&input(Vec::new(), choices(true, BaseChoice::Level(LEVEL))), &Watch::never()).unwrap();
     assert!(found.is_err());
 }
+
+/// A line cuts the piles between its two ends, and no other on its way.
+#[test]
+fn a_line_cuts_only_between_its_ends() {
+    let (e, n) = CENTRE;
+    let mut yard = input(yard(&[(-15.0, 0.0), (15.0, 0.0)]), choices(true, BaseChoice::Level(LEVEL)));
+    let names = |found: &Found| found.piles.iter().map(|pile| pile.name.clone()).collect::<Vec<_>>();
+    // across the first pile, towards the second
+    yard.lines = vec![[[e - 25.0, n], [e - 5.0, n]]];
+    let found = ran(&yard);
+    assert_eq!(names(&found), ["Pile 1 left", "Pile 1 right", "Pile 2"]);
+    assert!(found.notes.is_empty(), "{:?}", found.notes);
+    assert!(close(found.piles[2].volume_above, truth()), "{}", found.piles[2].volume_above);
+    // across both, and short of both
+    yard.lines = vec![[[e - 25.0, n], [e + 25.0, n]]];
+    assert_eq!(ran(&yard).piles.len(), 4);
+    yard.lines = vec![[[e - 5.0, n], [e + 5.0, n]]];
+    let found = ran(&yard);
+    assert_eq!((names(&found).len(), &found.notes[..]), (2, &[Note::LineUnused(1)][..]));
+}
+
+/// A line that ends inside a pile does not cut it, and that is said.
+#[test]
+fn a_line_that_ends_inside_a_pile_is_told() {
+    let (e, n) = CENTRE;
+    let mut yard = input(yard(&[(-15.0, 0.0), (15.0, 0.0)]), choices(true, BaseChoice::Level(LEVEL)));
+    for line in [[[e - 25.0, n], [e - 14.0, n]], [[e - 14.0, n], [e - 25.0, n]], [[e - 16.0, n], [e - 14.0, n]]] {
+        yard.lines = vec![line];
+        let found = ran(&yard);
+        assert_eq!(found.piles.len(), 2, "{line:?}");
+        assert!(close(found.piles[0].volume_above, truth()));
+        assert_eq!(found.notes, [Note::LineEndsInside(1, "Pile 1".into())], "{line:?}");
+    }
+    // it cuts the first and ends inside the second
+    yard.lines = vec![[[e - 25.0, n], [e + 15.0, n]]];
+    let found = ran(&yard);
+    assert_eq!(found.piles.len(), 3);
+    assert_eq!(found.notes, [Note::LineEndsInside(1, "Pile 2".into())]);
+}
+
+/// A line drawn from a corner of the toe to another reaches right across.
+#[test]
+fn a_line_from_toe_to_toe_cuts_the_pile() {
+    let (e, n) = CENTRE;
+    let ring: Vec<[f64; 2]> = (0..72).map(|k| (f64::from(k) * 5.0).to_radians()).map(|a| [e + 6.5 * a.cos(), n + 6.5 * a.sin()]).collect();
+    let mut drawn = input(yard(&[(0.0, 0.0)]), choices(false, BaseChoice::Level(LEVEL)));
+    for (from, to) in [(0, 36), (10, 40), (3, 41)] {
+        let between = |k: usize| [(ring[k][0] + ring[k + 1][0]) / 2.0, (ring[k][1] + ring[k + 1][1]) / 2.0];
+        for line in [[ring[from], ring[to]], [between(from), between(to)]] {
+            drawn.lines = vec![line];
+            drawn.toes = vec![ring.clone()];
+            let found = ran(&drawn);
+            assert_eq!((found.piles.len(), found.notes.len()), (2, 0), "{from} {to} {:?}", found.notes);
+            assert!(close(found.piles[0].volume_above + found.piles[1].volume_above, truth()));
+        }
+    }
+}
+
+/// A toe bent like a horseshoe: a line across one arm cuts that arm off, though
+/// the other lies on its way.
+#[test]
+fn a_line_across_one_arm_of_a_bent_toe_cuts_that_arm() {
+    let (e, n) = CENTRE;
+    let toe = super::Outline::drawn(&[[0.0, 0.0], [12.0, 0.0], [12.0, 10.0], [8.0, 10.0], [8.0, 4.0], [4.0, 4.0], [4.0, 10.0], [0.0, 10.0]].map(|p: [f64; 2]| [e + p[0], n + p[1]])).unwrap();
+    for (from, to) in [(-1.0, 5.0), (5.0, -1.0)] {
+        let line = super::split::SplitLine::new([e + from, n + 7.0], [e + to, n + 7.0]).unwrap();
+        let (left, right) = super::split::split_toe(&toe, &line).unwrap();
+        let (arm, rest) = if from < to { (left, right) } else { (right, left) };
+        assert!((arm.area() - 12.0).abs() < 1e-6, "{}", arm.area());
+        assert!((rest.area() - 84.0).abs() < 1e-6, "{}", rest.area());
+    }
+}

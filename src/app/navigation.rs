@@ -5,9 +5,13 @@ use crate::input::spacemouse::{Action, NavigationMode, Target, View};
 use crate::scene::view::camera::Projection;
 use iced::Task;
 
+/// The view asked for, the geometry and selection generations, and the
+/// selection's box then.
+type CachedBounds = (Target, u64, u64, Option<(glam::DVec3, glam::DVec3)>);
+
 #[derive(Default)]
 pub(super) struct SelectionCache(
-    std::cell::RefCell<Option<(Target, u64, u64, Option<(glam::DVec3, glam::DVec3)>)>>,
+    std::cell::RefCell<Option<CachedBounds>>,
 );
 impl SelectionCache {
     fn bounds(
@@ -570,10 +574,12 @@ mod tests {
         let mut app = app();
         let scene = &mut app.tabs[app.active_tab].scene;
         let paper_camera = scene.view_state.camera.borrow().clone();
-        let mut vp = document::entities::Viewport::default();
-        vp.width = 200.;
-        vp.height = 100.;
-        vp.view_height = 50.;
+        let vp = document::entities::Viewport {
+            width: 200.,
+            height: 100.,
+            view_height: 50.,
+            ..Default::default()
+        };
         let handle = scene.add_entity(document::EntityType::Viewport(Box::new(vp)));
         scene.session.active_viewport = Some(handle);
         let mut camera = scene.navigation_camera();

@@ -5,25 +5,20 @@ use crate::command::WorkingPlane;
 use crate::ui::window::find_replace::FindMsg;
 use glam::DVec3;
 
+mod listing;
+use listing::{entity_listing, world_point};
+
 impl OpenCADStudio {
     /// Align every selected object or complete group by one edge or center.
-    fn align_selected_bounds(&mut self, i: usize, command: &str) {
+    fn align_selected_bounds(
+        &mut self,
+        i: usize,
+        command: &str,
+        alignment: ocs_geom::space::BoundsAlignment,
+        label: &str,
+    ) {
         use crate::command::EntityTransform;
         use glam::DVec3;
-        use ocs_geom::space::BoundsAlignment;
-
-        let (alignment, label) = match command {
-            "ALIGNLEFT" => (BoundsAlignment::Left, "Align Left"),
-            "ALIGNHCENTER" => (
-                BoundsAlignment::HorizontalCenter,
-                "Align Horizontal Centers",
-            ),
-            "ALIGNRIGHT" => (BoundsAlignment::Right, "Align Right"),
-            "ALIGNTOP" => (BoundsAlignment::Top, "Align Top"),
-            "ALIGNVCENTER" => (BoundsAlignment::VerticalCenter, "Align Vertical Centers"),
-            "ALIGNBOTTOM" => (BoundsAlignment::Bottom, "Align Bottom"),
-            _ => return,
-        };
 
         let handles: Vec<_> = self.tabs[i]
             .scene
@@ -55,8 +50,9 @@ impl OpenCADStudio {
         }
 
         let extents: Vec<_> = bounds.iter().map(|(_, bounds)| *bounds).collect();
-        let offsets = ocs_geom::space::align_aabbs_2d(&extents, alignment)
-            .expect("validated at least two finite bounds");
+        let Some(offsets) = ocs_geom::space::align_aabbs_2d(&extents, alignment) else {
+            return;
+        };
         let pending = self.begin_undo(i, label, handles.len(), true);
         for ((unit, before), [dx, dy]) in bounds.iter().zip(offsets) {
             // A hatch, dimension or center mark goes along with the object it
@@ -319,36 +315,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         let Some(verb) = verb else {
-            // A block reference is created by a typed insert command seeded
-            // with the template's definition name. Never route the name through
-            // a command string: DWG-loaded names are not guaranteed to have
-            // passed validate_block_name.
-            let Some(block_name) = template_block else {
-                self.command_line.push_error(
-                    crate::tf!("ADDSELECTED: creating a new {kind} is not supported.").as_ref(),
-                );
-                return Task::none();
-            };
-            if self.tabs[i].scene.session.document.block_records.get(&block_name).is_none() {
-                self.command_line.push_error(
-                    crate::tf!("ADDSELECTED: block \"{block_name}\" is not defined in this drawing.").as_ref(),
-                );
-                return Task::none();
-            }
-            let preview = self.tabs[i].scene.block_preview_wires(&block_name);
-            let units = self.tabs[i]
-                .scene.session.document.header
-                .insertion_units
-                .to_string();
-            let cmd = crate::modules::insert::insert_block::InsertBlockCommand::classic_for_block(
-                block_name,
-                preview,
-                units,
-            );
-            self.command_line.set_step_options(cmd.options());
-            self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
-            self.tabs[i].active_cmd = Some(Box::new(cmd));
-            return Task::none();
+            return self.add_selected_block(i, template_block, &kind);
         };
 
         // Clear the selection so adopting the properties as defaults doesn't
@@ -359,43 +326,7 @@ impl OpenCADStudio {
         // once the launched draw command ends — ADDSELECTED must adopt the
         // template's properties for the new object without permanently changing
         // CLAYER / CECOLOR / CELTYPE / CELWEIGHT (issue #239).
-        let restore = crate::app::AddSelectedRestore {
-            layer_name: self.tabs[i]
-                .scene
-                .session.document
-                .header
-                .current_layer_name
-                .clone(),
-            layer_handle: self.tabs[i].scene.session.document.header.current_layer_handle,
-            color: self.tabs[i].scene.session.document.header.current_entity_color,
-            transparency: self.tabs[i].scene.session.document.current_entity_transparency(),
-            linetype_name: self.tabs[i]
-                .scene
-                .session.document
-                .header
-                .current_linetype_name
-                .clone(),
-            linetype_handle: self.tabs[i].scene.session.document.header.current_linetype_handle,
-            line_weight: self.tabs[i].scene.session.document.header.current_line_weight,
-            lt_scale: self.tabs[i]
-                .scene
-                .session.document
-                .header
-                .current_entity_linetype_scale,
-            dimstyle_name: self.tabs[i]
-                .scene
-                .session.document
-                .header
-                .current_dimstyle_name
-                .clone(),
-            dimstyle_handle: self.tabs[i].scene.session.document.header.current_dimstyle_handle,
-            tab_active_layer: self.tabs[i].active_layer.clone(),
-            tab_layers_current: self.tabs[i].layers.current_layer.clone(),
-            ribbon_layer: self.ribbon.active_layer.clone(),
-            ribbon_color: self.ribbon.active_color,
-            ribbon_linetype: self.ribbon.active_linetype.clone(),
-            ribbon_lineweight: self.ribbon.active_lineweight,
-        };
+        let restore = self.current_drawing_defaults(i);
         self.selection_ui.add_selected_restore = Some(restore);
         if !self.tabs[i]
             .scene
@@ -467,6 +398,87 @@ impl OpenCADStudio {
         );
         // Launch the matching draw command (installs its interactive step).
         self.dispatch_command(verb)
+    }
+
+    /// Starts a new reference of the template's block.
+    ///
+    /// A block reference is created by a typed insert command seeded with the
+    /// template's definition name. Never route the name through a command
+    /// string: DWG-loaded names are not guaranteed to have passed
+    /// validate_block_name.
+    fn add_selected_block(
+        &mut self,
+        i: usize,
+        template_block: Option<String>,
+        kind: &str,
+    ) -> Task<Message> {
+        let Some(block_name) = template_block else {
+            self.command_line.push_error(
+                crate::tf!("ADDSELECTED: creating a new {kind} is not supported.").as_ref(),
+            );
+            return Task::none();
+        };
+        if self.tabs[i].scene.session.document.block_records.get(&block_name).is_none() {
+            self.command_line.push_error(
+                crate::tf!("ADDSELECTED: block \"{block_name}\" is not defined in this drawing.").as_ref(),
+            );
+            return Task::none();
+        }
+        let preview = self.tabs[i].scene.block_preview_wires(&block_name);
+        let units = self.tabs[i]
+            .scene.session.document.header
+            .insertion_units
+            .to_string();
+        let cmd = crate::modules::insert::insert_block::InsertBlockCommand::classic_for_block(
+            block_name,
+            preview,
+            units,
+        );
+        self.command_line.set_step_options(cmd.options());
+        self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
+        self.tabs[i].active_cmd = Some(Box::new(cmd));
+        Task::none()
+    }
+
+    /// The current drawing defaults of tab `i`, as ADDSELECTED puts them back.
+    fn current_drawing_defaults(&self, i: usize) -> crate::app::AddSelectedRestore {
+        crate::app::AddSelectedRestore {
+            layer_name: self.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_layer_name
+                .clone(),
+            layer_handle: self.tabs[i].scene.session.document.header.current_layer_handle,
+            color: self.tabs[i].scene.session.document.header.current_entity_color,
+            transparency: self.tabs[i].scene.session.document.current_entity_transparency(),
+            linetype_name: self.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_linetype_name
+                .clone(),
+            linetype_handle: self.tabs[i].scene.session.document.header.current_linetype_handle,
+            line_weight: self.tabs[i].scene.session.document.header.current_line_weight,
+            lt_scale: self.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_entity_linetype_scale,
+            dimstyle_name: self.tabs[i]
+                .scene
+                .session.document
+                .header
+                .current_dimstyle_name
+                .clone(),
+            dimstyle_handle: self.tabs[i].scene.session.document.header.current_dimstyle_handle,
+            tab_active_layer: self.tabs[i].active_layer.clone(),
+            tab_layers_current: self.tabs[i].layers.current_layer.clone(),
+            ribbon_layer: self.ribbon.active_layer.clone(),
+            ribbon_color: self.ribbon.active_color,
+            ribbon_linetype: self.ribbon.active_linetype.clone(),
+            ribbon_lineweight: self.ribbon.active_lineweight,
+        }
     }
 
     /// Restore the drawing defaults ADDSELECTED overrode, once the draw command
@@ -546,883 +558,6 @@ fn add_selected_verb(entity: &document::EntityType) -> Option<&'static str> {
         }
         _ => return None,
     })
-}
-
-/// The details LIST and DBLIST print for one object: points in the current
-/// UCS, as ID reports them, and numbers in the drawing's units with every
-/// place LUPREC and AUPREC ask for, as a prompt default shows them.
-fn entity_list_details(
-    scene: &crate::scene::Scene,
-    entity: &document::EntityType,
-    plane: WorkingPlane,
-) -> String {
-    let mut details = entity_list_geometry(entity, plane);
-    if let Some(normal) = list_normal(entity).and_then(|normal| tilted_normal(normal, plane)) {
-        let [x, y, z] = normal.to_array().map(crate::entities::prompt_values::decimal);
-        details.push_str(&format!("\n    {}=({x},{y},{z})", crate::t!("Normal")));
-    }
-    let measures = [entity_list_style(scene, entity), entity_list_measures(entity)]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("  ");
-    if !measures.is_empty() {
-        if !details.is_empty() {
-            details.push_str("\n    ");
-        }
-        details.push_str(&measures);
-    }
-    details
-}
-
-/// What a dimension, a hatch or a solid shows by its style, its pattern or its
-/// shape, as the Properties panel gives it.
-fn entity_list_style(scene: &crate::scene::Scene, entity: &document::EntityType) -> String {
-    use crate::entities::dimension;
-    use crate::entities::prompt_values::decimal;
-    match entity {
-        document::EntityType::Dimension(dim) => {
-            let document = &scene.session.document;
-            let base = dim.base();
-            let style = document
-                .dim_styles
-                .get(&base.style_name)
-                .map(|style| dimension::resolved_dimension_style(style, dim, document));
-            let measured = dimension::displayed_measurement(dim, style.as_ref());
-            let mut listed = format!(
-                "{}={}  {}={}",
-                crate::t!("Dimension style"),
-                base.style_name,
-                crate::t!("Measurement"),
-                decimal(measured)
-            );
-            if let Some(text) = dimension::dimension_text_override(base) {
-                listed.push_str(&format!("  {}=\"{text}\"", crate::t!("Text override")));
-            }
-            listed
-        }
-        document::EntityType::Hatch(hatch) => {
-            let mut listed = format!("{}={}", crate::t!("Pattern name"), hatch.pattern.name);
-            if !hatch.is_solid {
-                listed.push_str(&format!(
-                    "  {}={}  {}={}",
-                    crate::t!("Scale"),
-                    decimal(hatch.pattern_scale),
-                    crate::t!("Angle"),
-                    crate::entities::prompt_values::angle(hatch.pattern_angle)
-                ));
-            }
-            listed
-        }
-        document::EntityType::Solid3D(_) | document::EntityType::Body(_) => scene
-            .models
-            .meshes
-            .get(&entity.common().handle)
-            .filter(|mesh| mesh.complete)
-            .map(|mesh| format!("{}={}", crate::t!("Volume"), decimal(mesh.metrics.volume)))
-            .unwrap_or_default(),
-        _ => String::new(),
-    }
-}
-
-/// The normal of a flat object that LIST describes by points and angles.
-fn list_normal(entity: &document::EntityType) -> Option<document::types::Vector3> {
-    use document::EntityType;
-    match entity {
-        EntityType::Circle(c) => Some(c.normal),
-        EntityType::Arc(a) => Some(a.normal),
-        EntityType::Ellipse(e) => Some(e.normal),
-        EntityType::LwPolyline(p) => Some(p.normal),
-        EntityType::Polyline2D(p) => Some(p.normal),
-        EntityType::Text(t) => Some(t.normal),
-        EntityType::MText(t) => Some(t.normal),
-        EntityType::Insert(i) => Some(i.normal),
-        _ => None,
-    }
-}
-
-/// `normal` in the UCS, when its plane is not parallel to the UCS XY plane.
-fn tilted_normal(normal: document::types::Vector3, plane: WorkingPlane) -> Option<DVec3> {
-    let normal = plane.vector_to_local(world_point(normal)).try_normalize()?;
-    (normal.z.abs() < 1.0 - 1e-9).then_some(normal)
-}
-
-/// The computed values of an object, as the Properties panel shows them:
-/// lengths and areas.
-fn entity_list_measures(entity: &document::EntityType) -> String {
-    use crate::entities::object::PropValue;
-    use crate::entities::traits::EntityTypeOps;
-    // The geometry line of these holds them already.
-    if matches!(
-        entity,
-        document::EntityType::Line(_)
-            | document::EntityType::Circle(_)
-            | document::EntityType::Arc(_)
-    ) {
-        return String::new();
-    }
-    let wanted = [
-        crate::t!("Length"),
-        crate::t!("Total length"),
-        crate::t!("Perimeter"),
-        crate::t!("Area"),
-    ];
-    entity
-        .geometry_properties(&[])
-        .iter()
-        .flat_map(|section| &section.props)
-        .filter(|property| wanted.iter().any(|label| *label == property.label))
-        .filter_map(|property| match &property.value {
-            PropValue::ReadOnly(value) if !value.is_empty() => {
-                Some(format!("{}={value}", property.label))
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("  ")
-}
-
-fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> String {
-    use crate::entities::prompt_values::{angle, area, decimal, length};
-    use std::f64::consts::PI;
-    let xyz = |world: DVec3| {
-        let p = plane.to_local(world);
-        [length(p.x), length(p.y), length(p.z)]
-    };
-    // A direction in the UCS XY plane, counted as DIST counts its angle.
-    let direction = |from: DVec3, to: DVec3| {
-        angle(crate::modules::draw::inquiry::dist::measure(plane, from, to).angle_xy)
-    };
-    // An angle in the plane of an object. Out of a plane that is not parallel to
-    // the UCS XY plane it has no such direction, and is given as it is stored.
-    let turned = |at: DVec3, stored: f64, normal: document::types::Vector3| {
-        if tilted_normal(normal, plane).is_some() {
-            angle(stored)
-        } else {
-            direction(at, at + ocs_direction(stored, normal))
-        }
-    };
-    // One line for each point that defines the object.
-    let points = |world: &mut dyn Iterator<Item = DVec3>| {
-        world
-            .map(|point| {
-                let [x, y, z] = xyz(point);
-                format!("({x},{y},{z})")
-            })
-            .collect::<Vec<_>>()
-            .join("\n    ")
-    };
-    let counted = |count: usize, closed: bool, list: String| {
-        let yes_no = if closed { crate::t!("Yes") } else { crate::t!("No") };
-        format!(
-            "{}={count}  {}={yes_no}\n    {list}",
-            crate::t!("Vertices"),
-            crate::t!("Closed"),
-        )
-    };
-    match entity {
-        document::EntityType::Point(p) => points(&mut [world_point(p.location)].into_iter()),
-        document::EntityType::Polyline3D(p) => {
-            let vertices = crate::entities::polyline::polyline3d_controls(p);
-            let list = points(&mut vertices.iter().map(|v| world_point(v.position)));
-            counted(vertices.len(), p.is_closed(), list)
-        }
-        document::EntityType::Polyline2D(p) => {
-            // The vertices the user placed, not those of a fitted curve.
-            let vertices = crate::entities::polyline::defining_vertices(p);
-            let list = points(&mut vertices.iter().map(|v| {
-                let at = document::types::Vector3::new(v.location.x, v.location.y, p.elevation);
-                ocs_point(at, p.normal)
-            }));
-            counted(vertices.len(), p.is_closed(), list)
-        }
-        document::EntityType::MLine(m) => {
-            let list = points(&mut m.vertices.iter().map(|v| world_point(v.position)));
-            counted(m.vertices.len(), m.is_closed(), list)
-        }
-        document::EntityType::Leader(l) => {
-            points(&mut l.vertices.iter().map(|v| world_point(*v)))
-        }
-        document::EntityType::MultiLeader(m) => {
-            let content = &m.context;
-            let mut listed = if content.has_text_contents {
-                format!("\"{}\"\n    ", content.text_string)
-            } else {
-                String::new()
-            };
-            listed.push_str(&points(
-                &mut content
-                    .leader_roots
-                    .iter()
-                    .flat_map(|root| &root.lines)
-                    .flat_map(|line| &line.points)
-                    .map(|point| world_point(*point)),
-            ));
-            listed
-        }
-        document::EntityType::Table(t) => format!(
-            "{}={}  {}={}\n    {}",
-            crate::t!("Rows"),
-            t.row_count(),
-            crate::t!("Columns"),
-            t.column_count(),
-            points(&mut [world_point(t.insertion_point)].into_iter())
-        ),
-        document::EntityType::Viewport(v) => format!(
-            "{}  {}={}  {}={}",
-            points(&mut [world_point(v.center)].into_iter()),
-            crate::t!("Width"),
-            length(v.width),
-            crate::t!("Height"),
-            length(v.height)
-        ),
-        document::EntityType::PolyfaceMesh(m) => format!(
-            "{}={}  {}={}\n    {}",
-            crate::t!("Vertices"),
-            m.vertices.len(),
-            crate::t!("Faces"),
-            m.faces.len(),
-            points(&mut m.vertices.iter().map(|v| world_point(v.location)))
-        ),
-        document::EntityType::PolygonMesh(m) => format!(
-            "{}={} x {}\n    {}",
-            crate::t!("Vertices"),
-            m.m_vertex_count,
-            m.n_vertex_count,
-            points(&mut m.vertices.iter().map(|v| world_point(v.location)))
-        ),
-        document::EntityType::Ray(document::entities::Ray { base_point, direction: along, .. })
-        | document::EntityType::XLine(document::entities::XLine {
-            base_point,
-            direction: along,
-            ..
-        }) => {
-            let base = world_point(*base_point);
-            format!(
-                "{}  {}={}",
-                points(&mut [base].into_iter()),
-                crate::t!("Angle"),
-                direction(base, base + world_point(*along))
-            )
-        }
-        document::EntityType::Solid(s) => points(
-            &mut [s.first_corner, s.second_corner, s.third_corner, s.fourth_corner]
-                .into_iter()
-                .map(|corner| ocs_point(corner, s.normal)),
-        ),
-        document::EntityType::Face3D(f) => points(
-            &mut [f.first_corner, f.second_corner, f.third_corner, f.fourth_corner]
-                .into_iter()
-                .map(world_point),
-        ),
-        document::EntityType::Line(l) => {
-            let (start, end) = (world_point(l.start), world_point(l.end));
-            let ([x1, y1, z1], [x2, y2, z2]) = (xyz(start), xyz(end));
-            format!(
-                "{}  {}={}",
-                crate::tf!(
-                    "from ({},{},{}) to ({},{},{})  len={}",
-                    x1,
-                    y1,
-                    z1,
-                    x2,
-                    y2,
-                    z2,
-                    length(start.distance(end))
-                ),
-                crate::t!("Angle"),
-                direction(start, end)
-            )
-        }
-        document::EntityType::Circle(c) => {
-            let [x, y, z] = xyz(ocs_point(c.center, c.normal));
-            crate::tf!(
-                "center ({},{},{})  r={}  area={}",
-                x,
-                y,
-                z,
-                length(c.radius),
-                area(PI * c.radius * c.radius)
-            )
-            .into_owned()
-        }
-        document::EntityType::Arc(a) => {
-            let center = ocs_point(a.center, a.normal);
-            let [x, y, z] = xyz(center);
-            crate::tf!(
-                "center ({},{},{})  r={}  start={} end={}",
-                x,
-                y,
-                z,
-                length(a.radius),
-                turned(center, a.start_angle, a.normal),
-                turned(center, a.end_angle, a.normal)
-            )
-            .into_owned()
-        }
-        document::EntityType::LwPolyline(p) => {
-            let mut details = crate::tf!(
-                "{} vertices  closed={}  elevation={}",
-                p.vertices.len(),
-                p.is_closed,
-                length(p.elevation)
-            )
-            .into_owned();
-            for v in &p.vertices {
-                let vertex = document::types::Vector3::new(v.location.x, v.location.y, p.elevation);
-                let [x, y, z] = xyz(ocs_point(vertex, p.normal));
-                details.push_str(&format!("\n    ({x},{y},{z})"));
-            }
-            details
-        }
-        document::EntityType::Text(t) => {
-            let [x, y, z] = xyz(ocs_point(t.insertion_point, t.normal));
-            crate::tf!(
-                "\"{}\"  h={}  at ({},{})",
-                t.value,
-                length(t.height),
-                x,
-                format!("{y},{z}")
-            )
-            .into_owned()
-        }
-        // MTEXT stores its insertion point in world coordinates.
-        document::EntityType::MText(t) => {
-            let [x, y, z] = xyz(world_point(t.insertion_point));
-            crate::tf!(
-                "\"{}\"  h={}  at ({},{})",
-                t.value.chars().take(40).collect::<String>(),
-                length(t.height),
-                x,
-                format!("{y},{z}")
-            )
-            .into_owned()
-        }
-        document::EntityType::Insert(ins) => {
-            let base = ocs_point(ins.insert_point, ins.normal);
-            let [x, y, z] = xyz(base);
-            let mut listed = crate::tf!(
-                "block=\"{}\"  at ({},{},{})  scale=({},{},{})  rot={}",
-                ins.block_name,
-                x,
-                y,
-                z,
-                decimal(ins.x_scale()),
-                decimal(ins.y_scale()),
-                decimal(ins.z_scale()),
-                turned(base, ins.rotation, ins.normal)
-            )
-            .into_owned();
-            if ins.column_count > 1 || ins.row_count > 1 {
-                listed.push_str(&format!(
-                    "\n    {}={}  {}={}  {}={}  {}={}",
-                    crate::t!("Columns"),
-                    ins.column_count,
-                    crate::t!("Rows"),
-                    ins.row_count,
-                    crate::t!("Column spacing"),
-                    length(ins.column_spacing),
-                    crate::t!("Row spacing"),
-                    length(ins.row_spacing)
-                ));
-            }
-            for attribute in &ins.attributes {
-                listed.push_str(&format!("\n    {}=\"{}\"", attribute.tag, attribute.value));
-            }
-            listed
-        }
-        document::EntityType::AttributeDefinition(a) => format!(
-            "{}={}  {}=\"{}\"  {}=\"{}\"\n    {}",
-            crate::t!("Tag"),
-            a.tag,
-            crate::t!("Prompt"),
-            a.prompt,
-            crate::t!("Default"),
-            a.default_value,
-            points(&mut [ocs_point(a.insertion_point, a.normal)].into_iter())
-        ),
-        document::EntityType::Wipeout(w) => {
-            points(&mut w.world_boundary_vertices().into_iter().map(world_point))
-        }
-        // A spline through points may carry no control points at all.
-        document::EntityType::Spline(s) if crate::entities::spline::shows_fit_points(s) => {
-            let closed = s.flags.closed || s.flags.periodic;
-            format!(
-                "{}={}  {}={}  {}={}\n    {}",
-                crate::t!("Number of fit points"),
-                s.fit_points.len(),
-                crate::t!("Degree"),
-                s.degree,
-                crate::t!("Closed"),
-                if closed { crate::t!("Yes") } else { crate::t!("No") },
-                points(&mut s.fit_points.iter().map(|p| world_point(*p)))
-            )
-        }
-        document::EntityType::Spline(s) => format!(
-            "{}\n    {}",
-            crate::tf!(
-                "{} ctrl pts  degree={}  closed={}",
-                s.control_points.len(),
-                s.degree,
-                s.flags.closed
-            ),
-            points(&mut s.control_points.iter().map(|p| world_point(*p)))
-        ),
-        // An ellipse stores its center in world coordinates.
-        document::EntityType::Ellipse(e) => {
-            let [x, y, z] = xyz(world_point(e.center));
-            crate::tf!(
-                "center ({},{})  major_len={}  ratio={}",
-                x,
-                format!("{y},{z}"),
-                length(e.major_axis_length()),
-                decimal(e.minor_axis_ratio)
-            )
-            .into_owned()
-        }
-        _ => String::new(),
-    }
-}
-
-#[cfg(test)]
-mod list_details_tests {
-    use super::*;
-    use document::entities::{EntityType, Point, Polyline3D, Ray, Solid};
-    use document::types::Vector3;
-
-    fn details(entity: EntityType) -> String {
-        let scene = crate::scene::Scene::new();
-        entity_list_details(&scene, &entity, WorkingPlane::default())
-    }
-
-    #[test]
-    fn points_and_rays_are_listed_with_their_place() {
-        let mut point = Point::new();
-        point.location = Vector3::new(1.0, 2.0, 3.0);
-        assert_eq!(details(EntityType::Point(point)), "(1.0000,2.0000,3.0000)");
-        let ray = Ray::new(Vector3::new(1.0, 1.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
-        let listed = details(EntityType::Ray(ray));
-        assert_eq!(listed, "(1.0000,1.0000,0.0000)  Angle=90");
-    }
-
-    /// Objects drawn in a vertical plane show their heights and angles.
-    #[test]
-    fn objects_in_a_vertical_plane_are_listed_with_their_height() {
-        let front = Vector3::new(0.0, -1.0, 0.0);
-        let mut polyline = document::entities::LwPolyline::from_points(vec![
-            document::types::Vector2::new(2.0, 1.0),
-            document::types::Vector2::new(2.0, 7.0),
-        ]);
-        polyline.normal = front;
-        let listed = details(EntityType::LwPolyline(polyline));
-        assert!(listed.contains("(2.0000,0.0000,1.0000)"), "{listed}");
-        assert!(listed.contains("(2.0000,0.0000,7.0000)"), "{listed}");
-        assert!(listed.contains("Normal=("), "{listed}");
-
-        let arc = document::entities::Arc {
-            center: Vector3::new(10.0, 5.0, 0.0),
-            radius: 5.0,
-            start_angle: 270f64.to_radians(),
-            end_angle: 90f64.to_radians(),
-            normal: front,
-            ..Default::default()
-        };
-        let listed = details(EntityType::Arc(arc));
-        assert!(listed.contains("(10.0000,0.0000,5.0000)"), "{listed}");
-        assert!(listed.contains("start=270 end=90"), "{listed}");
-
-        let mut insert = document::entities::Insert::new("b", Vector3::new(5.0, 5.0, 0.0));
-        insert.rotation = 90f64.to_radians();
-        insert.normal = front;
-        let listed = details(EntityType::Insert(Box::new(insert)));
-        assert!(listed.contains("rot=90"), "{listed}");
-    }
-
-    #[test]
-    fn a_3d_polyline_is_listed_with_its_vertices_and_length() {
-        let polyline = Polyline3D::from_points(vec![
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(3.0, 0.0, 4.0),
-            Vector3::new(3.0, 5.0, 4.0),
-        ]);
-        let listed = details(EntityType::Polyline3D(Box::new(polyline)));
-        let lines: Vec<_> = listed.lines().map(str::trim).collect();
-        assert_eq!(
-            lines,
-            [
-                "Vertices=3  Closed=No",
-                "(0.0000,0.0000,0.0000)",
-                "(3.0000,0.0000,4.0000)",
-                "(3.0000,5.0000,4.0000)",
-                "Length=10.0000",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_polyface_mesh_is_listed_with_its_name_and_vertices() {
-        let mut mesh = document::entities::PolyfaceMesh::new();
-        mesh.add_vertex_xyz(0.0, 0.0, 1.0);
-        mesh.add_vertex_xyz(4.0, 0.0, 1.0);
-        mesh.add_vertex_xyz(4.0, 3.0, 2.0);
-        mesh.add_triangle(1, 2, 3);
-        let entity = EntityType::PolyfaceMesh(Box::new(mesh));
-        assert_eq!(crate::entities::names::dxf_name(&entity), "POLYFACEMESH");
-        let listed = details(entity);
-        let lines: Vec<_> = listed.lines().map(str::trim).take(4).collect();
-        assert_eq!(
-            lines,
-            [
-                "Vertices=3  Faces=1",
-                "(0.0000,0.0000,1.0000)",
-                "(4.0000,0.0000,1.0000)",
-                "(4.0000,3.0000,2.0000)",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_spline_is_listed_with_the_points_it_was_drawn_through() {
-        let mut spline = document::entities::Spline::new();
-        spline.degree = 3;
-        spline.fit_points = vec![
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(5.0, 5.0, 0.0),
-            Vector3::new(10.0, 0.0, 2.0),
-        ];
-        let listed = details(EntityType::Spline(Box::new(spline)));
-        let lines: Vec<_> = listed.lines().map(str::trim).take(4).collect();
-        assert_eq!(
-            lines,
-            [
-                "Number of fit points=3  Degree=3  Closed=No",
-                "(0.0000,0.0000,0.0000)",
-                "(5.0000,5.0000,0.0000)",
-                "(10.0000,0.0000,2.0000)",
-            ]
-        );
-    }
-
-    #[test]
-    fn dimensions_and_hatches_are_listed_with_what_they_show() {
-        use document::entities::{Dimension, DimensionLinear, Hatch};
-        let mut scene = crate::scene::Scene::new();
-        let list = |scene: &crate::scene::Scene, entity: EntityType| {
-            entity_list_details(scene, &entity, WorkingPlane::default())
-        };
-        scene.session.document.dim_styles.get_mut("Standard").expect("a style").dimlfac = 2.0;
-        let mut dim = DimensionLinear::new(Vector3::ZERO, Vector3::new(20.0, 0.0, 0.0));
-        dim.base.style_name = "Standard".into();
-        let dimension = |dim| EntityType::Dimension(Box::new(Dimension::Linear(dim)));
-        assert_eq!(
-            list(&scene, dimension(dim.clone())),
-            "Dimension style=Standard  Measurement=40.0000"
-        );
-        dim.base.user_text = Some("<> mm".into());
-        assert_eq!(
-            list(&scene, dimension(dim)),
-            "Dimension style=Standard  Measurement=40.0000  Text override=\"<> mm\""
-        );
-
-        let mut hatch = Hatch::new();
-        hatch.is_solid = false;
-        hatch.pattern.name = "ANSI31".into();
-        hatch.pattern_scale = 3.0;
-        let listed = list(&scene, EntityType::Hatch(Box::new(hatch)));
-        assert!(listed.starts_with("Pattern name=ANSI31  Scale=3.0000  Angle=0"), "{listed}");
-    }
-
-    #[test]
-    fn a_block_reference_is_listed_with_its_attributes_and_grid() {
-        use document::entities::{AttributeDefinition, AttributeEntity, Insert};
-        let mut insert = Insert::new("DOOR", Vector3::new(1.0, 2.0, 0.0));
-        insert.column_count = 3;
-        insert.column_spacing = 6.0;
-        insert.attributes.push(AttributeEntity::new("WIDTH".into(), "900".into()));
-        let listed = details(EntityType::Insert(Box::new(insert)));
-        let lines: Vec<_> = listed.lines().map(str::trim).skip(1).collect();
-        assert_eq!(lines[1..], ["WIDTH=\"900\""]);
-        assert!(lines[0].starts_with("Columns=3  Rows=1  Column spacing=6.0000"), "{listed}");
-
-        let mut definition =
-            AttributeDefinition::new("WIDTH".into(), "Door width".into(), "800".into());
-        definition.insertion_point = Vector3::new(4.0, 5.0, 0.0);
-        let listed = details(EntityType::AttributeDefinition(definition.into()));
-        let lines: Vec<_> = listed.lines().map(str::trim).collect();
-        assert_eq!(
-            lines[..2],
-            [
-                "Tag=WIDTH  Prompt=\"Door width\"  Default=\"800\"",
-                "(4.0000,5.0000,0.0000)",
-            ]
-        );
-    }
-
-    /// Corners of an object facing down are listed where they are.
-    #[test]
-    fn a_solid_facing_down_is_listed_in_the_ucs() {
-        let mut solid = Solid::new(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(-5.0, 0.0, 0.0),
-            Vector3::new(0.0, 2.0, 0.0),
-            Vector3::new(-5.0, 2.0, 0.0),
-        );
-        solid.normal = Vector3::new(0.0, 0.0, -1.0);
-        let listed = details(EntityType::Solid(Box::new(solid)));
-        assert!(listed.contains("(5.0000,2.0000,"), "{listed}");
-        assert!(!listed.contains("(-5.0000"), "{listed}");
-    }
-}
-
-fn world_point(p: document::types::Vector3) -> DVec3 {
-    DVec3::new(p.x, p.y, p.z)
-}
-
-/// A point stored in the object coordinate system of `normal`, in world
-/// coordinates.
-fn ocs_point(p: document::types::Vector3, normal: document::types::Vector3) -> DVec3 {
-    let (x, y, z) = crate::entities::transform::ocs_point_to_wcs(
-        (p.x, p.y, p.z),
-        (normal.x, normal.y, normal.z),
-    );
-    DVec3::new(x, y, z)
-}
-
-/// The world direction at `angle` in the object coordinate plane of `normal`.
-fn ocs_direction(angle: f64, normal: document::types::Vector3) -> DVec3 {
-    let (ax, ay) = crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
-    let (cos, sin) = (angle.cos(), angle.sin());
-    DVec3::new(ax.0, ax.1, ax.2) * cos + DVec3::new(ay.0, ay.1, ay.2) * sin
-}
-
-#[cfg(test)]
-mod align_selected_bounds_tests {
-    use super::*;
-    use document::entities::{EntityType, Line};
-    use document::types::Vector3;
-
-    fn add_line(app: &mut OpenCADStudio, x1: f64, y1: f64, x2: f64, y2: f64) -> document::Handle {
-        app.tabs[app.active_tab]
-            .scene
-            .add_entity(EntityType::Line(Line::from_points(
-                Vector3::new(x1, y1, 0.0),
-                Vector3::new(x2, y2, 0.0),
-            )))
-    }
-
-    fn line_start_x(app: &OpenCADStudio, handle: document::Handle) -> f64 {
-        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
-            Some(EntityType::Line(l)) => l.start.x.min(l.end.x),
-            other => panic!("expected a Line, got {other:?}"),
-        }
-    }
-
-    fn line_max_y(app: &OpenCADStudio, handle: document::Handle) -> f64 {
-        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
-            Some(EntityType::Line(l)) => l.start.y.max(l.end.y),
-            other => panic!("expected a Line, got {other:?}"),
-        }
-    }
-
-    /// A single selected object has no "other object" to align to — refuse
-    /// with an informational message rather than silently moving nothing
-    /// (or panicking on the empty-bounds case).
-    #[test]
-    fn refuses_with_fewer_than_two_selected_objects() {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.automation_op(r#"{"op":"new"}"#);
-        let a = add_line(&mut app, 0.0, 0.0, 2.0, 1.0);
-        app.tabs[app.active_tab].scene.select_entities(&[a]);
-        let i = app.active_tab;
-
-        app.dispatch_families("ALIGNLEFT", i);
-        assert_eq!(line_start_x(&app, a), 0.0, "the lone object must not move");
-    }
-
-    /// ALIGNLEFT moves every selected object's left edge to the leftmost
-    /// edge already present in the selection; ALIGNTOP does the same for
-    /// the topmost edge. Both are undoable as one step.
-    #[test]
-    fn aligns_left_and_top_edges_and_is_undoable() {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.automation_op(r#"{"op":"new"}"#);
-        let left = add_line(&mut app, 0.0, 0.0, 1.0, 1.0); // leftmost & topmost already
-        let right = add_line(&mut app, 5.0, -3.0, 8.0, -2.0); // further right and lower
-        app.tabs[app.active_tab]
-            .scene
-            .select_entities(&[left, right]);
-        let i = app.active_tab;
-
-        app.dispatch_families("ALIGNLEFT", i);
-        assert_eq!(
-            line_start_x(&app, left),
-            0.0,
-            "the already-leftmost object must not move"
-        );
-        assert_eq!(
-            line_start_x(&app, right),
-            0.0,
-            "the other object's left edge should meet it"
-        );
-
-        app.dispatch_families("ALIGNTOP", i);
-        assert_eq!(
-            line_max_y(&app, left),
-            1.0,
-            "the already-topmost object must not move"
-        );
-        assert_eq!(
-            line_max_y(&app, right),
-            1.0,
-            "the other object's top edge should meet it"
-        );
-
-        app.undo_steps(1); // undo ALIGNTOP
-        assert_eq!(
-            line_max_y(&app, right),
-            -2.0,
-            "undo should restore the pre-ALIGNTOP position"
-        );
-        app.undo_steps(1); // undo ALIGNLEFT
-        assert_eq!(
-            line_start_x(&app, right),
-            5.0,
-            "undo should restore the original geometry"
-        );
-    }
-
-    /// A hatch and a dimension move with the object they are attached to, once.
-    #[test]
-    fn attached_objects_align_with_what_they_belong_to() {
-        for command in ["ALIGNRIGHT", "ALIGNLEFT", "ALIGNTOP", "ALIGNBOTTOM", "ALIGNHCENTER", "ALIGNVCENTER"] {
-            let mut app = OpenCADStudio::new_for_test();
-            let _ = app.automation_op(r#"{"op":"new"}"#);
-            let i = app.active_tab;
-            for line in [
-                "RECTANG 0,0 10,6",
-                "-HATCH 5,3 \"\"",
-                "CIRCLE 25,3 3",
-                "DIMRADIUS 28,3 32,6",
-                "CENTERMARK 28,3 \"\"",
-                "LINE -30,-10 -30,10 \"\"",
-                "LINE 50,-20 50,30 \"\"",
-            ] {
-                let task = app.run_command_line(line);
-                app.drive_headless_task(task).unwrap();
-            }
-            let bounds = |app: &OpenCADStudio, kind: fn(&document::EntityType) -> bool| {
-                let document = &app.tabs[i].scene.session.document;
-                let entity = document.entities().find(|e| kind(e)).expect("the object is drawn");
-                let (min, max) = crate::scene::convert::tess::entity_bounds_in(document, entity);
-                [min[0], min[1], max[0], max[1]]
-            };
-            let kinds: [(&str, fn(&document::EntityType) -> bool, fn(&document::EntityType) -> bool); 2] = [
-                (
-                    "hatch",
-                    |e| matches!(e, document::EntityType::LwPolyline(_)),
-                    |e| matches!(e, document::EntityType::Hatch(_)),
-                ),
-                (
-                    "radius",
-                    |e| matches!(e, document::EntityType::Circle(_)),
-                    |e| matches!(e, document::EntityType::Dimension(_)),
-                ),
-            ];
-            let gaps = |app: &OpenCADStudio| {
-                kinds.map(|(name, base, attached)| {
-                    let (base, attached) = (bounds(app, base), bounds(app, attached));
-                    (name, [attached[0] - base[0], attached[1] - base[1]])
-                })
-            };
-            let before = gaps(&app);
-            let start = bounds(&app, kinds[0].1);
-            let handles: Vec<_> =
-                app.tabs[i].scene.session.document.entities().map(|e| e.common().handle).collect();
-            app.tabs[i].scene.select_entities(&handles);
-            app.dispatch_families(command, i);
-            assert_ne!(bounds(&app, kinds[0].1), start, "{command} moves the rectangle");
-            for ((name, was), (_, is)) in before.iter().zip(gaps(&app)) {
-                assert!(
-                    (was[0] - is[0]).abs() < 1e-6 && (was[1] - is[1]).abs() < 1e-6,
-                    "{command}: the {name} left its object, {was:?} is now {is:?}"
-                );
-            }
-        }
-    }
-
-    /// The edge met is the one drawn: round the arc of a polyline, and round
-    /// what a block reference draws rather than its insertion point.
-    #[test]
-    fn aligns_arcs_and_block_references_by_what_they_draw() {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.automation_op(r#"{"op":"new"}"#);
-        for line in ["LINE 2,0 3,0 ", "-BLOCK B 0,0 ALL ", "ERASE ALL ", "-INSERT B 20,0 1 1 0"] {
-            let _ = app.run_command_line(line);
-        }
-        let _ = app.run_command_line("PLINE 0,0 A S -5,5 0,10 ");
-        let i = app.active_tab;
-        let place = |app: &OpenCADStudio| {
-            let document = &app.tabs[i].scene.session.document;
-            document.entities().find_map(|e| match e {
-                document::EntityType::Insert(insert) => Some(insert.insert_point.x),
-                _ => None,
-            })
-        };
-        let arc = |app: &OpenCADStudio| {
-            let document = &app.tabs[i].scene.session.document;
-            document.entities().find_map(|e| match e {
-                document::EntityType::LwPolyline(pl) => Some((pl.common.handle, pl.vertices[0].location.x)),
-                _ => None,
-            })
-        };
-        let (polyline, at) = arc(&app).expect("a polyline");
-        assert_eq!((at, place(&app)), (0.0, Some(20.0)));
-        let insert = app.tabs[i]
-            .scene
-            .session
-            .document
-            .entities()
-            .find(|e| matches!(e, document::EntityType::Insert(_)))
-            .map(|e| e.common().handle)
-            .expect("a block reference");
-        app.tabs[i].scene.select_entities(&[polyline, insert]);
-        app.dispatch_families("ALIGNLEFT", i);
-        assert_eq!(arc(&app).map(|(_, x)| x), Some(0.0));
-        // The line in the block starts 2 to the right of the insertion point.
-        let x = place(&app).expect("a block reference");
-        assert!((x + 7.0).abs() < 1e-9, "{x}");
-    }
-
-    /// A complete, fully-selected group (`Scene::selected_object_units`)
-    /// moves as one rigid unit instead of each member line sliding to meet
-    /// the *other* members of its own group.
-    #[test]
-    fn a_complete_group_aligns_as_one_rigid_unit() {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.automation_op(r#"{"op":"new"}"#);
-        let a = add_line(&mut app, 5.0, 0.0, 6.0, 1.0);
-        let b = add_line(&mut app, 7.0, 0.0, 8.0, 1.0);
-        let other = add_line(&mut app, 0.0, 0.0, 1.0, 1.0);
-        app.tabs[app.active_tab]
-            .scene
-            .create_group("pair".to_string(), vec![a, b]);
-        app.tabs[app.active_tab]
-            .scene
-            .select_entities(&[a, b, other]);
-        let i = app.active_tab;
-
-        app.dispatch_families("ALIGNLEFT", i);
-        // The group's own left edge (a's, at x=5) moves to meet `other`'s
-        // left edge (x=0): a shifts by -5, and b — sharing the same
-        // transform — must shift by exactly the same amount, not collapse
-        // onto `a`.
-        assert_eq!(line_start_x(&app, a), 0.0);
-        assert_eq!(
-            line_start_x(&app, b),
-            2.0,
-            "b must keep its offset from a, not collapse onto it"
-        );
-    }
 }
 
 #[cfg(test)]
@@ -1733,9 +868,9 @@ fn start_selhandles(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 .iter()
                 .map(|(b, n)| format!("{b}×{n}"))
                 .collect();
-            msg.push_str(&crate::tf!("\n  Blocks: {}", blocks.join(", ")).into_owned());
+            msg.push_str(&crate::tf!("\n  Blocks: {}", blocks.join(", ")));
         }
-        msg.push_str(&crate::tf!("\n  Handles: {}", list.join(",")).into_owned());
+        msg.push_str(&crate::tf!("\n  Handles: {}", list.join(",")));
         app.command_line.push_output(&msg);
     }
     Some(app.finish_dispatch(command_text))
@@ -1756,33 +891,7 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         .scene
         .session.document
         .entities()
-        .map(|entity| {
-            let type_name = crate::entities::names::dxf_name(entity);
-            let common = entity.common();
-            let color_str = crate::entities::common::color_label(common.color);
-            let linetype = if common.linetype.is_empty() || common.linetype == "ByLayer"
-            {
-                "ByLayer".to_string()
-            } else {
-                common.linetype.clone()
-            };
-            let details = entity_list_details(&app.tabs[i].scene, entity, plane);
-            format!(
-                "{type_name}  {}:{:X}  {}:{}  {}:{}  LT:{}{}",
-                crate::t!("Handle"),
-                common.handle.value(),
-                crate::t!("Layer"),
-                common.layer,
-                crate::t!("Color"),
-                color_str,
-                linetype,
-                if details.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n    {details}")
-                }
-            )
-        })
+        .map(|entity| entity_listing(&app.tabs[i].scene, entity, plane))
         .collect();
     if lines.is_empty() {
         app.command_line
@@ -1790,10 +899,11 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     } else {
         let count = lines.len();
         for l in lines {
-            app.command_line.push_output(&l);
+            app.command_line.push_table(&l);
         }
         app.command_line
             .push_output(crate::tf!("DBLIST: {count} objects.").as_ref());
+        return Some(finish_in_history(app, command_text));
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -2047,12 +1157,14 @@ fn start_bsave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         let version = app.tabs[i].scene.session.document.version;
         return Some(app.queue_native_save(
             i,
-            target,
-            version,
-            crate::app::SavePurpose::Autosave,
-            crate::app::SaveContinuation::None,
-            false,
-            false,
+            crate::app::NativeSave {
+                path: target,
+                version,
+                purpose: crate::app::SavePurpose::Autosave,
+                continuation: crate::app::SaveContinuation::None,
+                set_current_path: false,
+                check_external_change: false,
+            },
         ));
     }
     #[cfg(target_arch = "wasm32")]
@@ -2110,22 +1222,52 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_bedit_discard
 ));
 
-fn start_alignleft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    app.align_selected_bounds(i, cmd);
+fn start_align_bounds(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+    alignment: ocs_geom::space::BoundsAlignment,
+    label: &str,
+) -> Option<Task<Message>> {
+    app.align_selected_bounds(i, command_text, alignment, label);
     Some(app.finish_dispatch(command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &[
-        "ALIGNLEFT",
-        "ALIGNHCENTER",
-        "ALIGNRIGHT",
-        "ALIGNTOP",
-        "ALIGNVCENTER",
-        "ALIGNBOTTOM"
-    ],
-    start_alignleft
+    &["ALIGNLEFT"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::Left, "Align Left")
+    }
+));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNHCENTER"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::HorizontalCenter, "Align Horizontal Centers")
+    }
+));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNRIGHT"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::Right, "Align Right")
+    }
+));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNTOP"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::Top, "Align Top")
+    }
+));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNVCENTER"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::VerticalCenter, "Align Vertical Centers")
+    }
+));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ALIGNBOTTOM"],
+    |app, text, i| {
+        start_align_bounds(app, text, i, ocs_geom::space::BoundsAlignment::Bottom, "Align Bottom")
+    }
 ));
 
 fn start_divide(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2586,6 +1728,109 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_bsavefile
 ));
 
+/// The volume, centroid and moments of one solid.
+fn report_solid(
+    report: &mut super::massprop::MassPropReport,
+    entity: &document::EntityType,
+    p: &crate::scene::model::mass::MassProperties,
+) {
+    use crate::entities::prompt_values::{decimal, length};
+    // Volume and moments are not lengths: they keep the
+    // decimal form at LUPREC in every LUNITS mode.
+    let [x, y, z] = p.centroid.map(length);
+    let [ix, iy, iz] = p.moment_of_inertia.map(decimal);
+    let [pxy, pyz, pzx] = p.product_of_inertia.map(decimal);
+    let [rx, ry, rz] = p.radii_of_gyration.map(length);
+    let [i1, i2, i3] = p.principal_moments.map(decimal);
+    report.object(
+        crate::tf!(
+            "{}  Volume={}  Centroid=({},{},{})",
+            crate::entities::names::dxf_name(entity),
+            decimal(p.volume),
+            x,
+            y,
+            z,
+        )
+        .as_ref(),
+    );
+    report.values(
+        crate::tf!("Moments of inertia  X={}  Y={}  Z={}", ix, iy, iz,).as_ref(),
+    );
+    report.values(
+        crate::tf!("Products of inertia  XY={}  YZ={}  ZX={}", pxy, pyz, pzx,)
+            .as_ref(),
+    );
+    report.values(
+        crate::tf!("Radii of gyration  X={}  Y={}  Z={}", rx, ry, rz,).as_ref(),
+    );
+    report.values(
+        crate::tf!(
+            "Principal moments about centroid  I={}  J={}  K={}",
+            i1,
+            i2,
+            i3,
+        )
+        .as_ref(),
+    );
+}
+
+/// One closing line for the `flat` objects (count, area, perimeter, weighted
+/// centroid, all in the XY plane) and one for the `solid` ones (count, volume,
+/// weighted centroid); `section` is the built-up section of the flat ones.
+fn report_totals(
+    report: &mut super::massprop::MassPropReport,
+    flat: (usize, f64, f64, DVec3, bool),
+    solid: (usize, f64, DVec3),
+    section: Option<&ocs_geom::geom2d::Section>,
+) {
+    use crate::entities::prompt_values::{area_value as area, decimal, length};
+    // Several objects: one line with their sum, for quantities (#4981).
+    // The centroid is the area- (or volume-) weighted mean of theirs.
+    if flat.0 > 1 {
+        let c = if flat.1.abs() > 0.0 { flat.3 / flat.1 } else { DVec3::ZERO };
+        let text = if flat.4 {
+            crate::tf!(
+                "Total ({})  Area={}  Perimeter={}  Centroid=({},{})",
+                flat.0,
+                area(flat.1),
+                length(flat.2),
+                length(c.x),
+                length(c.y),
+            )
+        } else {
+            crate::tf!(
+                "Total ({})  Area={}  Perimeter={}  Centroid=({},{},{})",
+                flat.0,
+                area(flat.1),
+                length(flat.2),
+                length(c.x),
+                length(c.y),
+                length(c.z),
+            )
+        };
+        report.object(text.as_ref());
+        if let Some(section) = section {
+            for line in super::massprop::section_lines(section) {
+                report.values(&line);
+            }
+        }
+    }
+    if solid.0 > 1 {
+        let c = if solid.1.abs() > 0.0 { solid.2 / solid.1 } else { DVec3::ZERO };
+        report.object(
+            crate::tf!(
+                "Total ({})  Volume={}  Centroid=({},{},{})",
+                solid.0,
+                decimal(solid.1),
+                length(c.x),
+                length(c.y),
+                length(c.z),
+            )
+            .as_ref(),
+        );
+    }
+}
+
 /// ── MASSPROP — area, perimeter, centroid of selected entities ────
 ///
 /// The values are in the current UCS, as the Reference Application measures
@@ -2593,7 +1838,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// writes them. A closed curve or region in the UCS XY plane also has the
 /// moments of its section. The report can then go to a file or a table.
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::entities::prompt_values::{area_value as area, decimal, length};
+    use crate::entities::prompt_values::{area_value as area, length};
     let selected = app.tabs[i].scene.selected_entities();
     let plane = app.tabs[i].ucs_xform().working_plane();
     let mut report = super::massprop::MassPropReport::default();
@@ -2641,46 +1886,10 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         );
                         continue;
                     };
-                    // Volume and moments are not lengths: they keep the
-                    // decimal form at LUPREC in every LUNITS mode.
                     solid.0 += 1;
                     solid.1 += p.volume;
                     solid.2 += DVec3::from(p.centroid) * p.volume;
-                    let [x, y, z] = p.centroid.map(length);
-                    let [ix, iy, iz] = p.moment_of_inertia.map(decimal);
-                    let [pxy, pyz, pzx] = p.product_of_inertia.map(decimal);
-                    let [rx, ry, rz] = p.radii_of_gyration.map(length);
-                    let [i1, i2, i3] = p.principal_moments.map(decimal);
-                    report.object(
-                        crate::tf!(
-                            "{}  Volume={}  Centroid=({},{},{})",
-                            crate::entities::names::dxf_name(entity),
-                            decimal(p.volume),
-                            x,
-                            y,
-                            z,
-                        )
-                        .as_ref(),
-                    );
-                    report.values(
-                        crate::tf!("Moments of inertia  X={}  Y={}  Z={}", ix, iy, iz,).as_ref(),
-                    );
-                    report.values(
-                        crate::tf!("Products of inertia  XY={}  YZ={}  ZX={}", pxy, pyz, pzx,)
-                            .as_ref(),
-                    );
-                    report.values(
-                        crate::tf!("Radii of gyration  X={}  Y={}  Z={}", rx, ry, rz,).as_ref(),
-                    );
-                    report.values(
-                        crate::tf!(
-                            "Principal moments about centroid  I={}  J={}  K={}",
-                            i1,
-                            i2,
-                            i3,
-                        )
-                        .as_ref(),
-                    );
+                    report_solid(&mut report, entity, &p);
                     continue;
                 }
                 if let Some(props) = entity.mass_props() {
@@ -2728,68 +1937,30 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                 }
             }
         }
-        // Several objects: one line with their sum, for quantities (#4981).
-        // The centroid is the area- (or volume-) weighted mean of theirs.
-        if flat.0 > 1 {
-            let c = if flat.1.abs() > 0.0 { flat.3 / flat.1 } else { DVec3::ZERO };
-            let text = if flat.4 {
-                crate::tf!(
-                    "Total ({})  Area={}  Perimeter={}  Centroid=({},{})",
-                    flat.0,
-                    area(flat.1),
-                    length(flat.2),
-                    length(c.x),
-                    length(c.y),
-                )
-            } else {
-                crate::tf!(
-                    "Total ({})  Area={}  Perimeter={}  Centroid=({},{},{})",
-                    flat.0,
-                    area(flat.1),
-                    length(flat.2),
-                    length(c.x),
-                    length(c.y),
-                    length(c.z),
-                )
-            };
-            report.object(text.as_ref());
-            if let Some(section) = built_up.filter(|_| every_section) {
-                for line in super::massprop::section_lines(&section) {
-                    report.values(&line);
-                }
-            }
-        }
-        if solid.0 > 1 {
-            let c = if solid.1.abs() > 0.0 { solid.2 / solid.1 } else { DVec3::ZERO };
-            report.object(
-                crate::tf!(
-                    "Total ({})  Volume={}  Centroid=({},{},{})",
-                    solid.0,
-                    decimal(solid.1),
-                    length(c.x),
-                    length(c.y),
-                    length(c.z),
-                )
-                .as_ref(),
-            );
-        }
+        let section = built_up.filter(|_| every_section);
+        report_totals(&mut report, flat, solid, section.as_ref());
     }
     for line in report.lines() {
         app.command_line.push_output(line);
     }
     app.offer_massprop_output(i, report);
-    // The report runs past the few overlay lines (a solid's Volume line
-    // scrolled out of sight, #4004): show it in the expanded history.
+    Some(finish_in_history(app, command_text))
+}
+
+/// Ends a command whose report runs past the few overlay lines (a solid's
+/// Volume line scrolled out of sight, #4004): the expanded history shows all
+/// of it, ready to select and copy.
+fn finish_in_history(app: &mut OpenCADStudio, command_text: &str) -> Task<Message> {
     let finish = app.finish_dispatch(command_text);
-    if app.command_line.history_open {
-        return Some(finish);
+    if app.command_line.history_open || app.panels_shown.show_command_history {
+        return finish;
     }
-    Some(Task::batch([
+    Task::batch([
         finish,
         Task::done(Message::CommandHistory(
             crate::ui::command_line::CommandHistoryMsg::Toggle,
         )),
-    ]))
+    ])
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -2979,43 +2150,18 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         let plane = app.tabs[i].ucs_xform().working_plane();
         for (handle, _) in &selected {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
-                let type_name = crate::entities::names::dxf_name(entity);
-                let common = entity.common();
-                let color_str = crate::entities::common::color_label(common.color);
-                let linetype =
-                    if common.linetype.is_empty() || common.linetype == "ByLayer" {
-                        "ByLayer".to_string()
-                    } else {
-                        common.linetype.clone()
-                    };
-                // Entity-specific details
-                let details = entity_list_details(&app.tabs[i].scene, entity, plane);
+                let listed = entity_listing(&app.tabs[i].scene, entity, plane);
                 let object = crate::ui::command_line::HistoryObject {
                     tab: app.tabs[i].id,
                     generation: app.tabs[i].document_generation,
                     layout: app.tabs[i].scene.session.current_layout.clone(),
                     handle: *handle,
                 };
-                app.command_line.push_object(
-                    crate::tf!(
-                        "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",
-                        handle.value(),
-                        common.layer,
-                        color_str,
-                        linetype,
-                        if details.is_empty() {
-                            String::new()
-                        } else {
-                            format!("\n    {details}")
-                        }
-                    )
-                    .as_ref(),
-                    object,
-                );
+                app.command_line.push_object(&listed, object);
             }
         }
     }
-    Some(app.finish_dispatch(command_text))
+    Some(finish_in_history(app, command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -3171,3 +2317,234 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 390,
     dispatch: |app, cmd, i| app.dispatch_inquiry(cmd, i),
 });
+
+#[cfg(test)]
+mod align_selected_bounds_tests {
+    use super::*;
+    use document::entities::{EntityType, Line};
+    use document::types::Vector3;
+
+    fn add_line(app: &mut OpenCADStudio, x1: f64, y1: f64, x2: f64, y2: f64) -> document::Handle {
+        app.tabs[app.active_tab]
+            .scene
+            .add_entity(EntityType::Line(Line::from_points(
+                Vector3::new(x1, y1, 0.0),
+                Vector3::new(x2, y2, 0.0),
+            )))
+    }
+
+    fn line_start_x(app: &OpenCADStudio, handle: document::Handle) -> f64 {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
+            Some(EntityType::Line(l)) => l.start.x.min(l.end.x),
+            other => panic!("expected a Line, got {other:?}"),
+        }
+    }
+
+    fn line_max_y(app: &OpenCADStudio, handle: document::Handle) -> f64 {
+        match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
+            Some(EntityType::Line(l)) => l.start.y.max(l.end.y),
+            other => panic!("expected a Line, got {other:?}"),
+        }
+    }
+
+    /// A single selected object has no "other object" to align to — refuse
+    /// with an informational message rather than silently moving nothing
+    /// (or panicking on the empty-bounds case).
+    #[test]
+    fn refuses_with_fewer_than_two_selected_objects() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let a = add_line(&mut app, 0.0, 0.0, 2.0, 1.0);
+        app.tabs[app.active_tab].scene.select_entities(&[a]);
+        let i = app.active_tab;
+
+        app.dispatch_families("ALIGNLEFT", i);
+        assert_eq!(line_start_x(&app, a), 0.0, "the lone object must not move");
+    }
+
+    /// ALIGNLEFT moves every selected object's left edge to the leftmost
+    /// edge already present in the selection; ALIGNTOP does the same for
+    /// the topmost edge. Both are undoable as one step.
+    #[test]
+    fn aligns_left_and_top_edges_and_is_undoable() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let left = add_line(&mut app, 0.0, 0.0, 1.0, 1.0); // leftmost & topmost already
+        let right = add_line(&mut app, 5.0, -3.0, 8.0, -2.0); // further right and lower
+        app.tabs[app.active_tab]
+            .scene
+            .select_entities(&[left, right]);
+        let i = app.active_tab;
+
+        app.dispatch_families("ALIGNLEFT", i);
+        assert_eq!(
+            line_start_x(&app, left),
+            0.0,
+            "the already-leftmost object must not move"
+        );
+        assert_eq!(
+            line_start_x(&app, right),
+            0.0,
+            "the other object's left edge should meet it"
+        );
+
+        app.dispatch_families("ALIGNTOP", i);
+        assert_eq!(
+            line_max_y(&app, left),
+            1.0,
+            "the already-topmost object must not move"
+        );
+        assert_eq!(
+            line_max_y(&app, right),
+            1.0,
+            "the other object's top edge should meet it"
+        );
+
+        app.undo_steps(1); // undo ALIGNTOP
+        assert_eq!(
+            line_max_y(&app, right),
+            -2.0,
+            "undo should restore the pre-ALIGNTOP position"
+        );
+        app.undo_steps(1); // undo ALIGNLEFT
+        assert_eq!(
+            line_start_x(&app, right),
+            5.0,
+            "undo should restore the original geometry"
+        );
+    }
+
+    /// A hatch and a dimension move with the object they are attached to, once.
+    #[test]
+    fn attached_objects_align_with_what_they_belong_to() {
+        for command in ["ALIGNRIGHT", "ALIGNLEFT", "ALIGNTOP", "ALIGNBOTTOM", "ALIGNHCENTER", "ALIGNVCENTER"] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            for line in [
+                "RECTANG 0,0 10,6",
+                "-HATCH 5,3 \"\"",
+                "CIRCLE 25,3 3",
+                "DIMRADIUS 28,3 32,6",
+                "CENTERMARK 28,3 \"\"",
+                "LINE -30,-10 -30,10 \"\"",
+                "LINE 50,-20 50,30 \"\"",
+            ] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            let bounds = |app: &OpenCADStudio, kind: fn(&document::EntityType) -> bool| {
+                let document = &app.tabs[i].scene.session.document;
+                let entity = document.entities().find(|e| kind(e)).expect("the object is drawn");
+                let (min, max) = crate::scene::convert::tess::entity_bounds_in(document, entity);
+                [min[0], min[1], max[0], max[1]]
+            };
+            type IsKind = fn(&document::EntityType) -> bool;
+            let kinds: [(&str, IsKind, IsKind); 2] = [
+                (
+                    "hatch",
+                    |e| matches!(e, document::EntityType::LwPolyline(_)),
+                    |e| matches!(e, document::EntityType::Hatch(_)),
+                ),
+                (
+                    "radius",
+                    |e| matches!(e, document::EntityType::Circle(_)),
+                    |e| matches!(e, document::EntityType::Dimension(_)),
+                ),
+            ];
+            let gaps = |app: &OpenCADStudio| {
+                kinds.map(|(name, base, attached)| {
+                    let (base, attached) = (bounds(app, base), bounds(app, attached));
+                    (name, [attached[0] - base[0], attached[1] - base[1]])
+                })
+            };
+            let before = gaps(&app);
+            let start = bounds(&app, kinds[0].1);
+            let handles: Vec<_> =
+                app.tabs[i].scene.session.document.entities().map(|e| e.common().handle).collect();
+            app.tabs[i].scene.select_entities(&handles);
+            app.dispatch_families(command, i);
+            assert_ne!(bounds(&app, kinds[0].1), start, "{command} moves the rectangle");
+            for ((name, was), (_, is)) in before.iter().zip(gaps(&app)) {
+                assert!(
+                    (was[0] - is[0]).abs() < 1e-6 && (was[1] - is[1]).abs() < 1e-6,
+                    "{command}: the {name} left its object, {was:?} is now {is:?}"
+                );
+            }
+        }
+    }
+
+    /// The edge met is the one drawn: round the arc of a polyline, and round
+    /// what a block reference draws rather than its insertion point.
+    #[test]
+    fn aligns_arcs_and_block_references_by_what_they_draw() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in ["LINE 2,0 3,0 ", "-BLOCK B 0,0 ALL ", "ERASE ALL ", "-INSERT B 20,0 1 1 0"] {
+            let _ = app.run_command_line(line);
+        }
+        let _ = app.run_command_line("PLINE 0,0 A S -5,5 0,10 ");
+        let i = app.active_tab;
+        let place = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::Insert(insert) => Some(insert.insert_point.x),
+                _ => None,
+            })
+        };
+        let arc = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::LwPolyline(pl) => Some((pl.common.handle, pl.vertices[0].location.x)),
+                _ => None,
+            })
+        };
+        let (polyline, at) = arc(&app).expect("a polyline");
+        assert_eq!((at, place(&app)), (0.0, Some(20.0)));
+        let insert = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Insert(_)))
+            .map(|e| e.common().handle)
+            .expect("a block reference");
+        app.tabs[i].scene.select_entities(&[polyline, insert]);
+        app.dispatch_families("ALIGNLEFT", i);
+        assert_eq!(arc(&app).map(|(_, x)| x), Some(0.0));
+        // The line in the block starts 2 to the right of the insertion point.
+        let x = place(&app).expect("a block reference");
+        assert!((x + 7.0).abs() < 1e-9, "{x}");
+    }
+
+    /// A complete, fully-selected group (`Scene::selected_object_units`)
+    /// moves as one rigid unit instead of each member line sliding to meet
+    /// the *other* members of its own group.
+    #[test]
+    fn a_complete_group_aligns_as_one_rigid_unit() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let a = add_line(&mut app, 5.0, 0.0, 6.0, 1.0);
+        let b = add_line(&mut app, 7.0, 0.0, 8.0, 1.0);
+        let other = add_line(&mut app, 0.0, 0.0, 1.0, 1.0);
+        app.tabs[app.active_tab]
+            .scene
+            .create_group("pair".to_string(), vec![a, b]);
+        app.tabs[app.active_tab]
+            .scene
+            .select_entities(&[a, b, other]);
+        let i = app.active_tab;
+
+        app.dispatch_families("ALIGNLEFT", i);
+        // The group's own left edge (a's, at x=5) moves to meet `other`'s
+        // left edge (x=0): a shifts by -5, and b — sharing the same
+        // transform — must shift by exactly the same amount, not collapse
+        // onto `a`.
+        assert_eq!(line_start_x(&app, a), 0.0);
+        assert_eq!(
+            line_start_x(&app, b),
+            2.0,
+            "b must keep its offset from a, not collapse onto it"
+        );
+    }
+}

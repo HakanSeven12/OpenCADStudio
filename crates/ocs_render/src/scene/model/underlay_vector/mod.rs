@@ -8,7 +8,6 @@ mod wires;
 
 pub use wires::display_wires;
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use document::entities::UnderlayType;

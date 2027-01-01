@@ -218,17 +218,21 @@ fn block_frame_move_and_stretch_evaluate_base_end_and_xy_corner_bindings() {
                 }
                 let (mut doc, def, targets) = super::tests::fixture();
                 let p = distance(&mut doc, def, family);
-                create_with_options(
+                create_with_frame_points(
                     &mut doc,
                     def,
                     kind,
                     p,
                     Some(key),
                     &targets[..1],
-                    DVec3::ZERO,
-                    (kind == Kind::Stretch)
-                        .then_some([DVec3::new(0., -2., 0.), DVec3::new(3., 2., 0.)]),
-                    None,
+                    ActionPlace {
+                        location: DVec3::ZERO,
+                        frame: (kind == Kind::Stretch)
+                            .then_some([DVec3::new(0., -2., 0.), DVec3::new(3., 2., 0.)])
+                            .as_ref()
+                            .map(|points| points.as_slice()),
+                        array_offsets: None,
+                    },
                 )
                 .unwrap();
                 let a = insert(&mut doc);
@@ -380,17 +384,21 @@ fn block_frame_array_uses_updated_extent_and_polar_stretch_uses_updated_frame() 
                 distance::Kind::Polar
             },
         );
-        create_with_options(
+        create_with_frame_points(
             &mut doc,
             def,
             kind,
             p,
             None,
             &targets[..1],
-            DVec3::ZERO,
-            (kind == Kind::PolarStretch)
-                .then_some([DVec3::new(0., -2., 0.), DVec3::new(3., 2., 0.)]),
-            (kind == Kind::Array).then_some((5., 5.)),
+            ActionPlace {
+                location: DVec3::ZERO,
+                frame: (kind == Kind::PolarStretch)
+                    .then_some([DVec3::new(0., -2., 0.), DVec3::new(3., 2., 0.)])
+                    .as_ref()
+                    .map(|points| points.as_slice()),
+                array_offsets: (kind == Kind::Array).then_some((5., 5.)),
+            },
         )
         .unwrap();
         let a = insert(&mut doc);
@@ -449,16 +457,14 @@ fn block_frames_preserve_other_parameters_flip_states_and_reference_isolation() 
         Vector3::new(-2., 2., 0.),
     )
     .unwrap();
-    create_with_options(
+    create_with_frame_points(
         &mut doc,
         def,
         Kind::Move,
         xy,
         Some(XyKeyPoint::Base),
         &targets[..1],
-        DVec3::ZERO,
-        None,
-        None,
+        ActionPlace { location: DVec3::ZERO, frame: None, array_offsets: None },
     )
     .unwrap();
     create(

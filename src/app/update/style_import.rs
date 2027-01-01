@@ -186,7 +186,7 @@ impl OpenCADStudio {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.display().to_string());
-                crate::io::load_file(&path).map(|doc| (file, doc))
+                crate::io::load_file(&path).map(|doc| (file, Box::new(doc)))
             },
             move |result| Message::StyleImport(StyleImportMsg::Loaded(kind, result)),
         )
@@ -195,7 +195,7 @@ impl OpenCADStudio {
     pub(super) fn style_import_loaded(
         &mut self,
         kind: StyleKind,
-        result: Result<(String, Document), String>,
+        result: Result<(String, Box<Document>), String>,
     ) -> Task<Message> {
         let parent = match kind {
             StyleKind::Text => ModalKind::TextStyle,
@@ -211,7 +211,7 @@ impl OpenCADStudio {
                     kind,
                     file,
                     selected: style_names(kind, &source),
-                    source,
+                    source: *source,
                     conflict: None,
                     remaining: VecDeque::new(),
                     approved: Vec::new(),

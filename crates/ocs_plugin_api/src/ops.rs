@@ -1895,12 +1895,12 @@ fn command_schema_is_well_formed(schema: &serde_json::Value) -> Result<(), Strin
                             }
                         }
                         "maxLength" | "minLength" | "maxItems" | "minItems" | "maxContains"
-                        | "minContains" | "maxProperties" | "minProperties" => {
-                            if !child.is_u64() {
-                                return Err(format!(
-                                    "the keyword {key:?} must be a non-negative integer"
-                                ));
-                            }
+                        | "minContains" | "maxProperties" | "minProperties"
+                            if !child.is_u64() =>
+                        {
+                            return Err(format!(
+                                "the keyword {key:?} must be a non-negative integer"
+                            ));
                         }
                         _ => {}
                     }
@@ -1920,6 +1920,9 @@ fn command_schema_is_well_formed(schema: &serde_json::Value) -> Result<(), Strin
     walk(schema)
 }
 
+/// The host's answer about one field of one kind.
+pub type FieldCatalog<'a> = dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact + 'a;
+
 /// The gate the parse of one plugin's declared commands runs with (stage S07
 /// read the kinds through `known_kind`; stage S04 adds the declared API major
 /// and the host's field catalog, beside which a recipe's steps are checked).
@@ -1938,7 +1941,7 @@ pub struct DeclaredCommandGate<'a> {
     /// registration — and a gate without one refuses every `Recipe` command
     /// (fail-closed, the way the write ops' capability gate refuses without
     /// a declaration).
-    pub field_catalog: Option<&'a dyn Fn(&str, &str) -> crate::recipe::RecipeFieldFact>,
+    pub field_catalog: Option<&'a FieldCatalog<'a>>,
 }
 
 impl<'a> DeclaredCommandGate<'a> {
@@ -2362,10 +2365,9 @@ fn declared_command_from(
         }
         Some(other) => {
             let reason = if other.is_object() {
-                format!(
-                    "\"quad\" takes no keys: declare it as true (the entry is offered for the \
-                     kinds of applies_to)"
-                )
+                "\"quad\" takes no keys: declare it as true (the entry is offered for the \
+                 kinds of applies_to)"
+                    .to_owned()
             } else {
                 "\"quad\" is true or false".to_owned()
             };
@@ -3373,7 +3375,7 @@ mod tests {
     #[test]
     fn invoke_builtin_answers_only_the_catalog_read() {
         let describe = OpRequest::new(5, OP_DESCRIBE, 1, r#"{"kind":"alignment"}"#.to_owned());
-        assert_eq!(check_registry_rules(&describe).unwrap().is_none(), true);
+        assert!(check_registry_rules(&describe).unwrap().is_none());
         let refusal = invoke_builtin(&describe).unwrap_err();
         assert!(refusal.contains("not implemented"), "{refusal}");
     }

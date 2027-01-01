@@ -26,7 +26,7 @@ pub fn register(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let start = int(&args[0], "colour number")?;
         let by_layer = args.get(1).map_or(true, |v| !v.is_nil());
-        let mut br = b.lock().unwrap();
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let rows = vec![index_row(start, by_layer)];
         Ok(match show(&mut *br, "Select Color", rows)? {
             Some(values) => Value::Int(chosen_index(&values, start, by_layer)),
@@ -46,7 +46,7 @@ pub fn register(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
         let (index, rgb) = start_color(&args[0])?;
         let by_layer = args.get(1).map_or(true, |v| !v.is_nil());
-        let mut br = b.lock().unwrap();
+        let mut br = b.lock().unwrap_or_else(|e| e.into_inner());
         let index = index
             .or_else(|| rgb.and_then(|c| br.nearest_aci(c)).map(i64::from))
             .unwrap_or(7);
@@ -140,15 +140,23 @@ fn start_color(v: &Value) -> Result<(Option<i64>, Option<[u8; 3]>), LispError> {
     if !matches!(v, Value::Cons(_)) {
         return Err(bad());
     }
-    let value = int(&v.cdr(), "colour value")?;
     match int(&v.car(), "DXF code")? {
-        62 => Ok((Some(value), None)),
-        420 => Ok((
-            None,
-            Some([(value >> 16) as u8, (value >> 8) as u8, value as u8]),
-        )),
+        62 => Ok((Some(int(&v.cdr(), "colour value")?), None)),
+        420 => {
+            let value = int(&v.cdr(), "colour value")?;
+            Ok((
+                None,
+                Some([(value >> 16) as u8, (value >> 8) as u8, value as u8]),
+            ))
+        }
         // A colour book name: no books here, start from white.
-        430 => Ok((None, None)),
+        430 => match v.cdr() {
+            Value::Str(_) => Ok((None, None)),
+            other => Err(LispError::TypeError {
+                expected: "string",
+                actual: other.to_string(),
+            }),
+        },
         _ => Err(bad()),
     }
 }

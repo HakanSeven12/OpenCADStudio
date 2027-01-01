@@ -124,7 +124,7 @@ impl OpenCADStudio {
         let line = road_line(doc, request)?;
         let shown = |ch: f64| line.as_ref().map_or(ch, |l| l.shown(ch));
         let height = request.height.unwrap_or(doc.header.text_height);
-        if !(height > 0.0) {
+        if height.is_nan() || height <= 0.0 {
             return Err(crate::t!("Give the text height (HEIGHT).").into_owned());
         }
         let drawn = map::draw(request, &measured, &bands, line.as_ref().map(|l| l as &dyn Alignment), &shown, height)?;
@@ -213,7 +213,7 @@ impl OpenCADStudio {
             said.push(crate::tf!("{} label(s) overlap another: use a smaller text height or a wider spacing.", drawn.overlapping).into_owned());
         }
         // No label stands on a part of the alignment that is not drawn.
-        if let Ok(Some(line)) = road_line(&self.tabs[i].scene.session.document, &request) {
+        if let Ok(Some(line)) = road_line(&self.tabs[i].scene.session.document, request) {
             said.extend(line.notes(&|s| format!("{s:.3}")));
         }
         if let Err(e) = coloured {

@@ -65,6 +65,13 @@ pub fn body(document: &Document, handle: Handle) -> Option<&AssocArrayActionBody
     }
 }
 
+/// Whether `handle` is the record that lists the replaced items of an array.
+/// The items it lists name it as their second handle.
+fn is_modify_body(document: &Document, handle: Handle) -> bool {
+    matches!(document.objects.get(&handle), Some(ObjectType::Associative(object))
+        if matches!(object.data, AssociativeData::ArrayModifyActionBody(_)))
+}
+
 /// The associative array whose array INSERT is `insert`, if any.
 pub fn array_of_insert(document: &Document, insert: Handle) -> Option<AssocArray> {
     document.objects.iter().find_map(|(&handle, object)| {
@@ -118,13 +125,22 @@ pub fn array_of_insert(document: &Document, insert: Handle) -> Option<AssocArray
 }
 
 /// An array action whose array INSERT is gone (erased or exploded): it has
-/// nothing left to drive and is dropped when the networks are written.
+/// nothing left to drive and is dropped when the networks are written. So is
+/// the action that lists replaced items once no item of a live array names it.
 pub fn orphaned_array_action(document: &Document, handle: Handle) -> bool {
     let Some(action) = action(document, handle) else {
         return false;
     };
     if body(document, action.action_body).is_none() {
         return false;
+    }
+    if is_modify_body(document, action.action_body) {
+        return !document.objects.values().any(|object| {
+            matches!(object, ObjectType::Associative(object)
+                if matches!(&object.data, AssociativeData::ArrayActionBody(body)
+                    if body.items.iter().any(|item| item.second_handle == Some(action.action_body))
+                        && !orphaned_array_action(document, object.owner)))
+        });
     }
     !action.dependencies.iter().any(|link| {
         dependency(document, link.dependency).is_some_and(|dependency| {
@@ -230,7 +246,9 @@ pub fn base_normal(document: &Document, array: &AssocArray) -> DVec3 {
 /// Item placements of a rectangular array in array-local coordinates:
 /// (column, row, level) and the offset of the item's base point. Columns
 /// step along `axis`; rows run at AxesAngle from it about `normal`, and
-/// levels along `normal`.
+/// levels along `normal`. The items are listed column by column, each row
+/// of it and each level of that: AutoCAD writes them so, and loses the
+/// replaced items of a list in another order when a count changes (#6467).
 pub fn rectangular_items(
     params: &[AssocValueParam],
     axis: DVec3,
@@ -248,9 +266,9 @@ pub fn rectangular_items(
     let row_step = row_axis * get("RowSpacing", 0.0) + normal * get("RowElevation", 0.0);
     let level_step = normal * get("LevelSpacing", 0.0);
     let mut items = Vec::with_capacity((columns * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for column in 0..columns {
         for row in 0..rows {
-            for column in 0..columns {
+            for level in 0..levels {
                 let offset = column_step * f64::from(column)
                     + row_step * f64::from(row)
                     + level_step * f64::from(level);
@@ -303,6 +321,7 @@ pub fn polar_center(document: &Document, array: &AssocArray) -> Option<DVec3> {
 /// Item placements of a polar array about `center`: each item turns about
 /// the centre by its multiple of ItemSpacing (rotated with it unless
 /// AlignItems is 0); rows step the radius out, levels step along the normal.
+/// Listed item by item, as [`rectangular_items`] lists its columns.
 pub fn polar_items(
     params: &[AssocValueParam],
     center: DVec3,
@@ -330,14 +349,14 @@ pub fn polar_items(
     let y = normal.cross(x);
     let start_dir = x * start.cos() + y * start.sin();
     let mut items = Vec::with_capacity((count * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for item in 0..count {
+        let turn = glam::DQuat::from_axis_angle(normal, sign * f64::from(item) * spacing);
         for row in 0..rows {
             let ring = radius + f64::from(row) * get("RowSpacing", 0.0);
-            let lift = normal
-                * (f64::from(row) * get("RowElevation", 0.0)
-                    + f64::from(level) * get("LevelSpacing", 0.0));
-            for item in 0..count {
-                let turn = glam::DQuat::from_axis_angle(normal, sign * f64::from(item) * spacing);
+            for level in 0..levels {
+                let lift = normal
+                    * (f64::from(row) * get("RowElevation", 0.0)
+                        + f64::from(level) * get("LevelSpacing", 0.0));
                 let position = center + turn * (start_dir * ring) + lift;
                 let placement = if align {
                     DMat4::from_rotation_translation(turn, position)
@@ -422,7 +441,8 @@ pub fn path_stations(
 /// apart from the path's start (its end when `PathDirection` is 0), spread
 /// over the whole path when `Method` is 0 (Divide), turned to the travel
 /// direction when `AlignItems` is set. Rows step to the left of the path
-/// and levels up.
+/// and levels up. Listed item by item, as [`rectangular_items`] lists its
+/// columns.
 pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3], DMat4)> {
     let get = |name: &str, default: f64| param_value(params, name).unwrap_or(default);
     let Some(curve) = crate::entities::curve::entity_curve(path) else {
@@ -443,9 +463,9 @@ pub fn path_items(params: &[AssocValueParam], path: &EntityType) -> Vec<([i32; 3
     let align = get("AlignItems", 1.0) != 0.0;
     let stations = path_stations(&curve, count as u32, spacing, reversed);
     let mut items = Vec::with_capacity((count * rows * levels).max(0) as usize);
-    for level in 0..levels {
+    for (item, (point, tangent)) in stations.enumerate() {
         for row in 0..rows {
-            for (item, (point, tangent)) in stations.clone().enumerate() {
+            for level in 0..levels {
                 let left = DVec3::new(-tangent.y, tangent.x, 0.0);
                 let position = point
                     + left * (f64::from(row) * get("RowSpacing", 0.0))
@@ -596,7 +616,65 @@ pub fn update(
     array: &AssocArray,
     changes: &[(&str, f64)],
 ) -> Result<(), String> {
-    use document::objects::AssocArrayItem;
+    rebuild(scene, array, changes, false, DVec3::ZERO)
+}
+
+/// The body's record of an item placed again, with the edits it keeps. An
+/// erased item has no reference (`first_handle`).
+fn edited_array_item(
+    location: [i32; 3],
+    placement: &DMat4,
+    edit_flags: i32,
+    relative: Option<[f64; 16]>,
+    first_handle: Option<Handle>,
+    second_handle: Option<Handle>,
+) -> document::objects::AssocArrayItem {
+    let position = placement.w_axis.truncate();
+    let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12
+        || (placement.y_axis.truncate() - DVec3::Y).length() > 1e-12;
+    document::objects::AssocArrayItem {
+        location,
+        flags: if turned { 12 } else { 8 } | edit_flags,
+        relative_transform: relative,
+        uses_default_transform: !turned,
+        x_direction: if turned {
+            document::types::Vector3::ZERO
+        } else {
+            document::types::Vector3::new(position.x, position.y, position.z)
+        },
+        transform: if turned {
+            placement.transpose().to_cols_array()
+        } else {
+            [0.0; 16]
+        },
+        first_handle,
+        second_handle,
+        ..Default::default()
+    }
+}
+
+/// The items a file marks as replaced, with the record that lists them: the
+/// mark goes with the item.
+fn listed_items(document: &Document, array: &AssocArray) -> rustc_hash::FxHashMap<[i32; 3], Handle> {
+    body(document, array.body)
+        .into_iter()
+        .flat_map(|body| &body.items)
+        .filter(|item| item.flags & ITEM_LISTED != 0)
+        .filter_map(|item| Some((item.location, item.second_handle?)))
+        // An older build lost the list and kept the mark.
+        .filter(|(_, list)| is_modify_body(document, *list))
+        .collect()
+}
+
+/// [`update`]; with `restore` the replaced items show the source again.
+/// `base` is the point items replaced just now were given.
+fn rebuild(
+    scene: &mut crate::scene::Scene,
+    array: &AssocArray,
+    changes: &[(&str, f64)],
+    restore: bool,
+    base: DVec3,
+) -> Result<(), String> {
     let document = &scene.session.document;
     let (params, placements, path) = plan(document, array, changes)?;
     let template = item_template(document, array)?;
@@ -610,7 +688,23 @@ pub fn update(
         .filter(|handle| matches!(document.get_entity(*handle), Some(EntityType::Insert(_))))
         .collect();
 
-    // Items erased or moved on their own keep that across the rebuild.
+    // Items erased, moved or replaced on their own keep that across the
+    // rebuild. A replaced item is a reference to another block.
+    let replaced: rustc_hash::FxHashMap<[i32; 3], String> = body(document, array.body)
+        .filter(|_| !restore)
+        .map(|body| {
+            body.items
+                .iter()
+                .filter_map(|item| match document.get_entity(item.first_handle?) {
+                    Some(EntityType::Insert(shown)) if !shown.block_name.eq_ignore_ascii_case(&template.block_name) => {
+                        Some((item.location, shown.block_name.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let listed = if restore { Default::default() } else { listed_items(document, array) };
     let edited: rustc_hash::FxHashMap<[i32; 3], (i32, Option<[f64; 16]>)> =
         body(document, array.body)
             .map(|body| {
@@ -637,60 +731,51 @@ pub fn update(
     let mut items = Vec::with_capacity(placements.len());
     let mut new_handles = Vec::with_capacity(placements.len());
     for (location, placement) in placements {
-        let (edit_flags, relative) = edited.get(&location).copied().unwrap_or((0, None));
+        let (mut edit_flags, relative) = edited.get(&location).copied().unwrap_or((0, None));
+        let second_handle = listed.get(&location).copied();
+        if second_handle.is_some() {
+            edit_flags |= ITEM_LISTED;
+        }
         if edit_flags & ITEM_ERASED != 0 {
-            let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12
-                || (placement.y_axis.truncate() - DVec3::Y).length() > 1e-12;
-            let position = placement.w_axis.truncate();
-            items.push(AssocArrayItem {
+            items.push(edited_array_item(
                 location,
-                flags: if turned { 12 } else { 8 } | edit_flags,
-                uses_default_transform: !turned,
-                x_direction: if turned {
-                    document::types::Vector3::ZERO
-                } else {
-                    document::types::Vector3::new(position.x, position.y, position.z)
-                },
-                transform: if turned {
-                    placement.transpose().to_cols_array()
-                } else {
-                    [0.0; 16]
-                },
-                relative_transform: relative,
-                ..Default::default()
-            });
+                &placement,
+                edit_flags,
+                relative,
+                None,
+                second_handle,
+            ));
             continue;
         }
         let shown = match relative {
             Some(relative) => placement * DMat4::from_cols_array(&relative).transpose(),
             None => placement,
         };
-        let insert = placed_item(&template, array.array_block, shown);
-        let position = placement.w_axis.truncate();
+        let mut insert = placed_item(&template, array.array_block, shown);
+        let other = replaced.get(&location);
+        if let Some(block) = other {
+            insert.block_name.clone_from(block);
+        }
         let handle = document
             .add_entity(EntityType::Insert(Box::new(insert)))
             .map_err(|error| error.to_string())?;
-        let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12
-            || (placement.y_axis.truncate() - DVec3::Y).length() > 1e-12;
-        items.push(AssocArrayItem {
+        items.push(edited_array_item(
             location,
-            flags: if turned { 12 } else { 8 } | edit_flags,
-            relative_transform: relative,
-            uses_default_transform: !turned,
-            x_direction: if turned {
-                document::types::Vector3::ZERO
-            } else {
-                document::types::Vector3::new(position.x, position.y, position.z)
-            },
-            transform: if turned {
-                placement.transpose().to_cols_array()
-            } else {
-                [0.0; 16]
-            },
-            first_handle: Some(handle),
-            ..Default::default()
-        });
-        new_handles.push(handle);
+            &placement,
+            edit_flags,
+            relative,
+            Some(handle),
+            second_handle,
+        ));
+        match other {
+            Some(block) => {
+                if let Some(record) = document.block_records.get_mut(block) {
+                    record.insert_handles.retain(|handle| !old_items.contains(handle));
+                    record.insert_handles.push(handle);
+                }
+            }
+            None => new_handles.push(handle),
+        }
     }
     if let Some(record) = document
         .block_records
@@ -723,35 +808,43 @@ pub fn update(
             }
         }
     }
-    // The path's cached curve follows the path.
     if let Some((_, path)) = &path {
-        if let Some((action_type, subcurve_kind, curve)) =
-            crate::scene::model::sweep_model::assoc_edge_curve(path)
-        {
-            let owned = action(document, array.action)
-                .map(|action| action.owned_parameters.clone())
-                .unwrap_or_default();
-            for handle in owned {
-                if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&handle) {
-                    if let AssociativeData::EdgeActionParam(edge) = &mut object.data {
-                        if edge.single_dependency.action_param.name == "RowProfile" {
-                            edge.action_type = action_type;
-                            edge.subcurve_kind = subcurve_kind;
-                            edge.curve = curve.clone();
-                        }
+        refresh_row_profile(document, array.action, path);
+    }
+    list_replaced_items(document, array, base);
+    scene.bump_geometry();
+    Ok(())
+}
+
+/// The path's cached curve follows the path.
+fn refresh_row_profile(document: &mut Document, array_action: Handle, path: &EntityType) {
+    if let Some((action_type, subcurve_kind, curve)) =
+        crate::scene::model::sweep_model::assoc_edge_curve(path)
+    {
+        let owned = action(document, array_action)
+            .map(|action| action.owned_parameters.clone())
+            .unwrap_or_default();
+        for handle in owned {
+            if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&handle) {
+                if let AssociativeData::EdgeActionParam(edge) = &mut object.data {
+                    if edge.single_dependency.action_param.name == "RowProfile" {
+                        edge.action_type = action_type;
+                        edge.subcurve_kind = subcurve_kind;
+                        edge.curve = curve.clone();
                     }
                 }
             }
         }
     }
-    scene.bump_geometry();
-    Ok(())
 }
 
 /// Item flag: the item was erased on its own.
 const ITEM_ERASED: i32 = 1;
 /// Item flag: the item carries its own transform on top of its place.
 const ITEM_RELATIVE: i32 = 2;
+/// Item flag: the item was replaced, and its second handle names the
+/// ACDBASSOCARRAYMODIFYACTIONBODY that lists it.
+const ITEM_LISTED: i32 = 16;
 
 /// What ARRAYEDIT does to one item.
 #[derive(Clone, Copy, Debug)]
@@ -811,7 +904,272 @@ pub fn edit_item(
     update(scene, array, &[])
 }
 
-/// Bring every erased or moved item back to its place in the array.
+/// Show `replacements` in place of the items at `locations`: they go into a
+/// block of their own, their point `base` where the item's base point is.
+/// The replacements themselves stay in the drawing.
+pub fn replace_items(
+    scene: &mut crate::scene::Scene,
+    array: &AssocArray,
+    replacements: &[Handle],
+    base: DVec3,
+    locations: &[[i32; 3]],
+) -> Result<(), String> {
+    let to_block = [crate::entities::transform::EntityTransform::Translate(-base)];
+    let name = define_source_block(scene, replacements, &to_block)?;
+    let document = &mut scene.session.document;
+    if let Some(record) = document.block_records.get_mut(&name) {
+        record.flags.anonymous = true;
+        record.explodable = true;
+    }
+    let shown: Vec<Handle> = body(document, array.body)
+        .into_iter()
+        .flat_map(|body| &body.items)
+        .filter(|item| locations.contains(&item.location))
+        .filter_map(|item| item.first_handle)
+        .collect();
+    if shown.is_empty() {
+        return Err("no such array item".into());
+    }
+    for handle in shown {
+        if let Some(EntityType::Insert(item)) = document.get_entity_mut(handle) {
+            item.block_name.clone_from(&name);
+        }
+    }
+    // An item replaced before leaves the list it was in.
+    if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
+        if let AssociativeData::ArrayActionBody(body) = &mut object.data {
+            for item in body.items.iter_mut().filter(|item| locations.contains(&item.location)) {
+                item.flags &= !ITEM_LISTED;
+                item.second_handle = None;
+            }
+        }
+    }
+    rebuild(scene, array, &[], false, base)
+}
+
+/// The dependencies of `action`, with their handles.
+fn dependencies<'a>(
+    document: &'a Document,
+    action: &'a AssocAction,
+) -> impl Iterator<Item = (Handle, &'a AssocDependency)> {
+    action.dependencies.iter().filter_map(|link| Some((link.dependency, dependency(document, link.dependency)?)))
+}
+
+fn dependency_mut(document: &mut Document, handle: Handle) -> Option<&mut AssocDependency> {
+    match document.objects.get_mut(&handle)? {
+        ObjectType::Associative(object) => match &mut object.data {
+            AssociativeData::Dependency(dependency) => Some(dependency),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Every action that lists replaced items: its handle, its list and itself.
+fn replacements(document: &Document) -> impl Iterator<Item = (Handle, Handle, &AssocAction)> {
+    document.objects.iter().filter_map(|(&handle, _)| {
+        let action = action(document, handle)?;
+        is_modify_body(document, action.action_body).then_some((handle, action.action_body, action))
+    })
+}
+
+/// Bring the lists of the replaced items up to date with the array: AutoCAD
+/// puts the source back (Reset) only for items in such a list. Items replaced
+/// here get an action of their own, one for each block shown in their place,
+/// as REPlace there makes one (#6467); a list no item is in any more goes.
+fn list_replaced_items(document: &mut Document, array: &AssocArray, base: DVec3) {
+    let Some(network) = action(document, array.action).map(|action| action.owning_network) else { return };
+    let mut fresh: Vec<(Handle, Vec<[i32; 3]>)> = Vec::new();
+    for item in body(document, array.body).into_iter().flat_map(|body| &body.items) {
+        if item.second_handle.is_some() {
+            continue;
+        }
+        let Some(EntityType::Insert(shown)) = item.first_handle.and_then(|handle| document.get_entity(handle)) else {
+            continue;
+        };
+        match document.block_records.get(&shown.block_name).map(|record| record.handle) {
+            Some(block) if block != array.source_block => match fresh.iter_mut().find(|(known, _)| *known == block) {
+                Some((_, locations)) => locations.push(item.location),
+                None => fresh.push((block, vec![item.location])),
+            },
+            _ => {}
+        }
+    }
+    for (block, locations) in fresh {
+        let Some(list) = new_replacement(document, network, array.array_block, block, base) else { return };
+        if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&array.body) {
+            if let AssociativeData::ArrayActionBody(body) = &mut object.data {
+                for item in body.items.iter_mut().filter(|item| locations.contains(&item.location)) {
+                    item.flags |= ITEM_LISTED;
+                    item.second_handle = Some(list);
+                }
+            }
+        }
+    }
+
+    let lists: Vec<(Handle, Handle)> = replacements(document)
+        .filter(|(.., action)| {
+            dependencies(document, action).any(|(_, dependency)| dependency.dependent_on == array.array_block)
+        })
+        .map(|(action, list, _)| (action, list))
+        .collect();
+    for (owner, list) in lists {
+        let items: Vec<_> = body(document, array.body)
+            .into_iter()
+            .flat_map(|body| &body.items)
+            .filter(|item| item.second_handle == Some(list))
+            .cloned()
+            .collect();
+        if items.is_empty() {
+            remove_replacement(document, network, owner);
+        } else if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&list) {
+            if let AssociativeData::ArrayModifyActionBody(modify) = &mut object.data {
+                modify.item_locations = items.iter().map(|item| item.location).collect();
+                modify.body.items = items;
+            }
+        }
+    }
+}
+
+/// An action that shows `block` in place of items of `array_block`, its list
+/// still empty; the handle of that list.
+fn new_replacement(
+    document: &mut Document,
+    network: Handle,
+    array_block: Handle,
+    block: Handle,
+    base: DVec3,
+) -> Option<Handle> {
+    use document::objects::{AssocActionBody, AssocActionDependency, AssocArrayModifyActionBody};
+    // A copied array shows the same block, given the same point.
+    let base = replacements(document)
+        .filter(|(.., action)| dependencies(document, action).any(|(_, dependency)| dependency.dependent_on == block))
+        .flat_map(|(.., action)| &action.owned_parameters)
+        .find_map(|handle| match document.objects.get(handle)? {
+            ObjectType::Associative(object) => match &object.data {
+                AssociativeData::VertexActionParam(point) => Some(DVec3::new(point.point.x, point.point.y, point.point.z)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or(base);
+    let [action, list, write_dep, read_dep, parameter] = std::array::from_fn(|_| document.allocate_handle());
+    let owned = |dependency| AssocActionDependency { is_owned: true, dependency };
+    let Some(ObjectType::Associative(object)) = document.objects.get_mut(&network) else { return None };
+    let AssociativeData::Network(actions) = &mut object.data else { return None };
+    actions.network_action_index += 1;
+    actions.actions.push(owned(action));
+    let action_index = actions.network_action_index;
+    register_array_classes(document);
+
+    for (id, handle, target, write) in [(1, write_dep, array_block, true), (2, read_dep, block, false)] {
+        // The dependencies on one object are a chain, the new one its end.
+        let last = document.object_reactors(target).iter().copied().find(|&known| {
+            dependency(document, known).is_some_and(|known| known.dependent_on == target && known.node.is_null())
+        });
+        if let Some(last) = last.and_then(|last| dependency_mut(document, last)) {
+            last.node = handle;
+        }
+        let data = AssocDependency {
+            class_version: 2,
+            is_read_dependency: true,
+            is_write_dependency: write,
+            is_attached_to_object: true,
+            is_delegating_to_owning_action: true,
+            dependent_on: target,
+            read_dependency: last.unwrap_or(Handle::NULL),
+            dependency_body_id: id,
+            ..Default::default()
+        };
+        let object = associative(handle, action, "ACDBASSOCDEPENDENCY", "AcDbAssocDependency", AssociativeData::Dependency(data));
+        document.objects.insert(handle, object);
+        document.add_object_reactor(target, handle);
+    }
+    document.objects.insert(parameter, vertex_param(parameter, action, "basePoint", base));
+    let body = AssocArrayModifyActionBody {
+        body: AssocArrayActionBody {
+            action_body: AssocActionBody { version: 2 },
+            version: 1,
+            parameter_block: "AcDbAssocArrayModifyParameters".to_string(),
+            item_class: "AcDbAssocArrayItem".to_string(),
+            transform: DMat4::IDENTITY.to_cols_array(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    document.objects.insert(
+        list,
+        associative(
+            list,
+            action,
+            "ACDBASSOCARRAYMODIFYACTIONBODY",
+            "AcDbAssocArrayModifyActionBody",
+            AssociativeData::ArrayModifyActionBody(Box::new(body)),
+        ),
+    );
+    let data = AssocAction {
+        class_version: 2,
+        owning_network: network,
+        action_body: list,
+        action_index,
+        max_dependency_index: 2,
+        dependencies: vec![owned(write_dep), owned(read_dep)],
+        owned_parameters: vec![parameter],
+        ..Default::default()
+    };
+    let object = associative(action, network, "ACDBASSOCACTION", "AcDbAssocAction", AssociativeData::Action(data));
+    document.objects.insert(action, object);
+    Some(list)
+}
+
+/// Take the action `handle` of [`new_replacement`] out with all it owns.
+fn remove_replacement(document: &mut Document, network: Handle, handle: Handle) {
+    let Some(action) = action(document, handle).cloned() else { return };
+    if let Some(ObjectType::Associative(object)) = document.objects.get_mut(&network) {
+        if let AssociativeData::Network(network) = &mut object.data {
+            network.actions.retain(|link| link.dependency != handle);
+        }
+    }
+    for link in &action.dependencies {
+        let Some((before, after)) = dependency(document, link.dependency).map(|d| (d.read_dependency, d.node)) else {
+            continue;
+        };
+        if let Some(before) = dependency_mut(document, before) {
+            before.node = after;
+        }
+        if let Some(after) = dependency_mut(document, after) {
+            after.read_dependency = before;
+        }
+    }
+    let links = action.dependencies.iter().map(|link| link.dependency);
+    for owned in links.chain(action.owned_parameters.iter().copied()).chain([action.action_body, handle]) {
+        document.objects.remove(&owned);
+    }
+}
+
+/// The point `name` of the array action `owner`.
+fn vertex_param(handle: Handle, owner: Handle, name: &str, point: DVec3) -> ObjectType {
+    use document::objects::{AssocActionParam, AssocSingleDependencyActionParam, AssocVertexActionParam};
+    associative(
+        handle,
+        owner,
+        "ACDBASSOCVERTEXACTIONPARAM",
+        "AcDbAssocVertexActionParam",
+        AssociativeData::VertexActionParam(AssocVertexActionParam {
+            single_dependency: AssocSingleDependencyActionParam {
+                action_param: AssocActionParam {
+                    is_r2013: 1,
+                    version: 0,
+                    name: name.to_string(),
+                },
+                ..Default::default()
+            },
+            point: document::types::Vector3::new(point.x, point.y, point.z),
+        }),
+    )
+}
+
+/// Bring every erased, moved or replaced item back to its place in the array.
 pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Result<(), String> {
     let locations: Vec<[i32; 3]> = body(&scene.session.document, array.body)
         .map(|body| body.items.iter().map(|item| item.location).collect())
@@ -828,7 +1186,7 @@ pub fn reset_items(scene: &mut crate::scene::Scene, array: &AssocArray) -> Resul
             None,
         );
     }
-    update(scene, array, &[])
+    rebuild(scene, array, &[], true, DVec3::ZERO)
 }
 
 fn set_item_state(
@@ -858,7 +1216,7 @@ fn item_template(
     document: &Document,
     array: &AssocArray,
 ) -> Result<document::entities::Insert, String> {
-    body(document, array.body)
+    let mut item = body(document, array.body)
         .ok_or("array body missing")?
         .items
         .iter()
@@ -867,7 +1225,12 @@ fn item_template(
             Some(EntityType::Insert(insert)) => Some(insert.as_ref().clone()),
             _ => None,
         })
-        .ok_or_else(|| "array has no item reference".into())
+        .ok_or("array has no item reference")?;
+    // The first item can be one that was replaced.
+    if let Some(record) = document.block_records.iter().find(|record| record.handle == array.source_block) {
+        item.block_name.clone_from(&record.name);
+    }
+    Ok(item)
 }
 
 /// An item reference in the array block at `placement`.
@@ -1005,6 +1368,8 @@ const ARRAY_CLASSES: &[(&str, &str, i32, i32)] = &[
     ("ACDBASSOCNETWORK", "AcDbAssocNetwork", 27, 45),
     ("ACDBASSOCACTION", "AcDbAssocAction", 27, 45),
     ("ACDBASSOCDEPENDENCY", "AcDbAssocDependency", 27, 50),
+    ("ACDBASSOCARRAYMODIFYACTIONBODY", "AcDbAssocArrayModifyActionBody", 29, 55),
+    ("ACDBASSOCARRAYMODIFYPARAMETERS", "AcDbAssocArrayModifyParameters", 29, 55),
     (
         "ACDBASSOCVERTEXACTIONPARAM",
         "AcDbAssocVertexActionParam",
@@ -1378,8 +1743,10 @@ pub enum AssocArraySpec {
     Rectangular {
         columns: u32,
         rows: u32,
+        levels: u32,
         column_spacing: f64,
         row_spacing: f64,
+        level_spacing: f64,
     },
     Polar {
         center: DVec3,
@@ -1395,56 +1762,44 @@ pub enum AssocArraySpec {
     },
 }
 
-/// Turn `sources` into an associative array: they move into an anonymous
-/// source block whose origin is `source_point`, an anonymous array block
-/// holds one reference to it per item, and an INSERT of the array block at
-/// `base` takes their place, tied together by an array action in the
-/// model-space network. A polar array turns about `base`. Returns the
-/// array INSERT.
-pub fn create(
-    scene: &mut crate::scene::Scene,
-    sources: &[Handle],
-    source_point: DVec3,
-    base: DVec3,
+/// Where the items of a new array go, by row, column and level.
+fn first_placements(
+    document: &Document,
     kind: ArrayKind,
-    params: Vec<AssocValueParam>,
+    params: &[AssocValueParam],
     path: Option<Handle>,
-) -> Result<Handle, String> {
-    use document::objects::{
-        AssocActionBody, AssocActionDependency, AssocActionParam, AssocArrayItem,
-        AssocSingleDependencyActionParam, AssocVertexActionParam,
-    };
+) -> Result<Vec<([i32; 3], DMat4)>, String> {
     let normal = DVec3::Z;
     let placements: Vec<([i32; 3], DMat4)> = match kind {
-        ArrayKind::Rectangular => rectangular_items(&params, DVec3::X, normal)
+        ArrayKind::Rectangular => rectangular_items(params, DVec3::X, normal)
             .into_iter()
             .map(|(location, offset)| (location, DMat4::from_translation(offset)))
             .collect(),
-        ArrayKind::Polar => polar_items(&params, DVec3::ZERO, normal),
+        ArrayKind::Polar => polar_items(params, DVec3::ZERO, normal),
         ArrayKind::Path => {
             let curve = path
-                .and_then(|path| scene.session.document.get_entity(path))
+                .and_then(|path| document.get_entity(path))
                 .ok_or("the path is gone")?;
-            path_items(&params, curve)
+            path_items(params, curve)
         }
     };
     if placements.is_empty() {
         return Err("the array has no items to place".into());
     }
-    let mut entities: Vec<EntityType> = sources
-        .iter()
-        .filter_map(|handle| scene.session.document.get_entity(*handle).cloned())
-        .collect();
-    if entities.is_empty() {
-        return Err("nothing to array".into());
-    }
-    let layer = scene.session.document.header.current_layer_name.clone();
+    Ok(placements)
+}
+
+/// The moves that bring the sources' copies into the source block's own frame.
+fn moves_into_source_block(
+    kind: ArrayKind,
+    first: DMat4,
+    source_point: DVec3,
+) -> Vec<crate::entities::transform::EntityTransform> {
     // The source block holds the objects as the first item draws them: a
     // path array's first item sits on the path, turned to it, so the
     // objects keep where they are drawn.
-    let to_block = match kind {
+    match kind {
         ArrayKind::Path => {
-            let first = placements[0].1;
             let turn = first.x_axis.y.atan2(first.x_axis.x);
             vec![
                 crate::entities::transform::EntityTransform::Translate(-first.w_axis.truncate()),
@@ -1458,48 +1813,25 @@ pub fn create(
         _ => vec![crate::entities::transform::EntityTransform::Translate(
             -source_point,
         )],
-    };
-    for entity in &mut entities {
-        for transform in &to_block {
-            crate::entities::dispatch::apply_transform(entity, transform);
-        }
     }
-    register_array_classes(&mut scene.session.document);
+}
 
-    let originals: Vec<Handle> = sources
-        .iter()
-        .copied()
-        .filter(|handle| scene.session.document.get_entity(*handle).is_some())
-        .collect();
-    let source_name = next_anonymous_name(&scene.session.document);
-    scene.define_block_raw(&source_name, document::types::Vector3::ZERO, entities);
-    // The copies must not keep the sources' extension dictionaries.
-    if let Some(record) = scene.session.document.block_records.get(&source_name) {
-        let copies = record.entity_handles.clone();
-        // A table in the block evaluates fields of its own: the sources,
-        // which own the fields its cells name, are erased below.
-        for (source, copy) in originals.iter().zip(&copies) {
-            let fields = match scene.session.document.get_entity(*source) {
-                Some(EntityType::Table(table)) => {
-                    super::table_fields::table_fields(&scene.session.document, table)
-                }
-                _ => Vec::new(),
-            };
-            if !fields.is_empty() {
-                super::table_fields::adopt_table_fields(
-                    &mut scene.session.document,
-                    *copy,
-                    *source,
-                    &fields,
-                );
-            }
-        }
-        let members = originals.iter().copied().zip(copies.iter().copied()).collect();
-        scene.session.own_copied_xdicts(originals, copies);
-        ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &members);
-        scene.copy_hatch_associations(&members);
-    }
+/// The two anonymous blocks of a new array.
+struct ArrayBlocks {
+    source_block: Handle,
+    array_block: Handle,
+    array_name: String,
+    /// The item references inside the array block, in placement order.
+    item_handles: Vec<Handle>,
+}
 
+/// Define the anonymous block holding one reference to the source block per
+/// placement, and mark both blocks as the array's own.
+fn define_item_block(
+    scene: &mut crate::scene::Scene,
+    source_name: String,
+    placements: &[([i32; 3], DMat4)],
+) -> Result<ArrayBlocks, String> {
     let item = |offset: DMat4| {
         let position = offset.w_axis.truncate();
         let mut insert = document::entities::Insert::new(
@@ -1541,97 +1873,68 @@ pub fn create(
     if let Some(record) = scene.session.document.block_records.get_mut(&source_name) {
         record.insert_handles = item_handles.clone();
     }
+    Ok(ArrayBlocks {
+        source_block,
+        array_block,
+        array_name,
+        item_handles,
+    })
+}
 
-    let mut array_insert = document::entities::Insert::new(
-        array_name.clone(),
-        document::types::Vector3::new(base.x, base.y, base.z),
-    );
-    array_insert.common.layer = layer;
-    let insert = scene.add_entity(EntityType::Insert(Box::new(array_insert)));
-    // Only what the array took: the text of a leader may have been left out.
-    scene.erase_entities_exact(sources);
+/// The parameter naming one point of an array action.
+fn add_vertex_param(document: &mut Document, action: Handle, name: &str, point: DVec3) -> Handle {
+    let handle = document.allocate_handle();
+    document.objects.insert(handle, vertex_param(handle, action, name, point));
+    handle
+}
 
-    let document = &mut scene.session.document;
-    let network = model_space_network(document);
-    let [action, body, write_dep, read_dep, both_dep] =
-        std::array::from_fn(|_| document.allocate_handle());
-    let path_dep = path.map(|_| document.allocate_handle());
-    let mut owned_parameters = Vec::new();
-    let vertex_params = [
-        ("BaseNormal", normal),
-        ("Origin", DVec3::ZERO),
-        ("basePoint", DVec3::ZERO),
-    ];
-    for (name, point) in vertex_params {
-        let handle = document.allocate_handle();
-        document.objects.insert(
+/// The parameter keeping the curve of a path array's path. None when the path
+/// has no curve to keep.
+fn add_row_profile_param(
+    document: &mut Document,
+    action: Handle,
+    path: Handle,
+    path_dep: Handle,
+) -> Option<Handle> {
+    use document::objects::{AssocActionParam, AssocSingleDependencyActionParam};
+    let (action_type, subcurve_kind, curve) = document
+        .get_entity(path)
+        .and_then(crate::scene::model::sweep_model::assoc_edge_curve)?;
+    let handle = document.allocate_handle();
+    document.objects.insert(
+        handle,
+        associative(
             handle,
-            associative(
-                handle,
-                action,
-                "ACDBASSOCVERTEXACTIONPARAM",
-                "AcDbAssocVertexActionParam",
-                AssociativeData::VertexActionParam(AssocVertexActionParam {
-                    single_dependency: AssocSingleDependencyActionParam {
-                        action_param: AssocActionParam {
-                            is_r2013: 1,
-                            version: 0,
-                            name: name.to_string(),
-                        },
-                        ..Default::default()
+            action,
+            "ACDBASSOCEDGEACTIONPARAM",
+            "AcDbAssocEdgeActionParam",
+            AssociativeData::EdgeActionParam(document::objects::AssocEdgeActionParam {
+                single_dependency: AssocSingleDependencyActionParam {
+                    action_param: AssocActionParam {
+                        is_r2013: 1,
+                        version: 0,
+                        name: "RowProfile".to_string(),
                     },
-                    point: document::types::Vector3::new(point.x, point.y, point.z),
-                }),
-            ),
-        );
-        owned_parameters.push(handle);
-    }
-    // A path array reads its path first, as the reference lists it, and
-    // keeps the path's curve in its RowProfile parameter.
-    let mut links = Vec::new();
-    if let (Some(path), Some(path_dep)) = (path, path_dep) {
-        links.push((path_dep, true, false, 0, path));
-        if let Some(entity) = document.get_entity_mut(path) {
-            entity.common_mut().reactors.push(path_dep);
-        }
-        let curve = document
-            .get_entity(path)
-            .and_then(crate::scene::model::sweep_model::assoc_edge_curve);
-        if let Some((action_type, subcurve_kind, curve)) = curve {
-            let handle = document.allocate_handle();
-            document.objects.insert(
-                handle,
-                associative(
-                    handle,
-                    action,
-                    "ACDBASSOCEDGEACTIONPARAM",
-                    "AcDbAssocEdgeActionParam",
-                    AssociativeData::EdgeActionParam(document::objects::AssocEdgeActionParam {
-                        single_dependency: AssocSingleDependencyActionParam {
-                            action_param: AssocActionParam {
-                                is_r2013: 1,
-                                version: 0,
-                                name: "RowProfile".to_string(),
-                            },
-                            dependency: path_dep,
-                            ..Default::default()
-                        },
-                        parameter: Handle::NULL,
-                        has_action: true,
-                        action_type,
-                        subcurve_kind,
-                        curve,
-                    }),
-                ),
-            );
-            owned_parameters.push(handle);
-        }
-    }
-    links.extend([
-        (write_dep, false, true, 0, array_block),
-        (read_dep, true, false, 0, source_block),
-        (both_dep, true, true, i32::MIN, insert),
-    ]);
+                    dependency: path_dep,
+                    ..Default::default()
+                },
+                parameter: Handle::NULL,
+                has_action: true,
+                action_type,
+                subcurve_kind,
+                curve,
+            }),
+        ),
+    );
+    Some(handle)
+}
+
+/// One dependency of an array action: its handle, whether it reads and
+/// writes, its order and the object it depends on.
+type DependencyLink = (Handle, bool, bool, i32, Handle);
+
+/// Store the dependencies of `action`, numbered in the order given.
+fn add_dependencies(document: &mut Document, action: Handle, links: &[DependencyLink]) {
     for (id, (handle, read, write, order, target)) in (1..).zip(links.iter().copied()) {
         document.objects.insert(
             handle,
@@ -1654,6 +1957,181 @@ pub fn create(
             ),
         );
     }
+}
+
+/// The action body's record of the item drawn by `handle`.
+fn placed_array_item(
+    location: [i32; 3],
+    placement: &DMat4,
+    handle: Handle,
+) -> document::objects::AssocArrayItem {
+    let position = placement.w_axis.truncate();
+    let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12;
+    document::objects::AssocArrayItem {
+        location,
+        flags: if turned { 12 } else { 8 },
+        uses_default_transform: !turned,
+        x_direction: if turned {
+            document::types::Vector3::ZERO
+        } else {
+            document::types::Vector3::new(position.x, position.y, position.z)
+        },
+        transform: if turned {
+            placement.transpose().to_cols_array()
+        } else {
+            [0.0; 16]
+        },
+        first_handle: Some(handle),
+        ..Default::default()
+    }
+}
+
+/// List `action` in its network. Returns the index the network gives it.
+pub(super) fn append_network_action(
+    document: &mut Document,
+    network: Handle,
+    action: Handle,
+) -> Option<i32> {
+    match document.objects.get_mut(&network) {
+        Some(ObjectType::Associative(object)) => match &mut object.data {
+            AssociativeData::Network(network) => {
+                network.network_action_index += 1;
+                network
+                    .actions
+                    .push(document::objects::AssocActionDependency {
+                        is_owned: true,
+                        dependency: action,
+                    });
+                Some(network.network_action_index)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// An anonymous block with copies of `sources`, each moved by `to_block`;
+/// its name.
+fn define_source_block(
+    scene: &mut crate::scene::Scene,
+    sources: &[Handle],
+    to_block: &[crate::entities::transform::EntityTransform],
+) -> Result<String, String> {
+    let mut entities: Vec<EntityType> = sources
+        .iter()
+        .filter_map(|handle| scene.session.document.get_entity(*handle).cloned())
+        .collect();
+    if entities.is_empty() {
+        return Err("nothing to array".into());
+    }
+    for entity in &mut entities {
+        for transform in to_block {
+            crate::entities::dispatch::apply_transform(entity, transform);
+        }
+    }
+    let originals: Vec<Handle> = sources
+        .iter()
+        .copied()
+        .filter(|handle| scene.session.document.get_entity(*handle).is_some())
+        .collect();
+    let source_name = next_anonymous_name(&scene.session.document);
+    scene.define_block_raw(&source_name, document::types::Vector3::ZERO, entities);
+    // The copies must not keep the sources' extension dictionaries.
+    if let Some(record) = scene.session.document.block_records.get(&source_name) {
+        let copies = record.entity_handles.clone();
+        // A table in the block evaluates fields of its own: the sources,
+        // which own the fields its cells name, are erased below.
+        for (source, copy) in originals.iter().zip(&copies) {
+            let fields = match scene.session.document.get_entity(*source) {
+                Some(EntityType::Table(table)) => {
+                    super::table_fields::table_fields(&scene.session.document, table)
+                }
+                _ => Vec::new(),
+            };
+            if !fields.is_empty() {
+                super::table_fields::adopt_table_fields(
+                    &mut scene.session.document,
+                    *copy,
+                    *source,
+                    &fields,
+                );
+            }
+        }
+        let members = originals.iter().copied().zip(copies.iter().copied()).collect();
+        scene.session.own_copied_xdicts(originals, copies);
+        ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &members);
+        scene.copy_hatch_associations(&members);
+    }
+    Ok(source_name)
+}
+
+/// Turn `sources` into an associative array: they move into an anonymous
+/// source block whose origin is `source_point`, an anonymous array block
+/// holds one reference to it per item, and an INSERT of the array block at
+/// `base` takes their place, tied together by an array action in the
+/// model-space network. A polar array turns about `base`. Returns the
+/// array INSERT.
+pub fn create(
+    scene: &mut crate::scene::Scene,
+    sources: &[Handle],
+    source_point: DVec3,
+    base: DVec3,
+    kind: ArrayKind,
+    params: Vec<AssocValueParam>,
+    path: Option<Handle>,
+) -> Result<Handle, String> {
+    use document::objects::{AssocActionBody, AssocActionDependency};
+    let placements = first_placements(&scene.session.document, kind, &params, path)?;
+    let layer = scene.session.document.header.current_layer_name.clone();
+    let to_block = moves_into_source_block(kind, placements[0].1, source_point);
+    let source_name = define_source_block(scene, sources, &to_block)?;
+    register_array_classes(&mut scene.session.document);
+    let ArrayBlocks {
+        source_block,
+        array_block,
+        array_name,
+        item_handles,
+    } = define_item_block(scene, source_name, &placements)?;
+
+    let mut array_insert = document::entities::Insert::new(
+        array_name,
+        document::types::Vector3::new(base.x, base.y, base.z),
+    );
+    array_insert.common.layer = layer;
+    let insert = scene.add_entity(EntityType::Insert(Box::new(array_insert)));
+    // Only what the array took: the text of a leader may have been left out.
+    scene.erase_entities_exact(sources);
+
+    let document = &mut scene.session.document;
+    let network = model_space_network(document);
+    let [action, body, write_dep, read_dep, both_dep] =
+        std::array::from_fn(|_| document.allocate_handle());
+    let path_dep = path.map(|_| document.allocate_handle());
+    let mut owned_parameters = Vec::new();
+    let vertex_params = [
+        ("BaseNormal", DVec3::Z),
+        ("Origin", DVec3::ZERO),
+        ("basePoint", DVec3::ZERO),
+    ];
+    for (name, point) in vertex_params {
+        owned_parameters.push(add_vertex_param(document, action, name, point));
+    }
+    // A path array reads its path first, as the reference lists it, and
+    // keeps the path's curve in its RowProfile parameter.
+    let mut links = Vec::new();
+    if let (Some(path), Some(path_dep)) = (path, path_dep) {
+        links.push((path_dep, true, false, 0, path));
+        if let Some(entity) = document.get_entity_mut(path) {
+            entity.common_mut().reactors.push(path_dep);
+        }
+        owned_parameters.extend(add_row_profile_param(document, action, path, path_dep));
+    }
+    links.extend([
+        (write_dep, false, true, 0, array_block),
+        (read_dep, true, false, 0, source_block),
+        (both_dep, true, true, i32::MIN, insert),
+    ]);
+    add_dependencies(document, action, &links);
     if let Some(EntityType::Insert(array)) = document.get_entity_mut(insert) {
         array.common.reactors.push(both_dep);
     }
@@ -1662,27 +2140,7 @@ pub fn create(
     let items = placements
         .iter()
         .zip(&item_handles)
-        .map(|((location, placement), handle)| {
-            let position = placement.w_axis.truncate();
-            let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12;
-            AssocArrayItem {
-                location: *location,
-                flags: if turned { 12 } else { 8 },
-                uses_default_transform: !turned,
-                x_direction: if turned {
-                    document::types::Vector3::ZERO
-                } else {
-                    document::types::Vector3::new(position.x, position.y, position.z)
-                },
-                transform: if turned {
-                    placement.transpose().to_cols_array()
-                } else {
-                    [0.0; 16]
-                },
-                first_handle: Some(*handle),
-                ..Default::default()
-            }
-        })
+        .map(|((location, placement), handle)| placed_array_item(*location, placement, *handle))
         .collect();
     let parameter_block = match kind {
         ArrayKind::Polar => "AcDbAssocArrayPolarParameters",
@@ -1707,20 +2165,7 @@ pub fn create(
             })),
         ),
     );
-    let action_index = match document.objects.get_mut(&network) {
-        Some(ObjectType::Associative(object)) => match &mut object.data {
-            AssociativeData::Network(network) => {
-                network.network_action_index += 1;
-                network.actions.push(AssocActionDependency {
-                    is_owned: true,
-                    dependency: action,
-                });
-                network.network_action_index
-            }
-            _ => 1,
-        },
-        _ => 1,
-    };
+    let action_index = append_network_action(document, network, action).unwrap_or(1);
     document.objects.insert(
         action,
         associative(
@@ -1763,17 +2208,24 @@ pub fn create_from_spec(
         AssocArraySpec::Rectangular {
             columns,
             rows,
+            levels,
             column_spacing,
             row_spacing,
-        } => create(
-            scene,
-            sources,
-            source_point,
-            source_point,
-            ArrayKind::Rectangular,
-            rectangular_params(columns, rows, column_spacing, row_spacing),
-            None,
-        ),
+            level_spacing,
+        } => {
+            let mut params = rectangular_params(columns, rows, column_spacing, row_spacing);
+            set_param_value(&mut params, "Levels", f64::from(levels));
+            set_param_value(&mut params, "LevelSpacing", level_spacing);
+            create(
+                scene,
+                sources,
+                source_point,
+                source_point,
+                ArrayKind::Rectangular,
+                params,
+                None,
+            )
+        }
         AssocArraySpec::Polar {
             center,
             items,
@@ -1832,6 +2284,274 @@ fn clonable_source_member(document: &Document, entity: &EntityType) -> bool {
     }
 }
 
+/// The path dependency a copy leaves behind, with the path: a path array
+/// copied without its path keeps the path as a stored curve and drops its
+/// dependency on it, so moving the original path leaves the copy alone.
+fn detached_path(
+    document: &Document,
+    array: &AssocArray,
+    source_action: &AssocAction,
+    copied: &rustc_hash::FxHashMap<Handle, Handle>,
+) -> Option<(Handle, EntityType)> {
+    match path_entity(document, array) {
+        Some((path, entity)) if array.kind == ArrayKind::Path && !copied.contains_key(&path) => {
+            source_action
+                .dependencies
+                .iter()
+                .find(|link| {
+                    dependency(document, link.dependency).is_some_and(|dependency| {
+                        dependency.is_read_dependency
+                            && !dependency.is_write_dependency
+                            && dependency.dependent_on == path
+                    })
+                })
+                .map(|link| (link.dependency, entity))
+        }
+        _ => None,
+    }
+}
+
+/// Whether every object of an array's graph is one the clone can carry.
+fn graph_is_clonable(document: &Document, objects: &[Handle]) -> bool {
+    objects
+        .iter()
+        .all(|handle| match document.objects.get(handle) {
+            Some(ObjectType::Associative(object)) => match &object.data {
+                AssociativeData::Action(_)
+                | AssociativeData::ArrayActionBody(_)
+                | AssociativeData::VertexActionParam(_)
+                | AssociativeData::EdgeActionParam(_) => true,
+                AssociativeData::Dependency(dependency) => dependency.dependency_body.is_null(),
+                _ => false,
+            },
+            _ => false,
+        })
+}
+
+/// The objects of an array block, with the references to the block named
+/// `source_name` left without a name, to be pointed at the copied one.
+fn copied_items(
+    document: &Document,
+    array_record: &document::tables::BlockRecord,
+    source_name: &str,
+) -> Vec<(Handle, EntityType)> {
+    array_record
+        .entity_handles
+        .iter()
+        .filter_map(|&handle| {
+            let mut entity = document.get_entity(handle)?.clone();
+            if let EntityType::Insert(item) = &mut entity {
+                if item.block_name.eq_ignore_ascii_case(source_name) {
+                    item.block_name.clear();
+                }
+            }
+            entity.common_mut().reactors.clear();
+            entity.common_mut().xdictionary_handle = None;
+            Some((handle, entity))
+        })
+        .collect()
+}
+
+/// How the objects of an array's graph change when they are copied.
+struct GraphCopy {
+    /// Old handles to new ones; a dropped object maps to the null handle.
+    map: rustc_hash::FxHashMap<Handle, Handle>,
+    /// What the copy's place adds to the body's transform.
+    moved: DMat4,
+    /// The path dependency the copy drops, and the curve it keeps instead.
+    detached_dependency: Option<Handle>,
+    detached_curve: Option<crate::scene::model::sweep_model::AssocCurve>,
+}
+
+impl GraphCopy {
+    fn remap(&self, handle: &mut Handle) {
+        if let Some(&to) = self.map.get(handle) {
+            *handle = to;
+        }
+    }
+
+    fn remap_values(&self, values: &mut [AssocValueParam]) {
+        for value in values {
+            for variable in &mut value.variables {
+                self.remap(&mut variable.handle);
+            }
+            self.remap(&mut value.controlled_object_dependency);
+        }
+    }
+
+    /// Copy the graph `objects` into the drawing. Returns the new action, and
+    /// each new dependency with the object it depends on.
+    fn copy_objects(
+        &self,
+        document: &mut Document,
+        objects: &[Handle],
+    ) -> (Handle, Vec<(Handle, Handle)>) {
+        let mut dependencies = Vec::new();
+        let mut new_action = Handle::NULL;
+        for &old in objects {
+            let Some(ObjectType::Associative(object)) = document.objects.get(&old) else {
+                continue;
+            };
+            let mut object = object.clone();
+            self.retarget(&mut object);
+            match &object.data {
+                AssociativeData::Action(_) => new_action = object.handle,
+                AssociativeData::Dependency(dependency) => {
+                    dependencies.push((object.handle, dependency.dependent_on));
+                }
+                _ => {}
+            }
+            document
+                .objects
+                .insert(object.handle, ObjectType::Associative(object));
+        }
+        (new_action, dependencies)
+    }
+
+    /// Point a cloned graph object at the copy's own objects.
+    fn retarget(&self, object: &mut document::objects::AssociativeObject) {
+        let remap = |handle: &mut Handle| self.remap(handle);
+        remap(&mut object.handle);
+        remap(&mut object.owner);
+        object.reactors.iter_mut().for_each(remap);
+        object.reactors.retain(|handle| !handle.is_null());
+        object.xdictionary_handle = None;
+        match &mut object.data {
+            AssociativeData::Action(action) => {
+                remap(&mut action.action_body);
+                for link in &mut action.dependencies {
+                    remap(&mut link.dependency);
+                }
+                action
+                    .dependencies
+                    .retain(|link| !link.dependency.is_null());
+                action.owned_parameters.iter_mut().for_each(remap);
+                self.remap_values(&mut action.values);
+            }
+            AssociativeData::ArrayActionBody(body) => {
+                for item in &mut body.items {
+                    item.first_handle.iter_mut().for_each(remap);
+                    // The copy gets a list of its own below.
+                    item.second_handle = None;
+                    item.flags &= !ITEM_LISTED;
+                }
+                let parameters = &mut body.parameter_body;
+                parameters.dependencies.iter_mut().for_each(remap);
+                parameters.dependencies.retain(|handle| !handle.is_null());
+                remap(&mut parameters.dependency);
+                self.remap_values(&mut parameters.values);
+                if body.transform.iter().any(|value| *value != 0.0) {
+                    let placed = DMat4::from_cols_array(&body.transform).transpose();
+                    body.transform = (self.moved * placed).transpose().to_cols_array();
+                }
+            }
+            AssociativeData::Dependency(dependency) => {
+                remap(&mut dependency.dependent_on);
+                // The chain of the original's block is not the copy's.
+                for link in [&mut dependency.read_dependency, &mut dependency.node] {
+                    *link = self.map.get(link).copied().unwrap_or(Handle::NULL);
+                }
+            }
+            AssociativeData::VertexActionParam(parameter) => {
+                remap(&mut parameter.single_dependency.dependency);
+            }
+            AssociativeData::EdgeActionParam(parameter) => {
+                if let Some((action_type, subcurve_kind, curve)) = self
+                    .detached_curve
+                    .as_ref()
+                    .filter(|_| {
+                        Some(parameter.single_dependency.dependency) == self.detached_dependency
+                    })
+                {
+                    parameter.action_type = *action_type;
+                    parameter.subcurve_kind = *subcurve_kind;
+                    parameter.curve = curve.clone();
+                }
+                remap(&mut parameter.single_dependency.dependency);
+                remap(&mut parameter.parameter);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Define the copy's source block, its objects owning their own extension
+/// dictionaries and reacting only to each other.
+fn define_source_copy(
+    scene: &mut crate::scene::Scene,
+    source_base: document::types::Vector3,
+    members: Vec<(Handle, EntityType)>,
+) -> Option<document::tables::BlockRecord> {
+    let source_name = next_anonymous_name(&scene.session.document);
+    let (old_members, member_entities): (Vec<Handle>, Vec<EntityType>) =
+        members.into_iter().unzip();
+    scene.define_block_raw(&source_name, source_base, member_entities);
+    let new_source = scene.session.document.block_records.get(&source_name).cloned()?;
+    scene.session.own_copied_xdicts(old_members.clone(), new_source.entity_handles.clone());
+    let member_map: rustc_hash::FxHashMap<Handle, Handle> = old_members
+        .iter()
+        .copied()
+        .zip(new_source.entity_handles.iter().copied())
+        .collect();
+    crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &member_map);
+    ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &member_map);
+    scene.copy_hatch_associations(&member_map);
+    Some(new_source)
+}
+
+/// Define the copy's item block, its items drawing the new source block.
+/// Returns the handles the items had, with the new block.
+fn define_items_copy(
+    scene: &mut crate::scene::Scene,
+    array_base: document::types::Vector3,
+    items: Vec<(Handle, EntityType)>,
+    source_name: &str,
+) -> Option<(Vec<Handle>, document::tables::BlockRecord)> {
+    let array_name = next_anonymous_name(&scene.session.document);
+    let (old_items, item_entities): (Vec<Handle>, Vec<EntityType>) = items
+        .into_iter()
+        .map(|(handle, mut entity)| {
+            if let EntityType::Insert(item) = &mut entity {
+                if item.block_name.is_empty() {
+                    item.block_name = source_name.to_string();
+                }
+            }
+            (handle, entity)
+        })
+        .unzip();
+    scene.define_block_raw(&array_name, array_base, item_entities);
+    let new_array = scene.session.document.block_records.get(&array_name).cloned()?;
+    Some((old_items, new_array))
+}
+
+/// Give the copied source and item blocks the settings of the ones they come
+/// from, and list the items that draw the new source block.
+fn settle_copied_blocks(
+    document: &mut Document,
+    [source, array]: [&document::tables::BlockRecord; 2],
+    [new_source, new_array]: [&document::tables::BlockRecord; 2],
+) {
+    for (name, old) in [(&new_source.name, source), (&new_array.name, array)] {
+        if let Some(record) = document.block_records.get_mut(name) {
+            record.flags.anonymous = true;
+            record.explodable = old.explodable;
+            record.scale_uniformly = old.scale_uniformly;
+        }
+    }
+    let new_items: Vec<Handle> = new_array
+        .entity_handles
+        .iter()
+        .copied()
+        .filter(|handle| {
+            matches!(document.get_entity(*handle),
+                Some(EntityType::Insert(item)) if item.block_name == new_source.name)
+        })
+        .collect();
+    if let Some(record) = document.block_records.get_mut(&new_source.name) {
+        record.insert_handles = new_items;
+    }
+}
+
 /// Give `copy`, a copy of the array reference `source`, an array of its own:
 /// both anonymous blocks and the action with its body, dependencies and
 /// parameters are cloned under fresh handles, so editing either array (or
@@ -1853,25 +2573,7 @@ pub fn clone_array_for_copy(
         return false;
     };
     let network = source_action.owning_network;
-    // A path array copied without its path keeps the path as a stored curve
-    // and drops its dependency on it: moving the original
-    // path then leaves the copy alone.
-    let detached = match path_entity(document, &array) {
-        Some((path, entity)) if array.kind == ArrayKind::Path && !copied.contains_key(&path) => {
-            source_action
-                .dependencies
-                .iter()
-                .find(|link| {
-                    dependency(document, link.dependency).is_some_and(|dependency| {
-                        dependency.is_read_dependency
-                            && !dependency.is_write_dependency
-                            && dependency.dependent_on == path
-                    })
-                })
-                .map(|link| (link.dependency, entity))
-        }
-        _ => None,
-    };
+    let detached = detached_path(document, &array, source_action, copied);
     let detached_dependency = detached.as_ref().map(|(handle, _)| *handle);
     let mut objects = vec![array.action, array.body];
     objects.extend(
@@ -1882,20 +2584,7 @@ pub fn clone_array_for_copy(
             .filter(|&handle| Some(handle) != detached_dependency),
     );
     objects.extend(source_action.owned_parameters.iter().copied());
-    let carried = objects
-        .iter()
-        .all(|handle| match document.objects.get(handle) {
-            Some(ObjectType::Associative(object)) => match &object.data {
-                AssociativeData::Action(_)
-                | AssociativeData::ArrayActionBody(_)
-                | AssociativeData::VertexActionParam(_)
-                | AssociativeData::EdgeActionParam(_) => true,
-                AssociativeData::Dependency(dependency) => dependency.dependency_body.is_null(),
-                _ => false,
-            },
-            _ => false,
-        });
-    if !carried {
+    if !graph_is_clonable(document, &objects) {
         return false;
     }
     let record = |handle: Handle| {
@@ -1929,21 +2618,7 @@ pub fn clone_array_for_copy(
     {
         return false;
     }
-    let items: Vec<(Handle, EntityType)> = array_record
-        .entity_handles
-        .iter()
-        .filter_map(|&handle| {
-            let mut entity = document.get_entity(handle)?.clone();
-            if let EntityType::Insert(item) = &mut entity {
-                if item.block_name.eq_ignore_ascii_case(&source_record.name) {
-                    item.block_name.clear();
-                }
-            }
-            entity.common_mut().reactors.clear();
-            entity.common_mut().xdictionary_handle = None;
-            Some((handle, entity))
-        })
-        .collect();
+    let items = copied_items(document, &array_record, &source_record.name);
     // The body places the array block in the world; the copy's block sits
     // where the copy's reference puts it.
     let moved =
@@ -1960,62 +2635,15 @@ pub fn clone_array_for_copy(
         None => None,
     };
 
-    // The source block, its objects owning their own extension dictionaries
-    // and reacting only to each other.
-    let source_name = next_anonymous_name(&scene.session.document);
-    let (old_members, member_entities): (Vec<Handle>, Vec<EntityType>) =
-        members.into_iter().unzip();
-    scene.define_block_raw(&source_name, source_base, member_entities);
-    let Some(new_source) = scene.session.document.block_records.get(&source_name).cloned() else {
+    let Some(new_source) = define_source_copy(scene, source_base, members) else {
         return false;
     };
-    scene.session.own_copied_xdicts(old_members.clone(), new_source.entity_handles.clone());
-    let member_map: rustc_hash::FxHashMap<Handle, Handle> = old_members
-        .iter()
-        .copied()
-        .zip(new_source.entity_handles.iter().copied())
-        .collect();
-    crate::scene::modify::remap_copied_reactors(&mut scene.session.document, &member_map);
-    ocs_session::copy_fixups::remap_leader_annotations(&mut scene.session.document, &member_map);
-    scene.copy_hatch_associations(&member_map);
-
-    // The item block, its items drawing the new source block.
-    let array_name = next_anonymous_name(&scene.session.document);
-    let (old_items, item_entities): (Vec<Handle>, Vec<EntityType>) = items
-        .into_iter()
-        .map(|(handle, mut entity)| {
-            if let EntityType::Insert(item) = &mut entity {
-                if item.block_name.is_empty() {
-                    item.block_name = source_name.clone();
-                }
-            }
-            (handle, entity)
-        })
-        .unzip();
-    scene.define_block_raw(&array_name, array_base, item_entities);
-    let Some(new_array) = scene.session.document.block_records.get(&array_name).cloned() else {
+    let Some((old_items, new_array)) = define_items_copy(scene, array_base, items, &new_source.name)
+    else {
         return false;
     };
     let document = &mut scene.session.document;
-    for (name, old) in [(&source_name, &source_record), (&array_name, &array_record)] {
-        if let Some(record) = document.block_records.get_mut(name) {
-            record.flags.anonymous = true;
-            record.explodable = old.explodable;
-            record.scale_uniformly = old.scale_uniformly;
-        }
-    }
-    let new_items: Vec<Handle> = new_array
-        .entity_handles
-        .iter()
-        .copied()
-        .filter(|handle| {
-            matches!(document.get_entity(*handle),
-                Some(EntityType::Insert(item)) if item.block_name == source_name)
-        })
-        .collect();
-    if let Some(record) = document.block_records.get_mut(&source_name) {
-        record.insert_handles = new_items;
-    }
+    settle_copied_blocks(document, [&source_record, &array_record], [&new_source, &new_array]);
 
     // The graph under fresh handles.
     let mut map: rustc_hash::FxHashMap<Handle, Handle> = objects
@@ -2037,91 +2665,18 @@ pub fn clone_array_for_copy(
     if let Some(handle) = detached_dependency {
         map.insert(handle, Handle::NULL);
     }
-    let remap = |handle: &mut Handle| {
-        if let Some(&to) = map.get(handle) {
-            *handle = to;
-        }
+    let graph = GraphCopy {
+        map,
+        moved,
+        detached_dependency,
+        detached_curve,
     };
-    let remap_values = |values: &mut [AssocValueParam]| {
-        for value in values {
-            for variable in &mut value.variables {
-                remap(&mut variable.handle);
-            }
-            remap(&mut value.controlled_object_dependency);
-        }
-    };
-    let mut dependencies = Vec::new();
-    let mut new_action = Handle::NULL;
-    for &old in &objects {
-        let Some(ObjectType::Associative(object)) = document.objects.get(&old) else {
-            continue;
-        };
-        let mut object = object.clone();
-        remap(&mut object.handle);
-        remap(&mut object.owner);
-        object.reactors.iter_mut().for_each(remap);
-        object.reactors.retain(|handle| !handle.is_null());
-        object.xdictionary_handle = None;
-        match &mut object.data {
-            AssociativeData::Action(action) => {
-                new_action = object.handle;
-                remap(&mut action.action_body);
-                for link in &mut action.dependencies {
-                    remap(&mut link.dependency);
-                }
-                action
-                    .dependencies
-                    .retain(|link| !link.dependency.is_null());
-                action.owned_parameters.iter_mut().for_each(remap);
-                remap_values(&mut action.values);
-            }
-            AssociativeData::ArrayActionBody(body) => {
-                for item in &mut body.items {
-                    item.first_handle.iter_mut().for_each(remap);
-                    item.second_handle.iter_mut().for_each(remap);
-                }
-                let parameters = &mut body.parameter_body;
-                parameters.dependencies.iter_mut().for_each(remap);
-                parameters.dependencies.retain(|handle| !handle.is_null());
-                remap(&mut parameters.dependency);
-                remap_values(&mut parameters.values);
-                if body.transform.iter().any(|value| *value != 0.0) {
-                    let placed = DMat4::from_cols_array(&body.transform).transpose();
-                    body.transform = (moved * placed).transpose().to_cols_array();
-                }
-            }
-            AssociativeData::Dependency(dependency) => {
-                remap(&mut dependency.dependent_on);
-                remap(&mut dependency.read_dependency);
-                remap(&mut dependency.node);
-                dependencies.push((object.handle, dependency.dependent_on));
-            }
-            AssociativeData::VertexActionParam(parameter) => {
-                remap(&mut parameter.single_dependency.dependency);
-            }
-            AssociativeData::EdgeActionParam(parameter) => {
-                if let Some((action_type, subcurve_kind, curve)) = detached_curve
-                    .as_ref()
-                    .filter(|_| Some(parameter.single_dependency.dependency) == detached_dependency)
-                {
-                    parameter.action_type = *action_type;
-                    parameter.subcurve_kind = *subcurve_kind;
-                    parameter.curve = curve.clone();
-                }
-                remap(&mut parameter.single_dependency.dependency);
-                remap(&mut parameter.parameter);
-            }
-            _ => {}
-        }
-        document
-            .objects
-            .insert(object.handle, ObjectType::Associative(object));
-    }
+    let (new_action, dependencies) = graph.copy_objects(document, &objects);
 
     // Each dependency reacts on what it watches: the copy's reference,
     // its blocks and its path.
     if let Some(EntityType::Insert(reference)) = document.get_entity_mut(copy) {
-        reference.block_name = array_name.clone();
+        reference.block_name = new_array.name.clone();
         reference
             .common
             .reactors
@@ -2137,22 +2692,7 @@ pub fn clone_array_for_copy(
             document.add_object_reactor(target, dependency);
         }
     }
-    let index = match document.objects.get_mut(&network) {
-        Some(ObjectType::Associative(object)) => match &mut object.data {
-            AssociativeData::Network(network) => {
-                network.network_action_index += 1;
-                network
-                    .actions
-                    .push(document::objects::AssocActionDependency {
-                        is_owned: true,
-                        dependency: new_action,
-                    });
-                Some(network.network_action_index)
-            }
-            _ => None,
-        },
-        _ => None,
-    };
+    let index = append_network_action(document, network, new_action);
     if let (Some(index), Some(ObjectType::Associative(object))) =
         (index, document.objects.get_mut(&new_action))
     {
@@ -2160,6 +2700,15 @@ pub fn clone_array_for_copy(
             action.action_index = index;
         }
     }
+    let copied_array = AssocArray {
+        insert: copy,
+        action: new_action,
+        body: graph.map.get(&array.body).copied().unwrap_or(Handle::NULL),
+        array_block: new_array.handle,
+        source_block: new_source.handle,
+        kind: array.kind,
+    };
+    list_replaced_items(document, &copied_array, DVec3::ZERO);
     // The blocks and the graph live outside the entity delta.
     scene.session.poison_undo_recording();
     scene.bump_geometry();
@@ -2180,868 +2729,10 @@ pub fn array_items_within_limit(counts: &[u64]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use document::objects::{AssociativeData, ObjectType};
-
-    #[test]
-    fn saved_array_networks_keep_the_dxf_name_autocad_reads() {
-        let mut scene = crate::scene::Scene::new();
-        let circle = scene.add_entity(document::EntityType::Circle(
-            document::entities::Circle::from_coords(0.0, 0.0, 0.0, 5.0),
-        ));
-        let spec = AssocArraySpec::Rectangular {
-            columns: 3,
-            rows: 3,
-            column_spacing: 20.0,
-            row_spacing: 20.0,
-        };
-        create_from_spec(&mut scene, &[circle], DVec3::ZERO, &spec).unwrap();
-        // Saving rebuilds the networks around the array action.
-        scene.sync_native_parametric_graph();
-
-        let names: Vec<_> = scene
-            .session.document
-            .objects
-            .values()
-            .filter_map(|object| match object {
-                ObjectType::Associative(object)
-                    if matches!(object.data, AssociativeData::Network(_)) =>
-                {
-                    Some(object.dxf_name.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(names, ["ACDBASSOCNETWORK", "ACDBASSOCNETWORK"]);
-
-        let dxf = document::DxfWriter::new(&scene.session.document)
-            .write_to_vec()
-            .unwrap();
-        let text = String::from_utf8_lossy(&dxf).replace("\r\n", "\n");
-        assert!(!text.contains("\n  0\nASSOCNETWORK\n"), "dxf object name");
-        assert_eq!(text.matches("\n  0\nACDBASSOCNETWORK\n").count(), 2);
-    }
-
-    fn assert_block_dependency_reactors(document: &Document, insert: Handle) {
-        let array = array_of_insert(document, insert).unwrap();
-        let action = action(document, array.action).unwrap();
-        for (block, read, write, label) in [
-            (array.array_block, false, true, "item"),
-            (array.source_block, true, false, "source"),
-        ] {
-            assert!(
-                document
-                    .block_records
-                    .iter()
-                    .any(|record| { record.handle == block && record.flags.anonymous }),
-                "{label} must be an anonymous BLOCK_RECORD"
-            );
-            let dependency_handle = action
-                .dependencies
-                .iter()
-                .find_map(|link| {
-                    let dep = dependency(document, link.dependency)?;
-                    (dep.dependent_on == block
-                        && dep.is_read_dependency == read
-                        && dep.is_write_dependency == write)
-                        .then_some(link.dependency)
-                })
-                .expect("array block dependency");
-            assert!(
-                document.object_reactors(block).contains(&dependency_handle),
-                "{label} BLOCK_RECORD must carry its dependency reactor",
-            );
-        }
-    }
-
-    #[test]
-    fn rectangular_array_block_records_carry_their_dependency_reactors() {
-        let mut scene = crate::scene::Scene::new();
-        let source = scene.add_entity(document::EntityType::Circle(
-            document::entities::Circle::from_coords(0.0, 0.0, 0.0, 2.0),
-        ));
-        let spec = AssocArraySpec::Rectangular {
-            columns: 2,
-            rows: 2,
-            column_spacing: 20.0,
-            row_spacing: 20.0,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        assert_block_dependency_reactors(&scene.session.document, insert);
-    }
-
-    #[test]
-    fn path_array_block_records_carry_their_dependency_reactors() {
-        for divide in [true, false] {
-            let mut scene = crate::scene::Scene::new();
-            let source = scene.add_entity(document::EntityType::Circle(
-                document::entities::Circle::from_coords(0.0, 0.0, 0.0, 2.0),
-            ));
-            let path = scene.add_entity(document::EntityType::Line(
-                document::entities::Line::from_coords(0.0, 0.0, 0.0, 60.0, 0.0, 0.0),
-            ));
-            let spec = AssocArraySpec::Path {
-                path,
-                items: 3,
-                spacing: 20.0,
-                divide,
-                reversed: false,
-            };
-            let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-            assert_block_dependency_reactors(&scene.session.document, insert);
-        }
-    }
-
-    #[test]
-    fn path_array_moved_with_its_path_stays_on_the_path() {
-        let mut scene = crate::scene::Scene::new();
-        let source = scene.add_entity(document::EntityType::Circle(
-            document::entities::Circle::from_coords(0.0, 0.0, 0.0, 2.0),
-        ));
-        let path = scene.add_entity(document::EntityType::Line(
-            document::entities::Line::from_coords(0.0, 0.0, 0.0, 100.0, 0.0, 0.0),
-        ));
-        let spec = AssocArraySpec::Path {
-            path,
-            items: 5,
-            spacing: 25.0,
-            divide: false,
-            reversed: false,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        scene.transform_entities(
-            &[path, insert],
-            &crate::entities::transform::EntityTransform::Translate(DVec3::new(0.0, 20.0, 0.0)),
-        );
-
-        let document = &scene.session.document;
-        let array = array_of_insert(document, insert).unwrap();
-        let Some(EntityType::Insert(reference)) = document.get_entity(insert) else {
-            panic!("array reference");
-        };
-        let to_world = crate::scene::render_graph::insert_transform(document, reference);
-        let mut world: Vec<(f64, f64)> = document
-            .block_records
-            .iter()
-            .find(|record| record.handle == array.array_block)
-            .unwrap()
-            .entity_handles
-            .iter()
-            .filter_map(|handle| match document.get_entity(*handle) {
-                Some(EntityType::Insert(item)) => {
-                    let p = to_world.apply(item.insert_point);
-                    Some((p.x, p.y))
-                }
-                _ => None,
-            })
-            .collect();
-        world.sort_by(|a, b| a.0.total_cmp(&b.0));
-        assert_eq!(world.len(), 5);
-        for (index, (x, y)) in world.into_iter().enumerate() {
-            assert!((x - 25.0 * index as f64).abs() < 1e-9, "item {index} x {x}");
-            assert!(
-                (y - 20.0).abs() < 1e-9,
-                "item {index} y {y} off the moved path"
-            );
-        }
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod xdict_tests {
-    use super::*;
-    use crate::scene::Scene;
-    use document::entities::{AttributeEntity, Insert, Line};
-    use document::objects::{XRecord, XRecordValue};
-    use document::types::Vector3;
-    use document::EntityType;
-
-    fn attach_test_record(scene: &mut Scene, owner: Handle, peer: Handle) -> (Handle, Handle) {
-        let root = scene.session.document.ensure_extension_dictionary(owner);
-        let record = scene.session.document.allocate_handle();
-        let mut xrecord = XRecord::named("TEST");
-        xrecord.handle = record;
-        xrecord.owner = root;
-        xrecord.reactors.push(root);
-        xrecord.add_string(1, "payload");
-        for (code, handle) in [(330, root), (340, owner), (350, peer), (360, record)] {
-            xrecord.add_handle(code, handle);
-        }
-        scene
-            .session.document
-            .objects
-            .insert(record, ObjectType::XRecord(xrecord));
-        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get_mut(&root) else {
-            panic!("extension dictionary must exist");
-        };
-        dictionary.add_entry("TEST", record);
-        dictionary.reactors.push(owner);
-        (root, record)
-    }
-
-    fn assert_tree(scene: &Scene, owner: Handle, root: Handle, peer: Handle) {
-        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&root) else {
-            panic!("copied dictionary must exist");
-        };
-        assert_eq!(dictionary.handle, root);
-        assert_eq!(dictionary.owner, owner);
-        assert_eq!(dictionary.reactors, vec![owner]);
-        let record = dictionary.get("TEST").expect("TEST entry preserved");
-        let Some(ObjectType::XRecord(xrecord)) = scene.session.document.objects.get(&record) else {
-            panic!("copied TEST XRECORD must exist");
-        };
-        assert_eq!(xrecord.handle, record);
-        assert_eq!(xrecord.owner, root);
-        assert_eq!(xrecord.reactors, vec![root]);
-        assert_eq!(xrecord.get_string(1), Some("payload"));
-        for (code, handle) in [(330, root), (340, owner), (350, peer), (360, record)] {
-            assert!(xrecord
-                .entries
-                .iter()
-                .any(|entry| entry.code == code && entry.value == XRecordValue::Handle(handle)));
-        }
-    }
-
-    #[test]
-    fn associative_array_deep_clones_member_xdict() {
-        for spec in [
-            AssocArraySpec::Rectangular {
-                columns: 2,
-                rows: 2,
-                column_spacing: 20.0,
-                row_spacing: 20.0,
-            },
-            AssocArraySpec::Polar {
-                center: DVec3::ZERO,
-                items: 4,
-                fill_angle: std::f64::consts::TAU,
-            },
-        ] {
-            let mut scene = Scene::new();
-            let a = scene.add_entity(EntityType::Line(Line::from_points(
-                Vector3::ZERO,
-                Vector3::UNIT_X,
-            )));
-            let b = scene.add_entity(EntityType::Line(Line::from_points(
-                Vector3::ZERO,
-                Vector3::UNIT_Y,
-            )));
-            let (root, record) = attach_test_record(&mut scene, a, b);
-            scene
-                .session.document
-                .get_entity_mut(a)
-                .unwrap()
-                .common_mut()
-                .reactors = vec![b, root];
-            let root_before = scene.session.document.objects[&root].clone();
-            let record_before = scene.session.document.objects[&record].clone();
-            scene.begin_undo_recording();
-            let insert = create_from_spec(&mut scene, &[a, b], DVec3::ZERO, &spec).unwrap();
-            let array = array_of_insert(&scene.session.document, insert).unwrap();
-            let copies = scene
-                .session.document
-                .block_records
-                .iter()
-                .find(|r| r.handle == array.source_block)
-                .unwrap()
-                .entity_handles
-                .clone();
-            assert_eq!(copies.len(), 2);
-            let copy = scene.session.document.get_entity(copies[0]).unwrap();
-            let copy_root = copy.common().xdictionary_handle.expect("copied dictionary");
-            assert_ne!(
-                copy_root, root,
-                "copy must not share the source extension dictionary"
-            );
-            assert_eq!(copy.common().reactors, vec![copies[1]]);
-            assert_tree(&scene, copies[0], copy_root, copies[1]);
-            let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&copy_root)
-            else {
-                unreachable!();
-            };
-            assert_ne!(dictionary.get("TEST"), Some(record));
-            assert!(scene.session.document.get_entity(a).is_none());
-            assert!(scene.session.document.get_entity(b).is_none());
-            assert_eq!(scene.session.document.objects.get(&root), Some(&root_before));
-            assert_eq!(scene.session.document.objects.get(&record), Some(&record_before));
-            assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
-            let copy_tree = scene.session.document.objects[&copy_root].clone();
-            update(&mut scene, &array, &[("Items", 3.0)]).unwrap();
-            assert_eq!(scene.session.document.objects.get(&copy_root), Some(&copy_tree));
-            assert_tree(&scene, copies[0], copy_root, copies[1]);
-            for entity in scene.session.document.entities() {
-                if let Some(dictionary) = entity.common().xdictionary_handle {
-                    assert_ne!(
-                        dictionary, root,
-                        "no live entity may claim the consumed source's dictionary"
-                    );
-                    let Some(ObjectType::Dictionary(d)) = scene.session.document.objects.get(&dictionary)
-                    else {
-                        panic!("live extension dictionary must exist");
-                    };
-                    assert_eq!(d.owner, entity.common().handle);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn associative_array_deep_clones_inline_attribute_xdict() {
-        let mut scene = Scene::new();
-        scene.define_block_raw("B", Vector3::ZERO, vec![]);
-        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))));
-        let attribute = scene.session.document.allocate_handle();
-        let (root, record) = attach_test_record(&mut scene, attribute, source);
-        let mut att = AttributeEntity::new("TAG".into(), "value".into());
-        att.common.handle = attribute;
-        att.common.owner_handle = source;
-        att.common.xdictionary_handle = Some(root);
-        att.common.reactors = vec![source];
-        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
-            unreachable!();
-        };
-        insert.attributes.push(att);
-        let result = create_from_spec(
-            &mut scene,
-            &[source],
-            DVec3::ZERO,
-            &AssocArraySpec::Rectangular {
-                columns: 2,
-                rows: 2,
-                column_spacing: 20.0,
-                row_spacing: 20.0,
-            },
-        )
-        .unwrap();
-        let array = array_of_insert(&scene.session.document, result).unwrap();
-        let copy = scene
-            .session.document
-            .block_records
-            .iter()
-            .find(|r| r.handle == array.source_block)
-            .unwrap()
-            .entity_handles[0];
-        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(copy) else {
-            unreachable!();
-        };
-        let att = &insert.attributes[0];
-        let copy_root = att.common.xdictionary_handle.unwrap();
-        assert_ne!(att.common.handle, attribute);
-        assert_ne!(copy_root, root);
-        assert_eq!(att.common.owner_handle, copy);
-        assert_eq!(att.common.reactors, vec![copy]);
-        assert_tree(&scene, att.common.handle, copy_root, copy);
-        let Some(ObjectType::Dictionary(dictionary)) = scene.session.document.objects.get(&copy_root)
-        else {
-            unreachable!();
-        };
-        assert_ne!(dictionary.get("TEST"), Some(record));
-        assert!(scene
-            .session.document
-            .entities()
-            .all(|entity| entity.common().xdictionary_handle != Some(root)));
-    }
-
-    /// An array draws its items from one copy of the source, and that copy is
-    /// an object of its own. Across the whole drawing, no two references may
-    /// claim the same attribute child or the same terminator, and each child
-    /// names the reference that carries it as its owner.
-    #[test]
-    fn an_array_leaves_one_reference_claiming_the_attribute_child() {
-        let mut scene = Scene::new();
-        scene.define_block_raw("B", Vector3::ZERO, vec![]);
-        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))));
-        let attribute = scene.session.document.allocate_handle();
-        let end = scene.session.document.allocate_handle();
-        let mut att = AttributeEntity::new("TAG".into(), "value".into());
-        att.common.handle = attribute;
-        att.common.owner_handle = source;
-        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
-            unreachable!();
-        };
-        insert.attributes.push(att);
-        insert.seqend_handle = Some(end);
-        let array = create_from_spec(
-            &mut scene,
-            &[source],
-            DVec3::ZERO,
-            &AssocArraySpec::Rectangular {
-                columns: 2,
-                rows: 2,
-                column_spacing: 20.0,
-                row_spacing: 20.0,
-            },
-        )
-        .unwrap();
-        assert!(!array.is_null());
-        let mut handles: Vec<Handle> = Vec::new();
-        for record in scene.session.document.block_records.iter() {
-            for handle in record.entity_handles.iter() {
-                if !handles.contains(handle) {
-                    handles.push(*handle);
-                }
-            }
-        }
-        for entity in scene.session.document.entities() {
-            let handle = entity.common().handle;
-            if !handles.contains(&handle) {
-                handles.push(handle);
-            }
-        }
-        let mut children: Vec<(Handle, Handle)> = Vec::new();
-        let mut terminators: Vec<(Handle, Handle)> = Vec::new();
-        for handle in &handles {
-            let Some(EntityType::Insert(reference)) = scene.session.document.get_entity(*handle) else {
-                continue;
-            };
-            for child in &reference.attributes {
-                assert_eq!(
-                    child.common.owner_handle, reference.common.handle,
-                    "the reference carries its attribute, so it owns it"
-                );
-                children.push((child.common.handle, reference.common.handle));
-            }
-            if let Some(seqend) = reference.seqend_handle {
-                terminators.push((seqend, reference.common.handle));
-            }
-        }
-        assert!(
-            !children.is_empty(),
-            "the attributed reference survived being arrayed"
-        );
-        for (child, _) in &children {
-            assert_eq!(
-                children.iter().filter(|(other, _)| other == child).count(),
-                1,
-                "one attribute cannot belong to two references"
-            );
-        }
-        for (seqend, _) in &terminators {
-            assert_eq!(
-                terminators
-                    .iter()
-                    .filter(|(other, _)| other == seqend)
-                    .count(),
-                1,
-                "one terminator cannot belong to two references"
-            );
-            assert!(
-                !children.iter().any(|(child, _)| child == seqend),
-                "a terminator and an attribute are different objects"
-            );
-        }
-    }
-}
+mod xdict_tests;
 
 #[cfg(test)]
-mod copy_tests {
-    use super::*;
-    use crate::entities::transform::EntityTransform;
-    use document::entities::{Circle, Line};
-
-    fn circle(scene: &mut crate::scene::Scene) -> Handle {
-        scene.add_entity(EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0)))
-    }
-
-    fn rectangular(scene: &mut crate::scene::Scene) -> Handle {
-        let source = circle(scene);
-        let spec = AssocArraySpec::Rectangular {
-            columns: 3,
-            rows: 2,
-            column_spacing: 20.0,
-            row_spacing: 30.0,
-        };
-        create_from_spec(scene, &[source], DVec3::ZERO, &spec).unwrap()
-    }
-
-    fn copy_by(scene: &mut crate::scene::Scene, handles: &[Handle], by: DVec3) -> Vec<Handle> {
-        scene.copy_entities(handles, &EntityTransform::Translate(by))
-    }
-
-    fn block_members(document: &Document, block: Handle) -> Vec<Handle> {
-        document
-            .block_records
-            .iter()
-            .find(|record| record.handle == block)
-            .map(|record| record.entity_handles.clone())
-            .unwrap_or_default()
-    }
-
-    /// Where the items of the array referenced by `insert` sit in the world,
-    /// in thousandths.
-    fn world_items(document: &Document, insert: Handle) -> Vec<(i64, i64)> {
-        let array = array_of_insert(document, insert).unwrap();
-        let Some(EntityType::Insert(reference)) = document.get_entity(insert) else {
-            panic!("array reference");
-        };
-        let to_world = crate::scene::render_graph::insert_transform(document, reference);
-        let mut items: Vec<(i64, i64)> = block_members(document, array.array_block)
-            .into_iter()
-            .filter_map(|handle| match document.get_entity(handle) {
-                Some(EntityType::Insert(item)) => {
-                    let p = to_world.apply(item.insert_point);
-                    Some(((p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64))
-                }
-                _ => None,
-            })
-            .collect();
-        items.sort();
-        items
-    }
-
-    fn shifted(items: &[(i64, i64)], dx: i64, dy: i64) -> Vec<(i64, i64)> {
-        let mut items: Vec<_> = items.iter().map(|(x, y)| (x + dx, y + dy)).collect();
-        items.sort();
-        items
-    }
-
-    fn assert_block_dependency_reactors(document: &Document, insert: Handle) {
-        let array = array_of_insert(document, insert).unwrap();
-        let action = action(document, array.action).unwrap();
-        for (block, write) in [(array.array_block, true), (array.source_block, false)] {
-            let dependency_handle = action
-                .dependencies
-                .iter()
-                .find_map(|link| {
-                    let dep = dependency(document, link.dependency)?;
-                    (dep.dependent_on == block && dep.is_write_dependency == write)
-                        .then_some(link.dependency)
-                })
-                .expect("block dependency");
-            assert!(document.object_reactors(block).contains(&dependency_handle));
-        }
-    }
-
-    #[test]
-    fn a_copied_array_is_an_array_of_its_own() {
-        let mut scene = crate::scene::Scene::new();
-        let insert = rectangular(&mut scene);
-        let before = world_items(&scene.session.document, insert);
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-
-        let document = &scene.session.document;
-        let original = array_of_insert(document, insert).unwrap();
-        let copied = array_of_insert(document, copy).expect("the copy is an array");
-        assert_ne!(copied.action, original.action);
-        assert_ne!(copied.body, original.body);
-        assert_ne!(copied.array_block, original.array_block);
-        assert_ne!(copied.source_block, original.source_block);
-        assert_eq!(world_items(document, copy), shifted(&before, 200_000, 0));
-        assert_eq!(world_items(document, insert), before);
-        assert_block_dependency_reactors(document, copy);
-        let Some(EntityType::Insert(reference)) = document.get_entity(copy) else {
-            panic!("copy reference");
-        };
-        assert!(!reference.common.reactors.is_empty());
-        assert!(reference.common.reactors.iter().all(|reactor| {
-            dependency(document, *reactor).is_some_and(|dependency| dependency.dependent_on == copy)
-        }));
-        let indexes: Vec<i32> = [original.action, copied.action]
-            .iter()
-            .map(|handle| action(document, *handle).unwrap().action_index)
-            .collect();
-        assert_ne!(indexes[0], indexes[1]);
-    }
-
-    /// An array of block references that carry attributes (a labelled
-    /// part, say) is copied as an array of its own too, its attributes
-    /// owned by the copied references.
-    #[test]
-    fn a_copied_array_of_attributed_blocks_is_an_array_of_its_own() {
-        use document::entities::{AttributeEntity, Insert};
-        use document::types::Vector3;
-        let mut scene = crate::scene::Scene::new();
-        scene.define_block_raw(
-            "PART",
-            Vector3::ZERO,
-            vec![EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0))],
-        );
-        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", Vector3::ZERO))));
-        for (tag, value) in [("NO", "1"), ("TYPE", "A")] {
-            let mut att = AttributeEntity::new(tag.into(), value.into());
-            att.common.handle = scene.session.document.allocate_handle();
-            att.common.owner_handle = source;
-            let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(source) else {
-                unreachable!();
-            };
-            insert.attributes.push(att);
-        }
-        let spec = AssocArraySpec::Rectangular {
-            columns: 3,
-            rows: 2,
-            column_spacing: 20.0,
-            row_spacing: 30.0,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.session.document, insert);
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-
-        let document = &scene.session.document;
-        let original = array_of_insert(document, insert).unwrap();
-        let copied = array_of_insert(document, copy).expect("the copy is an array");
-        assert_ne!(copied.action, original.action);
-        assert_ne!(copied.source_block, original.source_block);
-        assert_eq!(world_items(document, copy), shifted(&before, 200_000, 0));
-        let attributes = |block: Handle| -> Vec<(Handle, Handle, Handle, String)> {
-            block_members(document, block)
-                .into_iter()
-                .filter_map(|member| match document.get_entity(member) {
-                    Some(EntityType::Insert(reference)) => Some(
-                        reference
-                            .attributes
-                            .iter()
-                            .map(|a| {
-                                (
-                                    member,
-                                    a.common.handle,
-                                    a.common.owner_handle,
-                                    a.value.clone(),
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                    _ => None,
-                })
-                .flatten()
-                .collect()
-        };
-        let (old, new) = (
-            attributes(original.source_block),
-            attributes(copied.source_block),
-        );
-        assert_eq!(new.len(), 2, "both attributes travel: {new:?}");
-        assert_eq!(
-            new.iter().map(|a| a.3.as_str()).collect::<Vec<_>>(),
-            old.iter().map(|a| a.3.as_str()).collect::<Vec<_>>()
-        );
-        for (member, handle, owner, _) in &new {
-            assert_eq!(owner, member, "owned by the copied reference");
-            assert!(old.iter().all(|a| a.1 != *handle), "a handle of its own");
-        }
-    }
-
-    #[test]
-    fn editing_either_array_leaves_the_other_alone() {
-        let mut scene = crate::scene::Scene::new();
-        let insert = rectangular(&mut scene);
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-        let original_items = world_items(&scene.session.document, insert);
-        let copied = array_of_insert(&scene.session.document, copy).unwrap();
-        update(&mut scene, &copied, &[("Items", 5.0)]).unwrap();
-        assert_eq!(world_items(&scene.session.document, copy).len(), 10);
-        assert_eq!(world_items(&scene.session.document, insert), original_items);
-
-        let copied_items = world_items(&scene.session.document, copy);
-        let original = array_of_insert(&scene.session.document, insert).unwrap();
-        update(&mut scene, &original, &[("Rows", 3.0)]).unwrap();
-        assert_eq!(world_items(&scene.session.document, insert).len(), 9);
-        assert_eq!(world_items(&scene.session.document, copy), copied_items);
-    }
-
-    #[test]
-    fn single_item_edits_last_through_count_changes_and_reset() {
-        let mut scene = crate::scene::Scene::new();
-        let insert = rectangular(&mut scene);
-        let array = array_of_insert(&scene.session.document, insert).unwrap();
-        assert_eq!(world_items(&scene.session.document, insert).len(), 6);
-        let corner = nearest_item(&scene.session.document, &array, DVec3::ZERO).unwrap();
-        let next = nearest_item(&scene.session.document, &array, DVec3::new(20.0, 0.0, 0.0)).unwrap();
-        edit_item(&mut scene, &array, corner, ItemEdit::Erase).unwrap();
-        edit_item(
-            &mut scene,
-            &array,
-            next,
-            ItemEdit::Move(DVec3::new(0.0, 5.0, 0.0)),
-        )
-        .unwrap();
-        let edited = world_items(&scene.session.document, insert);
-        assert_eq!(edited.len(), 5);
-        assert!(!edited.contains(&(0, 0)) && edited.contains(&(20_000, 5_000)));
-        // The edits are stored with the array, so they come back from DWG.
-        let bytes = document::DwgWriter::write_to_vec(&scene.session.document).unwrap();
-        let mut reopened = crate::scene::Scene::new();
-        reopened.session.document = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
-            .read()
-            .unwrap();
-        let again = array_of_insert(&reopened.session.document, insert).unwrap();
-        update(&mut reopened, &again, &[]).unwrap();
-        assert_eq!(world_items(&reopened.session.document, insert), edited);
-        // A new column keeps both edits.
-        update(&mut scene, &array, &[("Items", 4.0)]).unwrap();
-        let wider = world_items(&scene.session.document, insert);
-        assert_eq!(wider.len(), 7);
-        assert!(!wider.contains(&(0, 0)) && wider.contains(&(20_000, 5_000)));
-        reset_items(&mut scene, &array).unwrap();
-        let reset = world_items(&scene.session.document, insert);
-        assert_eq!(reset.len(), 8);
-        assert!(reset.contains(&(0, 0)) && reset.contains(&(20_000, 0)));
-    }
-
-    #[test]
-    fn a_copied_array_has_its_own_source_objects() {
-        let mut scene = crate::scene::Scene::new();
-        let insert = rectangular(&mut scene);
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0))[0];
-        let original = array_of_insert(&scene.session.document, insert).unwrap();
-        let copied = array_of_insert(&scene.session.document, copy).unwrap();
-        let ours = block_members(&scene.session.document, copied.source_block);
-        let theirs = block_members(&scene.session.document, original.source_block);
-        assert_eq!(ours.len(), 1);
-        assert!(ours.iter().all(|handle| !theirs.contains(handle)));
-        let Some(EntityType::Circle(mut member)) = scene.session.document.get_entity(ours[0]).cloned()
-        else {
-            panic!("copied source circle");
-        };
-        member.radius = 7.0;
-        scene.update_entity(EntityType::Circle(member));
-        let Some(EntityType::Circle(source)) = scene.session.document.get_entity(theirs[0]) else {
-            panic!("original source circle");
-        };
-        assert_eq!(source.radius, 2.0);
-    }
-
-    #[test]
-    fn a_copied_polar_array_keeps_its_items_and_parameters() {
-        let mut scene = crate::scene::Scene::new();
-        let source = scene.add_entity(EntityType::Circle(Circle::from_coords(50.0, 0.0, 0.0, 2.0)));
-        let spec = AssocArraySpec::Polar {
-            center: DVec3::ZERO,
-            items: 6,
-            fill_angle: std::f64::consts::TAU,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.session.document, insert);
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(0.0, 300.0, 0.0))[0];
-        assert_eq!(
-            world_items(&scene.session.document, copy),
-            shifted(&before, 0, 300_000)
-        );
-        let copied = array_of_insert(&scene.session.document, copy).unwrap();
-        assert_eq!(copied.kind, ArrayKind::Polar);
-        update(&mut scene, &copied, &[("Items", 8.0)]).unwrap();
-        assert_eq!(world_items(&scene.session.document, copy).len(), 8);
-        assert_eq!(world_items(&scene.session.document, insert), before);
-    }
-
-    #[test]
-    fn a_path_array_copied_with_its_path_follows_the_copied_path() {
-        let mut scene = crate::scene::Scene::new();
-        let source = circle(&mut scene);
-        let path = scene.add_entity(EntityType::Line(Line::from_coords(
-            0.0, 0.0, 0.0, 100.0, 0.0, 0.0,
-        )));
-        let spec = AssocArraySpec::Path {
-            path,
-            items: 5,
-            spacing: 25.0,
-            divide: false,
-            reversed: false,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.session.document, insert);
-        let copies = copy_by(&mut scene, &[path, insert], DVec3::new(0.0, 50.0, 0.0));
-        let copy = copies
-            .iter()
-            .copied()
-            .find(|handle| array_of_insert(&scene.session.document, *handle).is_some())
-            .expect("the copy is an array");
-        let copied_path = copies.iter().copied().find(|h| *h != copy).unwrap();
-        let copied = array_of_insert(&scene.session.document, copy).unwrap();
-        assert_eq!(
-            path_entity(&scene.session.document, &copied).map(|(handle, _)| handle),
-            Some(copied_path)
-        );
-        assert_eq!(
-            world_items(&scene.session.document, copy),
-            shifted(&before, 0, 50_000)
-        );
-        // Placed again, the copy stays on its own path.
-        update(&mut scene, &copied, &[]).unwrap();
-        assert_eq!(
-            world_items(&scene.session.document, copy),
-            shifted(&before, 0, 50_000)
-        );
-        assert_eq!(world_items(&scene.session.document, insert), before);
-    }
-
-    #[test]
-    fn a_path_array_copied_without_its_path_keeps_the_path_as_a_stored_curve() {
-        let mut scene = crate::scene::Scene::new();
-        let source = circle(&mut scene);
-        let path = scene.add_entity(EntityType::Line(Line::from_coords(
-            0.0, 0.0, 0.0, 100.0, 0.0, 0.0,
-        )));
-        let spec = AssocArraySpec::Path {
-            path,
-            items: 5,
-            spacing: 25.0,
-            divide: false,
-            reversed: false,
-        };
-        let insert = create_from_spec(&mut scene, &[source], DVec3::ZERO, &spec).unwrap();
-        let before = world_items(&scene.session.document, insert);
-        let path_reactors = scene
-            .session.document
-            .get_entity(path)
-            .unwrap()
-            .common()
-            .reactors
-            .clone();
-        let copy = copy_by(&mut scene, &[insert], DVec3::new(0.0, 50.0, 0.0))[0];
-
-        let document = &scene.session.document;
-        let copied = array_of_insert(document, copy).expect("the copy is an array");
-        assert_eq!(world_items(document, copy), shifted(&before, 0, 50_000));
-        // No dependency of the copy watches the original path.
-        let copied_action = action(document, copied.action).unwrap();
-        assert!(copied_action.dependencies.iter().all(|link| {
-            dependency(document, link.dependency)
-                .is_some_and(|dependency| dependency.dependent_on != path)
-        }));
-        assert_eq!(
-            document.get_entity(path).unwrap().common().reactors,
-            path_reactors
-        );
-        assert!(path_entity(document, &copied).is_none());
-        // Its RowProfile keeps the path's curve in the body's frame.
-        let profile = copied_action
-            .owned_parameters
-            .iter()
-            .find_map(|handle| match document.objects.get(handle) {
-                Some(ObjectType::Associative(object)) => match &object.data {
-                    AssociativeData::EdgeActionParam(edge) => Some(edge.clone()),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .expect("row profile");
-        assert!(profile.single_dependency.dependency.is_null());
-        let points: Vec<(i64, i64)> = profile
-            .curve
-            .iter()
-            .filter_map(|value| match value {
-                document::objects::AssocCurveValue::Point(p) => {
-                    Some(((p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(points, vec![(0, 0), (100_000, 0)]);
-        // The original still follows its path.
-        let original = array_of_insert(document, insert).unwrap();
-        assert_eq!(
-            path_entity(document, &original).map(|(handle, _)| handle),
-            Some(path)
-        );
-    }
-
-    #[test]
-    fn copying_an_array_keeps_undo_on_a_full_snapshot() {
-        let mut scene = crate::scene::Scene::new();
-        let insert = rectangular(&mut scene);
-        scene.begin_undo_recording();
-        copy_by(&mut scene, &[insert], DVec3::new(200.0, 0.0, 0.0));
-        assert!(scene.session.take_undo_recording().unwrap().is_poisoned());
-    }
-}
+mod copy_tests;

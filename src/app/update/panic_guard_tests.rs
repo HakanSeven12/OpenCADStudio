@@ -183,7 +183,8 @@ fn a_panic_in_the_middle_of_a_change_is_taken_back() {
     let mut app = app_with_a_circle();
     let before = handles(&app);
     assert_eq!(wires(&app), 1, "the circle's wire");
-    crate::scene::TEST_PANIC_AFTER_DOCUMENT_ADD.with(|point| point.set(true));
+    crate::scene::TEST_PANIC_AFTER_DOCUMENT_ADD
+        .set(Some(|| panic!("test panic after the document add")));
 
     let _ = app.update_root(Message::Script(ScriptMsg::Line("LINE 0,0 10,0 ".to_string())));
 

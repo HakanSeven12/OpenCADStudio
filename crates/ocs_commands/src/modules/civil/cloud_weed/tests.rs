@@ -77,7 +77,7 @@ fn a_scaled_cloud_and_a_drawing_in_millimetres_keep_the_spacing() {
         assert!((0.04 - 1e-9..0.06).contains(&closest), "{scale}: {closest}");
         // read again, in the numbers of the file
         let points = &outcome.cloud.positions;
-        let apart = points.iter().enumerate().flat_map(|(i, a)| points[i + 1..].iter().map(move |b| (0..3).map(|k| f64::from(a[k] - b[k]).powi(2)).sum::<f64>().sqrt())).fold(f64::MAX, f64::min);
+        let apart = points.iter().enumerate().flat_map(|(i, a)| points[i + 1..].iter().map(move |b| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt())).fold(f64::MAX, f64::min);
         assert!(apart * scale * metres > 0.04 - 1e-4, "{scale}: {apart}");
         assert_eq!((outcome.before, outcome.weeded.kept.len()), (10_000, points.len()));
     }

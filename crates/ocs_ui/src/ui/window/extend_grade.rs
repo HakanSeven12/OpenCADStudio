@@ -540,7 +540,6 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     };
     let tick = |on: bool, name: &'static str, make: fn(bool) -> ExtendGradeMsg| checkbox(on).label(t!(name)).on_toggle(move |v| msg(make(v))).size(15).text_size(12);
     let note = |s: String| text(s).size(11).style(muted_style).width(360);
-    let small = |name: String, m: Option<ExtendGradeMsg>| button(text(name).size(11)).on_press_maybe(m.map(msg)).padding([4, 10]).style(crate::ui::style::form::button_style(false));
 
     let mut alignments = vec![NO_ALIGNMENT.to_string()];
     alignments.extend(state.alignments.iter().cloned());
@@ -548,7 +547,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     let mut left = column![pick("Start string", &state.start, &labels, M::Start), pick("Alignment", &chosen_alignment, &alignments, M::Alignment)].spacing(6);
     if state.alignment.is_none() {
         left = left.push(note(t!("The start string is the baseline: chainage 0 at its start; left and right are seen along it (the arrow in the plan preview).").into_owned()));
-        left = left.push(row![label("Direction"), small(if state.reverse { t!("Turned round") } else { t!("As drawn") }.into_owned(), Some(M::Reverse)), text(t!("click to turn round")).size(11).style(muted_style)].spacing(8).align_y(iced::Center));
+        left = left.push(row![label("Direction"), small_button(if state.reverse { t!("Turned round") } else { t!("As drawn") }.into_owned(), Some(M::Reverse)), text(t!("click to turn round")).size(11).style(muted_style)].spacing(8).align_y(iced::Center));
     }
     left = left.push(
         row![
@@ -646,28 +645,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         Err(missing) => page = page.push(note(missing.clone())),
     }
     if let Some(p) = &state.preview {
-        let mut said = column![].spacing(2);
-        for l in &p.said {
-            said = said.push(text(l.clone()).size(11));
-        }
-        for (k, g) in p.gaps.iter().enumerate() {
-            said = said.push(row![text(g.text.clone()).size(11).width(PAGE - 70.0), small(t!("Zoom").into_owned(), Some(M::ZoomGap(k)))].spacing(6).align_y(iced::Center));
-        }
-        page = page.push(scrollable(said).height(90).width(PAGE));
-        if let Some(section) = &p.section {
-            let n = p.chainages.len();
-            page = page
-                .push(
-                    row![
-                        small("<".into(), (p.at > 0).then_some(M::Step(-1))),
-                        small(">".into(), (p.at + 1 < n).then_some(M::Step(1))),
-                        text(crate::tf!("Section {} of {}", p.at + 1, n).into_owned()).size(11),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center),
-                )
-                .push(iced::widget::canvas(SectionCanvas(section)).width(PAGE).height(190));
-        }
+        page = with_preview(page, p, PAGE);
     }
     match &state.said {
         Some(Ok(done)) => page = page.push(text(done.clone()).size(11).width(PAGE)),
@@ -695,6 +673,42 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+fn small_button<'a>(name: String, m: Option<ExtendGradeMsg>) -> button::Button<'a, Message> {
+    button(text(name).size(11)).on_press_maybe(m.map(msg)).padding([4, 10]).style(crate::ui::style::form::button_style(false))
+}
+
+/// `page` with the preview below it: what was found, the gaps, the section.
+fn with_preview<'a>(
+    mut page: iced::widget::Column<'a, Message>,
+    p: &'a Preview,
+    page_width: f32,
+) -> iced::widget::Column<'a, Message> {
+    use ExtendGradeMsg as M;
+    let mut said = column![].spacing(2);
+    for l in &p.said {
+        said = said.push(text(l.clone()).size(11));
+    }
+    for (k, g) in p.gaps.iter().enumerate() {
+        said = said.push(row![text(g.text.clone()).size(11).width(page_width - 70.0), small_button(t!("Zoom").into_owned(), Some(M::ZoomGap(k)))].spacing(6).align_y(iced::Center));
+    }
+    page = page.push(scrollable(said).height(90).width(page_width));
+    if let Some(section) = &p.section {
+        let n = p.chainages.len();
+        page = page
+            .push(
+                row![
+                    small_button("<".into(), (p.at > 0).then_some(M::Step(-1))),
+                    small_button(">".into(), (p.at + 1 < n).then_some(M::Step(1))),
+                    text(crate::tf!("Section {} of {}", p.at + 1, n).into_owned()).size(11),
+                ]
+                .spacing(6)
+                .align_y(iced::Center),
+            )
+            .push(iced::widget::canvas(SectionCanvas(section)).width(page_width).height(190));
+    }
+    page
 }
 
 #[cfg(test)]

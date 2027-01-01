@@ -256,10 +256,19 @@ pub fn raster_cache_budget_bytes() -> usize {
         .saturating_mul(1024 * 1024)
 }
 
+/// The most entries that one cache holds, whatever their size.
+const CACHE_ENTRIES: std::num::NonZeroUsize = std::num::NonZeroUsize::MIN.saturating_add(4095);
+
+impl<K: std::hash::Hash + Eq + Clone, V: Clone> Default for BudgetedRasterCache<K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: std::hash::Hash + Eq + Clone, V: Clone> BudgetedRasterCache<K, V> {
     pub fn new() -> Self {
         Self {
-            entries: LruCache::new(std::num::NonZeroUsize::new(4096).expect("nonzero cache capacity")),
+            entries: LruCache::new(CACHE_ENTRIES),
             bytes: 0,
         }
     }
@@ -335,7 +344,9 @@ pub fn registered_source_bytes(path: &str) -> Option<Arc<Vec<u8>>> {
 pub fn text_string(bytes: &[u8]) -> String {
     let utf16 = |rest: &[u8], le: bool| {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 let pair = [c[0], c[1]];
                 if le {

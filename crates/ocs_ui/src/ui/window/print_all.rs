@@ -3,7 +3,7 @@ use crate::t;
 use crate::ui::style::common::muted_style as muted;
 use crate::io::paper_catalog::{self, Orientation, PaperSize};
 use iced::widget::{
-    Space, button, checkbox, column, container, pick_list, row, scrollable, text,
+    Row, Space, button, checkbox, column, container, pick_list, row, scrollable, text,
 };
 use iced::{Background, Border, Element, Length, Theme};
 
@@ -93,54 +93,10 @@ pub fn view_window<'a>(
 ) -> Element<'a, Message> {
     let layouts = &state.print_all_layouts;
     let selected = layouts.iter().filter(|(_, checked)| *checked).count();
-    let choices: &'a [SetupChoice] = &state.print_all_choices;
     let rows: Vec<Element<'a, Message>> = layouts
         .iter()
         .map(|(name, checked)| {
-            let layout = name.clone();
-            let choice = state.setup_choice(name);
-            let paper = state.sheet_label(name).unwrap_or_default();
-            let scale = state
-                .page_ratio(name)
-                .filter(|ratio| (ratio - 1.0).abs() > 1e-9)
-                .map(|ratio| format!(" · {}", ratio_text(ratio)))
-                .unwrap_or_default();
-            let picked = name.clone();
-            let mut line = row![
-                checkbox(*checked)
-                    .label(name.clone())
-                    .on_toggle(move |_| Message::Print(PrintMsg::AllToggle(layout.clone())))
-                    .size(16)
-                    .text_size(12),
-                Space::new().width(Length::Fill),
-                text(format!("{paper}{scale}")).size(11).style(muted),
-                pick_list(Some(choice.clone()), choices, |c| c.to_string())
-                    .on_select(move |c| Message::Print(PrintMsg::AllSetup(picked.clone(), c)))
-                    .text_size(11)
-                    .padding([2, 6])
-                    .width(SETUP_PICKER_WIDTH),
-            ]
-            .spacing(10)
-            .align_y(iced::Center);
-            // A named page setup brings its own orientation.
-            line = if matches!(choice, SetupChoice::Named(_)) {
-                line.push(Space::new().width(ORIENTATION_PICKER_WIDTH))
-            } else {
-                let layout = name.clone();
-                line.push(
-                    pick_list(Some(state.landscape(name)), &[false, true][..], |on| {
-                        orientation_text(*on)
-                    })
-                    .on_select(move |on| Message::Print(PrintMsg::AllOrientation(layout.clone(), on)))
-                    .text_size(11)
-                    .padding([2, 6])
-                    .width(ORIENTATION_PICKER_WIDTH),
-                )
-            };
-            container(line)
-                .padding([4, 8])
-                .width(Length::Fill)
-                .into()
+            layout_row(state, name, *checked)
         })
         .collect();
     let list: Element<'a, Message> = if rows.is_empty() {
@@ -194,27 +150,7 @@ pub fn view_window<'a>(
             ..Default::default()
         });
 
-    // The page setup of every selected layout at once, and whether the
-    // choices are written into the layouts when the sheets are output.
-    let mut bulk = pick_list(None::<SetupChoice>, choices, |c| c.to_string())
-        .placeholder(t!("Page setup for the selected layouts").into_owned())
-        .text_size(11)
-        .padding([3, 6])
-        .width(SETUP_PICKER_WIDTH + 70.0);
-    if selected > 0 {
-        bulk = bulk.on_select(|c| Message::Print(PrintMsg::AllSetupSelected(c)));
-    }
-    let setup_row = row![
-        bulk,
-        Space::new().width(Length::Fill),
-        checkbox(state.print_all_save_to_layouts)
-            .label(t!("Save the page setups to the layouts"))
-            .on_toggle(|on| Message::Print(PrintMsg::AllSaveToLayouts(on)))
-            .size(15)
-            .text_size(11),
-    ]
-    .spacing(8)
-    .align_y(iced::Center);
+    let setup_row = bulk_setup_row(state, selected > 0);
 
     container(
         column![
@@ -265,6 +201,81 @@ pub fn view_window<'a>(
     .width(sizing.width)
     .height(sizing.height)
     .into()
+}
+
+/// A layout's line: its tick, the sheet it prints on, and the page setup and
+/// orientation it prints with.
+fn layout_row<'a>(state: &'a PrintAll, name: &'a str, checked: bool) -> Element<'a, Message> {
+    let choices: &'a [SetupChoice] = &state.print_all_choices;
+    let layout = name.to_owned();
+    let choice = state.setup_choice(name);
+    let paper = state.sheet_label(name).unwrap_or_default();
+    let scale = state
+        .page_ratio(name)
+        .filter(|ratio| (ratio - 1.0).abs() > 1e-9)
+        .map(|ratio| format!(" · {}", ratio_text(ratio)))
+        .unwrap_or_default();
+    let picked = name.to_owned();
+    let mut line = row![
+        checkbox(checked)
+            .label(name.to_owned())
+            .on_toggle(move |_| Message::Print(PrintMsg::AllToggle(layout.clone())))
+            .size(16)
+            .text_size(12),
+        Space::new().width(Length::Fill),
+        text(format!("{paper}{scale}")).size(11).style(muted),
+        pick_list(Some(choice.clone()), choices, |c| c.to_string())
+            .on_select(move |c| Message::Print(PrintMsg::AllSetup(picked.clone(), c)))
+            .text_size(11)
+            .padding([2, 6])
+            .width(SETUP_PICKER_WIDTH),
+    ]
+    .spacing(10)
+    .align_y(iced::Center);
+    // A named page setup brings its own orientation.
+    line = if matches!(choice, SetupChoice::Named(_)) {
+        line.push(Space::new().width(ORIENTATION_PICKER_WIDTH))
+    } else {
+        let layout = name.to_owned();
+        line.push(
+            pick_list(Some(state.landscape(name)), &[false, true][..], |on| {
+                orientation_text(*on)
+            })
+            .on_select(move |on| Message::Print(PrintMsg::AllOrientation(layout.clone(), on)))
+            .text_size(11)
+            .padding([2, 6])
+            .width(ORIENTATION_PICKER_WIDTH),
+        )
+    };
+    container(line)
+        .padding([4, 8])
+        .width(Length::Fill)
+        .into()
+}
+
+/// The page setup of every selected layout at once, and whether the
+/// choices are written into the layouts when the sheets are output.
+fn bulk_setup_row<'a>(state: &'a PrintAll, any_selected: bool) -> Row<'a, Message> {
+    let choices: &'a [SetupChoice] = &state.print_all_choices;
+    let mut bulk = pick_list(None::<SetupChoice>, choices, |c| c.to_string())
+        .placeholder(t!("Page setup for the selected layouts").into_owned())
+        .text_size(11)
+        .padding([3, 6])
+        .width(SETUP_PICKER_WIDTH + 70.0);
+    if any_selected {
+        bulk = bulk.on_select(|c| Message::Print(PrintMsg::AllSetupSelected(c)));
+    }
+    row![
+        bulk,
+        Space::new().width(Length::Fill),
+        checkbox(state.print_all_save_to_layouts)
+            .label(t!("Save the page setups to the layouts"))
+            .on_toggle(|on| Message::Print(PrintMsg::AllSaveToLayouts(on)))
+            .size(15)
+            .text_size(11),
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
 }
 
 /// `1:2`, `1.4142:1`.

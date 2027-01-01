@@ -67,7 +67,7 @@ pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
 /// Nothing of it is saved, so a plugin says it again after `DocumentOpened`.
 ///
 /// Each item is `{"clear"?: bool, "raised"?: [[handle, distance], ...],
-/// "halo_layers"?: [name, ...]}`.
+/// "halo_layers"?: [name, ...], "model_hidden_layers"?: [name, ...]}`.
 /// `raised` names objects the plugin raised only to show them at their true
 /// height in 3D, and how far along Z: HATCH, GRADIENT and BOUNDARY take them as
 /// if they still lay where they were drawn. It is said once they are there, and
@@ -75,6 +75,9 @@ pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
 /// `halo_layers` (API v113) names the layers whose texts get a halo in the
 /// background's colour, on screen and on paper, so that they read over a photo;
 /// each list takes the place of the plugin's list before it.
+/// `model_hidden_layers` (API v121) names the layers that are not shown, picked
+/// or snapped to on the Model tab, while sheets, their viewports and every plot
+/// show them; its lists replace one another in the same way.
 /// `clear` first forgets all the plugin said of this drawing. An applied item
 /// answers `{"unknown": [handles the drawing has no object for]}`.
 pub const OP_DRAWING_MARKS: &str = "drawing.marks@1";
@@ -1080,7 +1083,7 @@ pub fn write_drawing(
         host.begin_undo_group(label);
     }
     let mut handles = Vec::new();
-    let mut run = || -> Result<(), String> {
+    let run = || -> Result<(), String> {
         for (number, batch) in batches.into_iter().enumerate() {
             let mut items = Vec::with_capacity(batch.len());
             for (change, _) in &batch {

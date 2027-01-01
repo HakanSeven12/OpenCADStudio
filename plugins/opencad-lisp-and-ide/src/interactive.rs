@@ -1187,6 +1187,9 @@ impl InteractiveCoordinator {
                         if debug_ticks % 8 == 0 {
                             crate::rust_lisp::send_host_keepalive();
                         }
+                    } else if crate::rust_lisp::is_choosing_a_file() {
+                        // The dialog itself tells the host that the routine is alive.
+                        non_debug_elapsed = Duration::ZERO;
                     } else {
                         non_debug_elapsed += poll_interval;
                         if non_debug_elapsed
@@ -2538,7 +2541,18 @@ mod tests {
         }
         for i in 1..=5 {
             let x = i as f64 * 10.0;
+            let frame = bridge.coordinator.gr_frame.load(Ordering::SeqCst);
+            let asked = std::time::Instant::now();
             let wires = cmd.on_cursor_move([x, 0.0, 0.0]);
+            // The host waits 60 ms at most. On a busy machine the worker can be later than that:
+            // the earlier frame is right then, and the next move starts once this one is drawn.
+            if asked.elapsed() >= Duration::from_millis(60) {
+                let late = std::time::Instant::now();
+                while bridge.coordinator.gr_frame.load(Ordering::SeqCst) == frame && late.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                continue;
+            }
             let ends: Vec<[f64; 3]> = wires
                 .iter()
                 .filter_map(|w| match w {

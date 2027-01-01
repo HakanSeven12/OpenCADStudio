@@ -543,7 +543,7 @@ fn customize_lists_step_after_a_click() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let _ = app.open_customize(Some("TB_Draw".into()));
-    let cui = |m: Msg| Message::Cui(crate::ui::cui::Msg::Editor(m));
+    let cui = |m: Msg| Message::Cui(crate::ui::cui::Msg::Editor(Box::new(m)));
     let picked = |app: &OpenCADStudio| {
         let state = app.cui_editor.as_ref().expect("open");
         (state.toolbar.clone(), state.item)

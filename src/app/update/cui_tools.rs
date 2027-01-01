@@ -42,7 +42,7 @@ impl OpenCADStudio {
 
     /// The Command List's messages, on the working copy. `Err` gives
     /// back a message they do not handle.
-    pub(super) fn update_cui_tools(&mut self, msg: Msg) -> Result<Task<Message>, Msg> {
+    pub(super) fn update_cui_tools(&mut self, msg: Msg) -> Result<Task<Message>, Box<Msg>> {
         match msg {
             Msg::ToolboxDraft(text) => {
                 if let Some(state) = self.cui_editor.as_mut() {
@@ -167,7 +167,7 @@ impl OpenCADStudio {
                     _ => {}
                 }
             }
-            msg => return Err(msg),
+            msg => return Err(Box::new(msg)),
         }
         Ok(Task::none())
     }

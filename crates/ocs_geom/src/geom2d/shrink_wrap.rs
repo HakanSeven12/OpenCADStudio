@@ -217,7 +217,8 @@ fn feet(p: [f64; 2], reach: f64, chords: &[Chord], by_place: &Grid, points: &[[f
             break;
         }
         let offset = |q: [f64; 2]| [q[0] - p[0], q[1] - p[1]];
-        let mut near: Vec<([f64; 2], Option<(u32, f64)>)> = corners.ring(p, ring).map(|k| (offset(points[k as usize]), None)).collect();
+        type Near = ([f64; 2], Option<(u32, f64)>);
+        let mut near: Vec<Near> = corners.ring(p, ring).map(|k| (offset(points[k as usize]), None)).collect();
         near.extend(by_place.ring(p, ring).map(|k| {
             let t = chords[k as usize].parameter(p);
             (offset(plan(chords[k as usize].at(t))), Some((k, t)))
@@ -513,8 +514,8 @@ impl Wrapper {
             if let Some(arc) = arcs[k].or(arcs[(k + n - 1) % n]) {
                 let d = distance(plan(p), arc.center);
                 if d > 0.0 {
-                    for c in 0..2 {
-                        p[c] = arc.center[c] + (p[c] - arc.center[c]) * arc.radius / d;
+                    for (value, center) in p.iter_mut().zip(arc.center) {
+                        *value = center + (*value - center) * arc.radius / d;
                     }
                 }
             }

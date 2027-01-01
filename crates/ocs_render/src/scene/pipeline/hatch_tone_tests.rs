@@ -72,22 +72,30 @@ pub(super) fn lit_share_in_style(
     frame_shares(device, queue, hatch, style).0
 }
 
-/// The lit and the clear share of the middle of the frame, and the spread
-/// of the lit share over its 8 x 8 blocks.
-fn frame_shares(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    hatch: HatchModel,
-    style: impl FnOnce(&mut Uniforms),
-) -> (f32, f32, f32) {
-    let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
-    let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+/// The side of the frame [`draw_frame`] draws, in pixels.
+pub(super) const FRAME_SIZE: u32 = SIZE;
+
+/// The camera [`draw_frame`] looks through, at the square (0, 0)-(100, 100).
+pub(super) fn frame_camera() -> Camera {
     let mut camera = Camera::default();
     camera.fit_to_bounds(
         glam::Vec3::new(0.0, 0.0, 0.0),
         glam::Vec3::new(100.0, 100.0, 0.0),
         1.0,
     );
+    camera
+}
+
+/// The hatch drawn on black, as rows of RGBA pixels from the top.
+pub(super) fn draw_frame(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    hatch: HatchModel,
+    style: impl FnOnce(&mut Uniforms),
+) -> Vec<u8> {
+    let mut pipeline = Pipeline::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
+    let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+    let camera = frame_camera();
     let mut uniforms = Uniforms::new(&camera, bounds, false);
     style(&mut uniforms);
     pipeline.ensure_depth_texture(device, Size::new(SIZE, SIZE));
@@ -132,13 +140,9 @@ fn frame_shares(
     pipeline.render(
         &mut encoder,
         &view,
-        bounds,
-        rect,
-        rect,
+        RenderPlace { raster: bounds, surface_dest: rect, surface_clip: rect },
         [0., 0., 0., 1.],
-        false,
-        false,
-        false,
+        SolidStyle::default(),
     );
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
@@ -166,6 +170,18 @@ fn frame_shares(
     rx.recv().unwrap().unwrap();
     let bytes = readback.slice(..).get_mapped_range().to_vec();
     readback.unmap();
+    bytes
+}
+
+/// The lit and the clear share of the middle of the frame, and the spread
+/// of the lit share over its 8 x 8 blocks.
+fn frame_shares(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    hatch: HatchModel,
+    style: impl FnOnce(&mut Uniforms),
+) -> (f32, f32, f32) {
+    let bytes = draw_frame(device, queue, hatch, style);
     // The middle half of the frame lies well inside the square.
     let (from, to) = (SIZE as usize / 4, SIZE as usize * 3 / 4);
     let (mut lit, mut clear) = (0usize, 0usize);

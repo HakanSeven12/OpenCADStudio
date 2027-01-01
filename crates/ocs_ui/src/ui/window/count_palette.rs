@@ -159,6 +159,14 @@ impl CountMode {
     }
 }
 
+/// A list of references with the tab, geometry epoch and area it is for.
+pub type CountedList = (
+    u64,
+    u64,
+    Option<Vec<[f64; 2]>>,
+    std::rc::Rc<Vec<BlockInstance>>,
+);
+
 /// Palette state that is not in the drawing, and the profile variables
 /// COUNTCOLOR, COUNTERRORCOLOR and COUNTSERVICE.
 #[derive(Debug)]
@@ -183,14 +191,7 @@ pub struct CountPalette {
     /// on with all of model space (kept with the user settings).
     pub invalid_choice: u8,
     /// The list's references for (document tab id, geometry epoch, area).
-    pub list_cache: std::cell::RefCell<
-        Option<(
-            u64,
-            u64,
-            Option<Vec<[f64; 2]>>,
-            std::rc::Rc<Vec<BlockInstance>>,
-        )>,
-    >,
+    pub list_cache: std::cell::RefCell<Option<CountedList>>,
 }
 
 impl Default for CountPalette {

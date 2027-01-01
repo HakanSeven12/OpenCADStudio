@@ -292,6 +292,9 @@ pub trait CadBridge: Send + Sync {
     /// drawing again.
     fn block_target(&mut self, _name: Option<&str>) {}
 
+    /// Drop the BLOCK, INSERT or POLYLINE that `ent_make` has open.
+    fn cancel_ent_make(&mut self) {}
+
     /// Change the stated settings of a block definition.
     fn set_block_props(&mut self, _name: &str, _props: BlockProps) -> Result<(), String> {
         Err("block settings cannot be changed in this host".into())
@@ -337,6 +340,13 @@ pub trait CadBridge: Send + Sync {
     /// names (`vla-GetCanonicalMediaNames`).
     fn plot_media_names(&self, _device: &str) -> Result<Vec<String>, String> {
         Err("this host does not list plot media".into())
+    }
+
+    /// Glyph-accurate local bounding box `((min_x, min_y, 0), (max_x, max_y, 0))`
+    /// for `(textbox elist)`. Returns `None` when the host does not provide
+    /// font-based text measurement (callers fall back to the width heuristic).
+    fn text_box(&self, _records: &[(i16, DxfValue)]) -> Option<([f64; 3], [f64; 3])> {
+        None
     }
 
     fn ent_get(&self, handle: u64, app_list: Option<&[String]>) -> Result<Vec<(i16, DxfValue)>, String>;
@@ -528,6 +538,11 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
+    /// A civil TIN surface of the drawing; `None` for another object.
+    fn surface(&self, _handle: u64) -> Option<crate::activex_surface::Surface> {
+        None
+    }
+
     // LData dictionary storage
     fn ldata_put(&mut self, _dict: &str, _key: &str, _val: &str) -> Result<(), String> {
         Ok(())
@@ -596,6 +611,12 @@ pub trait CadBridge: Send + Sync {
         let _ = table;
         let _ = symbol;
         None
+    }
+
+    /// Loads linetype `name` from the `.lin` file `file` (`vla-load`).
+    fn load_linetype(&mut self, name: &str, file: &str) -> Result<(), String> {
+        let _ = (name, file);
+        Err("loading linetypes is not supported by this host".into())
     }
 
     fn tbl_search_setnext(&mut self, table: &str, symbol: &str, set_next: bool) -> Option<Vec<(i16, DxfValue)>> {

@@ -219,12 +219,14 @@ fn control_save_after_native_save_as_cannot_replace_the_previous_path() {
     app.prepare_native_save(i);
     let task = app.queue_native_save(
         i,
-        destination.clone(),
-        app.tabs[i].scene.session.document.version,
-        SavePurpose::SaveAs,
-        SaveContinuation::None,
-        true,
-        true,
+        crate::app::NativeSave {
+            path: destination.clone(),
+            version: app.tabs[i].scene.session.document.version,
+            purpose: SavePurpose::SaveAs,
+            continuation: SaveContinuation::None,
+            set_current_path: true,
+            check_external_change: true,
+        },
     );
     app.drive_headless_task(task).unwrap();
     assert_eq!(app.tabs[i].current_path.as_ref(), Some(&destination));
@@ -607,5 +609,71 @@ fn control_save_file_alias_refuses_retargeting_before_worker_or_completion() {
             assert_eq!(app.tabs[i].current_path.as_ref(), Some(&alias));
             assert!(app.tabs[i].dirty);
         }
+    }
+}
+
+/// A template and a standards file hold DWG data. A new drawing saved as one
+/// was never read from a DWG, and its audit read the file as DXF text: it
+/// reported a broken structure, and that stopped a verified save.
+#[test]
+fn a_new_drawing_saved_as_a_template_is_audited_as_dwg() {
+    for extension in ["dwt", "DWT", "dws"] {
+        let scratch = Scratch::new();
+        let path = scratch.0.join(format!("office.{extension}"));
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE 0,0 10,0"}));
+        let saved = request(&mut app, json!({"op":"save","path":path}));
+        assert_eq!(saved["ok"], true, "{extension}: {saved}");
+        let i = app.active_tab;
+        assert_eq!(app.tabs[i].current_path.as_ref(), Some(&path));
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"AC10"), "{extension} holds DWG data");
+
+        let audit = app.automation_op(r#"{"op":"audit"}"#);
+        assert_eq!(audit["ok"], true, "{extension}: {audit}");
+        assert!(audit["source"]["dxf_structure"].is_null(), "{audit}");
+        assert_eq!(audit["target"]["format"], "dwg", "{audit}");
+
+        let copy = scratch.0.join("copy.dwg");
+        let verified = request(&mut app, json!({"op":"save_verified","path":copy}));
+        assert_eq!(verified["ok"], true, "{extension}: {verified}");
+
+        let format = app.source_save_format(i);
+        assert!(format.starts_with("DWG"), "{extension}: {format}");
+    }
+}
+
+/// The path of an audit says what the drawing would be saved as.
+#[test]
+fn an_audit_for_a_template_path_has_a_dwg_target() {
+    let scratch = Scratch::new();
+    let mut app = open_drawing(&scratch.0.join("current.dxf"), false);
+    for (name, format) in [("a.dwt", "dwg"), ("a.dws", "dwg"), ("a.dxf", "dxf")] {
+        let req = json!({"op":"audit","path":scratch.0.join(name)});
+        let audit = app.automation_op(&req.to_string());
+        assert_eq!(audit["target"]["format"], format, "{name}: {audit}");
+    }
+    let req = json!({"op":"audit","path":scratch.0.join("a.dwt"),"target_format":"dxf"});
+    let refused = app.automation_op(&req.to_string());
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert!(
+        refused["error"].as_str().unwrap().ends_with(".dwt"),
+        "{refused}"
+    );
+}
+
+/// An audit asks what another format would lose, before the file has a path.
+/// The name of the open file does not stand against that format.
+#[test]
+fn an_audit_for_another_format_needs_no_path() {
+    for (name, other) in [("a.dwg", "dxf"), ("a.dwt", "dxf"), ("a.dxf", "dwg")] {
+        let scratch = Scratch::new();
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        let saved = request(&mut app, json!({"op":"save","path":scratch.0.join(name)}));
+        assert_eq!(saved["ok"], true, "{name}: {saved}");
+        let audit = app.automation_op(&json!({"op":"audit","target_format":other}).to_string());
+        assert_eq!(audit["target"]["format"], other, "{name}: {audit}");
     }
 }

@@ -17,7 +17,7 @@ use crate::ui::window::pdf_dialogs::{accent_text, card_style};
 use document::sheet_set::{self as ss, ComponentKind, Element as SsElement, SheetSetDatabase};
 use iced::Padding;
 use iced::widget::{
-    Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+    Row, Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
 };
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use serde::{Deserialize, Serialize};
@@ -84,8 +84,6 @@ pub struct SheetSetManager {
     pub by_category: bool,
     /// Model Views: location id, folder and its drawings.
     pub locations: Vec<(String, String, Vec<String>)>,
-    /// Drawings this application holds `.dwl` / `.dwl2` lock files for.
-    pub locks: HashSet<std::path::PathBuf>,
     /// Model Views: drawings shown open (path keys) and their named model
     /// views, read when a drawing is opened in the tree.
     pub open_drawings: HashSet<String>,
@@ -122,8 +120,9 @@ impl std::fmt::Debug for DrawingCache {
 impl DrawingCache {
     /// The drawing at `path` when it was read and is unchanged since.
     pub fn get(&self, path: &str) -> Option<std::sync::Arc<document::Document>> {
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+        // Only a drawing that was read is looked up again on the disk.
         let (t, doc) = self.0.get(&ss::path_key(path))?;
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
         (*t == modified).then(|| doc.clone())
     }
 
@@ -164,6 +163,13 @@ impl std::fmt::Debug for ReadDrawing {
 
 /// Read the drawing at `path` (run on a worker thread).
 pub fn read_drawing(path: &str) -> ReadDrawing {
+    if !crate::servers::allowed(path) {
+        let names = crate::servers::server_of(path).unwrap_or_default();
+        return ReadDrawing(Err(crate::tf!(
+            "Files on {names} were not loaded: the server is not allowed."
+        )
+        .into_owned()));
+    }
     let modified = std::fs::metadata(path)
         .and_then(|m| m.modified())
         .map_err(|e| e.to_string());
@@ -186,7 +192,7 @@ pub type ImportRead = Result<
 /// A row menu item: an entry, a separator, or a fly-out submenu (label, key, items).
 #[derive(Debug, Clone)]
 pub enum Mi {
-    Entry(String, Option<Message>),
+    Entry(String, Option<Box<Message>>),
     Sep,
     Sub(String, String, Vec<(String, Option<Message>)>),
 }
@@ -765,7 +771,7 @@ fn menu_panel(menu: &[Mi], open: Option<&str>) -> Element<'static, Message> {
         .iter()
         .map(|item| match item {
             Mi::Sep => Item::Separator,
-            Mi::Entry(label, m) => menu_item(label.clone(), m.clone()),
+            Mi::Entry(label, m) => menu_item(label.clone(), m.as_deref().cloned()),
             Mi::Sub(label, key, sub) => Item::submenu(
                 label.clone(),
                 msg(SheetSetMsg::Submenu(Some(key.clone()))),
@@ -784,7 +790,7 @@ fn mi(label: &str, m: Option<Message>) -> Mi {
     if label.is_empty() {
         Mi::Sep
     } else {
-        Mi::Entry(t!(label).into_owned(), m)
+        Mi::Entry(t!(label).into_owned(), m.map(Box::new))
     }
 }
 
@@ -1368,32 +1374,7 @@ fn wizard_view<'a>(w: &'a Wizard) -> Element<'a, Message> {
         }))
         .spacing(6);
     let page: Element<'a, Message> = match w.step {
-        0 => card(
-            "Create a sheet set using",
-            column![
-                checkbox(!w.existing)
-                    .label(t!("An empty sheet set").into_owned())
-                    .text_size(crate::ui::style::text::UI_LARGE)
-                    .size(14)
-                    .on_toggle(|_| msg(SheetSetMsg::Wizard(WizardMsg::Existing(false)))),
-                checkbox(w.existing)
-                    .label(t!("Existing drawings").into_owned())
-                    .text_size(crate::ui::style::text::UI_LARGE)
-                    .size(14)
-                    .on_toggle(|_| msg(SheetSetMsg::Wizard(WizardMsg::Existing(true)))),
-                text(
-                    t!(if w.existing {
-                        "Lets you specify one or more folders containing drawings. The layouts from these drawings can be automatically imported into the sheet set."
-                    } else {
-                        "Creates a sheet set with no subsets or sheets."
-                    })
-                    .into_owned()
-                )
-                .size(crate::ui::style::text::UI)
-                .style(muted_style),
-            ]
-            .spacing(8),
-        ),
+        0 => wizard_begin(w),
         1 => card(
             "Sheet Set",
             column![
@@ -1418,47 +1399,7 @@ fn wizard_view<'a>(w: &'a Wizard) -> Element<'a, Message> {
             ]
             .spacing(8),
         ),
-        2 => {
-            let rows = w.layouts.iter().enumerate().map(|(i, l)| {
-                checkbox(l.on)
-                    .label(format!("{} — {}", l.file, l.layout))
-                    .text_size(crate::ui::style::text::UI_LARGE)
-                    .size(14)
-                    .on_toggle(move |v| msg(SheetSetMsg::Wizard(WizardMsg::LayoutOn(i, v))))
-                    .into()
-            });
-            let folders = w.folders.iter().enumerate().map(|(i, f)| {
-                row![
-                    text(f.clone()).size(crate::ui::style::text::UI_LARGE).width(Fill),
-                    button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 12.0))
-                        .on_press(msg(SheetSetMsg::Wizard(WizardMsg::RemoveFolder(i))))
-                        .style(button::text)
-                        .padding([0, 6]),
-                ]
-                .into()
-            });
-            card(
-                "Choose Layouts",
-                column![
-                    row![
-                        text(t!("Select folders containing drawings. Layouts in the drawings can be added to the sheet set.").into_owned())
-                            .size(crate::ui::style::text::UI)
-                            .style(muted_style)
-                            .width(Fill),
-                        button(text(t!("Browse...").into_owned()).size(crate::ui::style::text::UI_LARGE))
-                            .on_press(msg(SheetSetMsg::Browse(FieldId::AddFolder)))
-                            .style(button_style(false))
-                            .padding([5, 12]),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::Center),
-                    iced::widget::Column::with_children(folders.collect::<Vec<_>>()).spacing(2),
-                    container(scrollable(iced::widget::Column::with_children(rows.collect::<Vec<_>>()).spacing(3)))
-                        .height(Length::Fixed(180.0)),
-                ]
-                .spacing(8),
-            )
-        }
+        2 => wizard_layouts(w),
         _ => {
             let mut lines = vec![
                 format!("{}: {}", t!("Sheet Set"), w.name),
@@ -1519,6 +1460,77 @@ fn wizard_view<'a>(w: &'a Wizard) -> Element<'a, Message> {
     .into()
 }
 
+fn wizard_begin(w: &Wizard) -> Element<'_, Message> {
+    card(
+        "Create a sheet set using",
+        column![
+            checkbox(!w.existing)
+                .label(t!("An empty sheet set").into_owned())
+                .text_size(crate::ui::style::text::UI_LARGE)
+                .size(14)
+                .on_toggle(|_| msg(SheetSetMsg::Wizard(WizardMsg::Existing(false)))),
+            checkbox(w.existing)
+                .label(t!("Existing drawings").into_owned())
+                .text_size(crate::ui::style::text::UI_LARGE)
+                .size(14)
+                .on_toggle(|_| msg(SheetSetMsg::Wizard(WizardMsg::Existing(true)))),
+            text(
+                t!(if w.existing {
+                    "Lets you specify one or more folders containing drawings. The layouts from these drawings can be automatically imported into the sheet set."
+                } else {
+                    "Creates a sheet set with no subsets or sheets."
+                })
+                .into_owned()
+            )
+            .size(crate::ui::style::text::UI)
+            .style(muted_style),
+        ]
+        .spacing(8),
+    )
+}
+
+fn wizard_layouts(w: &Wizard) -> Element<'_, Message> {
+    let rows = w.layouts.iter().enumerate().map(|(i, l)| {
+        checkbox(l.on)
+            .label(format!("{} — {}", l.file, l.layout))
+            .text_size(crate::ui::style::text::UI_LARGE)
+            .size(14)
+            .on_toggle(move |v| msg(SheetSetMsg::Wizard(WizardMsg::LayoutOn(i, v))))
+            .into()
+    });
+    let folders = w.folders.iter().enumerate().map(|(i, f)| {
+        row![
+            text(f.clone()).size(crate::ui::style::text::UI_LARGE).width(Fill),
+            button(crate::ui::icons::themed_secondary(crate::ui::icons::CLOSE, 12.0))
+                .on_press(msg(SheetSetMsg::Wizard(WizardMsg::RemoveFolder(i))))
+                .style(button::text)
+                .padding([0, 6]),
+        ]
+        .into()
+    });
+    card(
+        "Choose Layouts",
+        column![
+            row![
+                text(t!("Select folders containing drawings. Layouts in the drawings can be added to the sheet set.").into_owned())
+                    .size(crate::ui::style::text::UI)
+                    .style(muted_style)
+                    .width(Fill),
+                button(text(t!("Browse...").into_owned()).size(crate::ui::style::text::UI_LARGE))
+                    .on_press(msg(SheetSetMsg::Browse(FieldId::AddFolder)))
+                    .style(button_style(false))
+                    .padding([5, 12]),
+            ]
+            .spacing(8)
+            .align_y(iced::Center),
+            iced::widget::Column::with_children(folders.collect::<Vec<_>>()).spacing(2),
+            container(scrollable(iced::widget::Column::with_children(rows.collect::<Vec<_>>()).spacing(3)))
+                .height(Length::Fixed(180.0)),
+        ]
+        .spacing(8),
+    )
+}
+
 /// Where the wizard writes the `.dst`.
 pub fn wizard_dst_path(w: &Wizard) -> String {
     ss::native_path(
@@ -1547,158 +1559,17 @@ fn properties_view<'a>(p: &'a Properties) -> Element<'a, Message> {
             flush(current, &mut rows, &mut groups);
             current = Some(r.group);
         }
-        let control: Element<'a, Message> = match r.key {
-            RowKey::ReadOnly => container(
-                text(r.value.clone())
-                    .size(crate::ui::style::text::UI_LARGE)
-                    .style(muted_style),
-            )
-            .padding([5, 8])
-            .width(Fill)
-            .into(),
-            RowKey::Folder(_) | RowKey::File(_) => row![
-                input(&r.value, FieldId::Row(i)),
-                browse(SheetSetMsg::Browse(FieldId::Row(i)))
-            ]
-            .spacing(6)
-            .into(),
-            RowKey::Template | RowKey::Callouts | RowKey::LabelBlock => row![
-                container(text(r.value.clone()).size(crate::ui::style::text::UI_LARGE))
-                    .padding([5, 8])
-                    .width(Fill),
-                browse(match r.key {
-                    RowKey::Callouts => SheetSetMsg::EditCallouts,
-                    RowKey::LabelBlock => SheetSetMsg::EditLabelBlock,
-                    _ => SheetSetMsg::BrowseTemplate,
-                })
-            ]
-            .spacing(6)
-            .align_y(iced::Center)
-            .into(),
-            RowKey::PromptTemplate => {
-                let yes = r.value == "Yes";
-                let opts = vec![t!("Yes").into_owned(), t!("No").into_owned()];
-                pick_list(
-                    Some(opts[if yes { 0 } else { 1 }].clone()),
-                    opts.clone(),
-                    |s: &String| s.clone(),
-                )
-                .on_select(move |s: String| {
-                    msg(SheetSetMsg::Choose(
-                        FieldId::Row(i),
-                        usize::from(s != t!("Yes")),
-                    ))
-                })
-                .text_size(crate::ui::style::text::UI_LARGE)
-                .padding([5, 8])
-                .width(Fill)
-                .into()
-            }
-            RowKey::Publish => yes_no(
-                r.value != "Do Not Publish Sheets",
-                FieldId::Row(i),
-                "Publish by Sheet 'Include for Publish' Setting",
-                "Do Not Publish Sheets",
-            ),
-            RowKey::Prop(_) => input(&r.value, FieldId::Row(i)),
-        };
+        let control = property_control(i, r);
         rows.push(labeled(r.label, control));
     }
     flush(current, &mut rows, &mut groups);
     if p.kind != ComponentKind::Subset {
-        let owner = |f: i32| {
-            if f & ss::CUSTOM_SHEET_PROP != 0 {
-                t!("Sheet")
-            } else {
-                t!("Sheet Set")
-            }
-        };
-        let mut custom: Vec<Element<'a, Message>> = p
-            .custom
-            .iter()
-            .enumerate()
-            .map(|(i, (name, value, flags))| {
-                let label = if p.kind == ComponentKind::SheetSet {
-                    format!("{name} ({})", owner(*flags))
-                } else {
-                    name.clone()
-                };
-                row![
-                    text(label)
-                        .size(crate::ui::style::text::UI_LARGE)
-                        .width(Length::Fixed(170.0)),
-                    text_input("", value)
-                        .size(crate::ui::style::text::UI_LARGE)
-                        .padding([5, 8])
-                        .style(field_style)
-                        .on_input(move |v| msg(SheetSetMsg::CustomValue(i, v))),
-                ]
-                .spacing(8)
-                .align_y(iced::Center)
-                .into()
-            })
-            .collect();
+        let mut custom = custom_property_rows(p);
         if p.kind == ComponentKind::SheetSet {
             match &p.adding {
-                Some((name, value, sheet)) => custom.push(
-                    container(
-                        column![
-                            labeled("Name:", input(name, FieldId::CustomName)),
-                            labeled("Default value:", input(value, FieldId::CustomDefault)),
-                            labeled(
-                                "Owner",
-                                row![
-                                    checkbox(!*sheet)
-                                        .label(t!("Sheet Set").into_owned())
-                                        .text_size(crate::ui::style::text::UI_LARGE)
-                                        .size(14)
-                                        .on_toggle(|_| msg(SheetSetMsg::Choose(
-                                            FieldId::CustomOwner,
-                                            0
-                                        ))),
-                                    checkbox(*sheet)
-                                        .label(t!("Sheet").into_owned())
-                                        .text_size(crate::ui::style::text::UI_LARGE)
-                                        .size(14)
-                                        .on_toggle(|_| msg(SheetSetMsg::Choose(
-                                            FieldId::CustomOwner,
-                                            1
-                                        ))),
-                                ]
-                                .spacing(12)
-                            ),
-                            row![
-                                Space::new().width(Fill),
-                                dialog_button(
-                                    t!("Cancel"),
-                                    crate::ui::style::form::on_escape_first(msg(
-                                        SheetSetMsg::AddCustomCancel
-                                    )),
-                                    false
-                                ),
-                                dialog_button(
-                                    t!("OK"),
-                                    crate::ui::style::form::on_enter_first(msg(
-                                        SheetSetMsg::AddCustomOk
-                                    )),
-                                    true
-                                ),
-                            ]
-                            .spacing(6),
-                        ]
-                        .spacing(6),
-                    )
-                    .padding(8)
-                    .style(|theme: &Theme| container::Style {
-                        border: Border {
-                            color: chrome::border(theme),
-                            width: 1.0,
-                            radius: 4.0.into(),
-                        },
-                        ..Default::default()
-                    })
-                    .into(),
-                ),
+                Some((name, value, sheet)) => {
+                    custom.push(new_custom_property(name, value, *sheet))
+                }
                 None => custom.push(
                     row![
                         Space::new().width(Fill),
@@ -1732,6 +1603,161 @@ fn properties_view<'a>(p: &'a Properties) -> Element<'a, Message> {
             dialog_button(t!("OK"), msg(SheetSetMsg::Ok), true).into(),
         ],
     ))
+    .into()
+}
+
+/// The control a property's value is read or edited with.
+fn property_control<'a>(i: usize, r: &'a PropRow) -> Element<'a, Message> {
+    match r.key {
+        RowKey::ReadOnly => container(
+            text(r.value.clone())
+                .size(crate::ui::style::text::UI_LARGE)
+                .style(muted_style),
+        )
+        .padding([5, 8])
+        .width(Fill)
+        .into(),
+        RowKey::Folder(_) | RowKey::File(_) => row![
+            input(&r.value, FieldId::Row(i)),
+            browse(SheetSetMsg::Browse(FieldId::Row(i)))
+        ]
+        .spacing(6)
+        .into(),
+        RowKey::Template | RowKey::Callouts | RowKey::LabelBlock => row![
+            container(text(r.value.clone()).size(crate::ui::style::text::UI_LARGE))
+                .padding([5, 8])
+                .width(Fill),
+            browse(match r.key {
+                RowKey::Callouts => SheetSetMsg::EditCallouts,
+                RowKey::LabelBlock => SheetSetMsg::EditLabelBlock,
+                _ => SheetSetMsg::BrowseTemplate,
+            })
+        ]
+        .spacing(6)
+        .align_y(iced::Center)
+        .into(),
+        RowKey::PromptTemplate => {
+            let yes = r.value == "Yes";
+            let opts = vec![t!("Yes").into_owned(), t!("No").into_owned()];
+            pick_list(
+                Some(opts[if yes { 0 } else { 1 }].clone()),
+                opts.clone(),
+                |s: &String| s.clone(),
+            )
+            .on_select(move |s: String| {
+                msg(SheetSetMsg::Choose(
+                    FieldId::Row(i),
+                    usize::from(s != t!("Yes")),
+                ))
+            })
+            .text_size(crate::ui::style::text::UI_LARGE)
+            .padding([5, 8])
+            .width(Fill)
+            .into()
+        }
+        RowKey::Publish => yes_no(
+            r.value != "Do Not Publish Sheets",
+            FieldId::Row(i),
+            "Publish by Sheet 'Include for Publish' Setting",
+            "Do Not Publish Sheets",
+        ),
+        RowKey::Prop(_) => input(&r.value, FieldId::Row(i)),
+    }
+}
+
+/// The custom properties by name; a sheet set also says whose each is.
+fn custom_property_rows<'a>(p: &'a Properties) -> Vec<Element<'a, Message>> {
+    let owner = |f: i32| {
+        if f & ss::CUSTOM_SHEET_PROP != 0 {
+            t!("Sheet")
+        } else {
+            t!("Sheet Set")
+        }
+    };
+    p.custom
+        .iter()
+        .enumerate()
+        .map(|(i, (name, value, flags))| {
+            let label = if p.kind == ComponentKind::SheetSet {
+                format!("{name} ({})", owner(*flags))
+            } else {
+                name.clone()
+            };
+            row![
+                text(label)
+                    .size(crate::ui::style::text::UI_LARGE)
+                    .width(Length::Fixed(170.0)),
+                text_input("", value)
+                    .size(crate::ui::style::text::UI_LARGE)
+                    .padding([5, 8])
+                    .style(field_style)
+                    .on_input(move |v| msg(SheetSetMsg::CustomValue(i, v))),
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+            .into()
+        })
+        .collect()
+}
+
+/// Add Custom Property: its name, its default value and whose it is.
+fn new_custom_property<'a>(name: &str, value: &str, sheet: bool) -> Element<'a, Message> {
+    container(
+        column![
+            labeled("Name:", input(name, FieldId::CustomName)),
+            labeled("Default value:", input(value, FieldId::CustomDefault)),
+            labeled(
+                "Owner",
+                row![
+                    checkbox(!sheet)
+                        .label(t!("Sheet Set").into_owned())
+                        .text_size(crate::ui::style::text::UI_LARGE)
+                        .size(14)
+                        .on_toggle(|_| msg(SheetSetMsg::Choose(
+                            FieldId::CustomOwner,
+                            0
+                        ))),
+                    checkbox(sheet)
+                        .label(t!("Sheet").into_owned())
+                        .text_size(crate::ui::style::text::UI_LARGE)
+                        .size(14)
+                        .on_toggle(|_| msg(SheetSetMsg::Choose(
+                            FieldId::CustomOwner,
+                            1
+                        ))),
+                ]
+                .spacing(12)
+            ),
+            row![
+                Space::new().width(Fill),
+                dialog_button(
+                    t!("Cancel"),
+                    crate::ui::style::form::on_escape_first(msg(
+                        SheetSetMsg::AddCustomCancel
+                    )),
+                    false
+                ),
+                dialog_button(
+                    t!("OK"),
+                    crate::ui::style::form::on_enter_first(msg(
+                        SheetSetMsg::AddCustomOk
+                    )),
+                    true
+                ),
+            ]
+            .spacing(6),
+        ]
+        .spacing(6),
+    )
+    .padding(8)
+    .style(|theme: &Theme| container::Style {
+        border: Border {
+            color: chrome::border(theme),
+            width: 1.0,
+            radius: 4.0.into(),
+        },
+        ..Default::default()
+    })
     .into()
 }
 
@@ -1795,25 +1821,14 @@ fn form_view<'a>(f: &'a Form) -> Element<'a, Message> {
     ]
     .spacing(8)
     .align_y(iced::Center);
-    let short = |label: &str, control: Element<'a, Message>| -> Element<'a, Message> {
-        row![
-            text(t!(label).into_owned())
-                .size(crate::ui::style::text::UI_LARGE)
-                .width(Length::Fixed(96.0)),
-            control
-        ]
-        .spacing(8)
-        .align_y(iced::Center)
-        .into()
-    };
     let cards: Vec<Element<'a, Message>> = match f.kind {
         FormKind::NewSheet => vec![card(
             "Sheet",
             column![
                 number_title,
-                short("File name", input(&f.file_name, FieldId::FileName)),
-                short("Folder path", read_only(&f.folder)),
-                short("Sheet template", read_only(&f.drawing)),
+                short_labeled("File name", input(&f.file_name, FieldId::FileName)),
+                short_labeled("Folder path", read_only(&f.folder)),
+                short_labeled("Sheet template", read_only(&f.drawing)),
                 row![
                     Space::new().width(Length::Fixed(104.0)),
                     check(
@@ -1859,68 +1874,7 @@ fn form_view<'a>(f: &'a Form) -> Element<'a, Message> {
             ]
             .spacing(8),
         )],
-        FormKind::Rename => {
-            let layout: Element<'a, Message> = if f.rename[0] {
-                read_only(&f.layout_name)
-            } else {
-                input(&f.layout_name, FieldId::LayoutName)
-            };
-            let file: Element<'a, Message> = if f.rename[2] {
-                read_only(&f.file_name)
-            } else {
-                input(&f.file_name, FieldId::FileName)
-            };
-            vec![
-                card(
-                    "Sheet",
-                    column![
-                        number_title,
-                        short("Layout name", layout),
-                        short("File name", file),
-                        short("Folder path", read_only(&f.folder))
-                    ]
-                    .spacing(8),
-                ),
-                card(
-                    "Rename options",
-                    row![
-                        column![
-                            text(t!("Rename layout to match:").into_owned())
-                                .size(crate::ui::style::text::UI_LARGE),
-                            check(f.rename[0], "Sheet title", FieldId::RenameOption(0), true),
-                            row![
-                                Space::new().width(22),
-                                check(
-                                    f.rename[1],
-                                    "Prefix with sheet number",
-                                    FieldId::RenameOption(1),
-                                    f.rename[0]
-                                )
-                            ],
-                        ]
-                        .spacing(6)
-                        .width(Fill),
-                        column![
-                            text(t!("Rename drawing file to match:").into_owned())
-                                .size(crate::ui::style::text::UI_LARGE),
-                            check(f.rename[2], "Sheet title", FieldId::RenameOption(2), true),
-                            row![
-                                Space::new().width(22),
-                                check(
-                                    f.rename[3],
-                                    "Prefix with sheet number",
-                                    FieldId::RenameOption(3),
-                                    f.rename[2]
-                                )
-                            ],
-                        ]
-                        .spacing(6)
-                        .width(Fill),
-                    ]
-                    .spacing(16),
-                ),
-            ]
-        }
+        FormKind::Rename => rename_cards(f, number_title),
         FormKind::RenameView => vec![card(
             "View",
             row![
@@ -1934,106 +1888,7 @@ fn form_view<'a>(f: &'a Form) -> Element<'a, Message> {
             .spacing(8)
             .align_y(iced::Center),
         )],
-        FormKind::ImportLayout => {
-            let head = row![
-                Space::new().width(22),
-                text(t!("Layout name").into_owned())
-                    .size(crate::ui::style::text::UI)
-                    .width(Fill),
-                text(t!("Drawing").into_owned())
-                    .size(crate::ui::style::text::UI)
-                    .width(Fill),
-                text(t!("Status").into_owned())
-                    .size(crate::ui::style::text::UI)
-                    .width(Fill),
-            ]
-            .spacing(6);
-            let mut list = vec![head.into()];
-            for (k, r) in f.rows.iter().enumerate() {
-                let file = std::path::Path::new(&r.drawing)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                let (label, warn) = if r.taken {
-                    (
-                        "This layout is already part of a sheet set - not available for import.",
-                        true,
-                    )
-                } else if r.warn {
-                    (
-                        "Warning: this layout may belong to another sheet set.",
-                        true,
-                    )
-                } else {
-                    ("Available for import", false)
-                };
-                let status: Element<'a, Message> = text(t!(label).into_owned())
-                    .size(crate::ui::style::text::UI_LARGE)
-                    .style(move |t: &Theme| text::Style {
-                        color: Some(if warn {
-                            t.palette().warning.base.color
-                        } else {
-                            t.palette().success.base.color
-                        }),
-                    })
-                    .into();
-                let enabled = !r.taken;
-                let cb = checkbox(r.on).size(14);
-                let cb: Element<'a, Message> = if enabled {
-                    cb.on_toggle(move |v| msg(SheetSetMsg::Toggle(FieldId::ImportRow(k), v)))
-                        .into()
-                } else {
-                    cb.into()
-                };
-                let name = text(r.layout.clone())
-                    .size(crate::ui::style::text::UI_LARGE)
-                    .width(Fill);
-                let file = text(file)
-                    .size(crate::ui::style::text::UI_LARGE)
-                    .width(Fill);
-                list.push(
-                    row![
-                        cb,
-                        if enabled {
-                            name
-                        } else {
-                            name.style(muted_style)
-                        },
-                        if enabled {
-                            file
-                        } else {
-                            file.style(muted_style)
-                        },
-                        container(status).width(Fill)
-                    ]
-                    .spacing(6)
-                    .align_y(iced::Center)
-                    .into(),
-                );
-            }
-            vec![card(
-                "Drawings",
-                column![
-                    row![
-                        text(t!("Select drawing files containing layouts").into_owned()).size(crate::ui::style::text::UI_LARGE).width(Fill),
-                        button(text(t!("Browse for Drawings...").into_owned()).size(crate::ui::style::text::UI_LARGE))
-                            .on_press(msg(SheetSetMsg::BrowseDrawings))
-                            .style(button_style(false))
-                            .padding([5, 12]),
-                    ]
-                    .align_y(iced::Center),
-                    text(t!("A layout can belong to only one sheet set. If a layout already belongs to a sheet set, you must create a copy of the layout to import it.").into_owned())
-                        .size(crate::ui::style::text::UI)
-                        .style(muted_style),
-                    container(scrollable(iced::widget::Column::with_children(list).spacing(4)))
-                        .padding(6)
-                        .height(Length::Fixed(150.0))
-                        .style(card_style),
-                    check(f.prefix, "Prefix sheet titles with file name", FieldId::ImportPrefix, true),
-                ]
-                .spacing(8),
-            )]
-        }
+        FormKind::ImportLayout => import_cards(f),
     };
     let mut col = iced::widget::Column::with_children(cards).spacing(10);
     if let Some(e) = error_band(&f.error) {
@@ -2062,6 +1917,188 @@ fn form_view<'a>(f: &'a Form) -> Element<'a, Message> {
         _ => ok_cancel("OK"),
     };
     col.push(foot).into()
+}
+
+/// A caption of a form, narrower than a property's, and its control.
+fn short_labeled<'a>(label: &str, control: Element<'a, Message>) -> Element<'a, Message> {
+    row![
+        text(t!(label).into_owned())
+            .size(crate::ui::style::text::UI_LARGE)
+            .width(Length::Fixed(96.0)),
+        control
+    ]
+    .spacing(8)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// The names a sheet is given and how its layout and drawing follow them.
+fn rename_cards<'a>(f: &'a Form, number_title: Row<'a, Message>) -> Vec<Element<'a, Message>> {
+    let layout: Element<'a, Message> = if f.rename[0] {
+        read_only(&f.layout_name)
+    } else {
+        input(&f.layout_name, FieldId::LayoutName)
+    };
+    let file: Element<'a, Message> = if f.rename[2] {
+        read_only(&f.file_name)
+    } else {
+        input(&f.file_name, FieldId::FileName)
+    };
+    vec![
+        card(
+            "Sheet",
+            column![
+                number_title,
+                short_labeled("Layout name", layout),
+                short_labeled("File name", file),
+                short_labeled("Folder path", read_only(&f.folder))
+            ]
+            .spacing(8),
+        ),
+        card(
+            "Rename options",
+            row![
+                column![
+                    text(t!("Rename layout to match:").into_owned())
+                        .size(crate::ui::style::text::UI_LARGE),
+                    check(f.rename[0], "Sheet title", FieldId::RenameOption(0), true),
+                    row![
+                        Space::new().width(22),
+                        check(
+                            f.rename[1],
+                            "Prefix with sheet number",
+                            FieldId::RenameOption(1),
+                            f.rename[0]
+                        )
+                    ],
+                ]
+                .spacing(6)
+                .width(Fill),
+                column![
+                    text(t!("Rename drawing file to match:").into_owned())
+                        .size(crate::ui::style::text::UI_LARGE),
+                    check(f.rename[2], "Sheet title", FieldId::RenameOption(2), true),
+                    row![
+                        Space::new().width(22),
+                        check(
+                            f.rename[3],
+                            "Prefix with sheet number",
+                            FieldId::RenameOption(3),
+                            f.rename[2]
+                        )
+                    ],
+                ]
+                .spacing(6)
+                .width(Fill),
+            ]
+            .spacing(16),
+        ),
+    ]
+}
+
+/// The layouts of the picked drawings, ticked to become sheets.
+fn import_cards<'a>(f: &'a Form) -> Vec<Element<'a, Message>> {
+    let head = row![
+        Space::new().width(22),
+        text(t!("Layout name").into_owned())
+            .size(crate::ui::style::text::UI)
+            .width(Fill),
+        text(t!("Drawing").into_owned())
+            .size(crate::ui::style::text::UI)
+            .width(Fill),
+        text(t!("Status").into_owned())
+            .size(crate::ui::style::text::UI)
+            .width(Fill),
+    ]
+    .spacing(6);
+    let mut list = vec![head.into()];
+    for (k, r) in f.rows.iter().enumerate() {
+        list.push(import_row(k, r));
+    }
+    vec![card(
+        "Drawings",
+        column![
+            row![
+                text(t!("Select drawing files containing layouts").into_owned()).size(crate::ui::style::text::UI_LARGE).width(Fill),
+                button(text(t!("Browse for Drawings...").into_owned()).size(crate::ui::style::text::UI_LARGE))
+                    .on_press(msg(SheetSetMsg::BrowseDrawings))
+                    .style(button_style(false))
+                    .padding([5, 12]),
+            ]
+            .align_y(iced::Center),
+            text(t!("A layout can belong to only one sheet set. If a layout already belongs to a sheet set, you must create a copy of the layout to import it.").into_owned())
+                .size(crate::ui::style::text::UI)
+                .style(muted_style),
+            container(scrollable(iced::widget::Column::with_children(list).spacing(4)))
+                .padding(6)
+                .height(Length::Fixed(150.0))
+                .style(card_style),
+            check(f.prefix, "Prefix sheet titles with file name", FieldId::ImportPrefix, true),
+        ]
+        .spacing(8),
+    )]
+}
+
+/// A layout that can be imported, or why it cannot be.
+fn import_row<'a>(k: usize, r: &'a ImportRow) -> Element<'a, Message> {
+    let file = std::path::Path::new(&r.drawing)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let (label, warn) = if r.taken {
+        (
+            "This layout is already part of a sheet set - not available for import.",
+            true,
+        )
+    } else if r.warn {
+        (
+            "Warning: this layout may belong to another sheet set.",
+            true,
+        )
+    } else {
+        ("Available for import", false)
+    };
+    let status: Element<'a, Message> = text(t!(label).into_owned())
+        .size(crate::ui::style::text::UI_LARGE)
+        .style(move |t: &Theme| text::Style {
+            color: Some(if warn {
+                t.palette().warning.base.color
+            } else {
+                t.palette().success.base.color
+            }),
+        })
+        .into();
+    let enabled = !r.taken;
+    let cb = checkbox(r.on).size(14);
+    let cb: Element<'a, Message> = if enabled {
+        cb.on_toggle(move |v| msg(SheetSetMsg::Toggle(FieldId::ImportRow(k), v)))
+            .into()
+    } else {
+        cb.into()
+    };
+    let name = text(r.layout.clone())
+        .size(crate::ui::style::text::UI_LARGE)
+        .width(Fill);
+    let file = text(file)
+        .size(crate::ui::style::text::UI_LARGE)
+        .width(Fill);
+    row![
+        cb,
+        if enabled {
+            name
+        } else {
+            name.style(muted_style)
+        },
+        if enabled {
+            file
+        } else {
+            file.style(muted_style)
+        },
+        container(status).width(Fill)
+    ]
+    .spacing(6)
+    .align_y(iced::Center)
+    .into()
 }
 
 fn template_view<'a>(t: &'a TemplatePick) -> Element<'a, Message> {
@@ -2482,7 +2519,10 @@ impl SheetSetManager {
                     .iter()
                     .map(|c| {
                         let folder = db.resolve_file(c);
-                        let mut files: Vec<String> = std::fs::read_dir(&folder)
+                        let listed = crate::servers::allowed(&folder)
+                            .then(|| std::fs::read_dir(&folder).ok())
+                            .flatten();
+                        let mut files: Vec<String> = listed
                             .map(|d| {
                                 d.filter_map(|e| e.ok())
                                     .map(|e| e.file_name().to_string_lossy().to_string())
@@ -2526,12 +2566,17 @@ impl SheetSetManager {
                 .named("Layout")
                 .and_then(|l| l.prop("Relative_FileName"))
                 .zip(folder.as_deref());
-            let found = match relative {
-                Some((rel, folder)) => folder
-                    .join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR))
-                    .exists(),
-                None => path.exists(),
+            let named = match relative {
+                Some((rel, folder)) => folder.join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR)),
+                None => path.to_path_buf(),
             };
+            // Nothing is known of a sheet on a server that is not allowed.
+            if !crate::servers::allowed(&r.file_name)
+                || !crate::servers::allowed(&named.to_string_lossy())
+            {
+                continue;
+            }
+            let found = named.exists();
             let state = if !found {
                 Some(SheetStatus::Missing)
             } else if path.with_extension("dwl").exists() {

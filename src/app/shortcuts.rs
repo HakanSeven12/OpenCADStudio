@@ -1480,7 +1480,7 @@ mod cui_key_tests {
             app.automation_op(r#"{"op":"new"}"#);
             let _ = app.run_command_line("LINE 0,0 10,0 ");
             app.cui_changed();
-            let mut picked = |app: &mut OpenCADStudio| {
+            let picked = |app: &mut OpenCADStudio| {
                 let i = app.active_tab;
                 app.tabs[i].scene.session.deselect_all();
                 let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(

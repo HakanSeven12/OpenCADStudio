@@ -8,7 +8,7 @@ pub mod parametric_constraints;
 pub mod attached_graphics;
 pub mod raised;
 pub mod reference_only;
-pub mod text_halos;
+pub mod plugin_layers;
 pub mod annotative;
 pub mod table_fields;
 pub mod block_metadata;
@@ -209,6 +209,12 @@ impl SelectionSet {
     }
 }
 
+impl Default for SelectionSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Cells picked in one table: the cell the pick started from and the one it
 /// reaches (a Shift+click or a drag moves the second).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +235,20 @@ impl TableCellSelection {
         )
     }
 }
+
+/// What [`UndoRecording::into_recorded_images`] hands back: the before-images
+/// of the entities, objects and parametric constraints, the parameter table,
+/// and each reference designation, in that order.
+pub type RecordedImages = (
+    Vec<(Handle, Option<Arc<EntityType>>)>,
+    Vec<(Handle, Option<ObjectType>)>,
+    Vec<(
+        parametric_constraints::ParametricScope,
+        parametric_constraints::ParametricConstraintSet,
+    )>,
+    Option<named_parameters::ParameterTable>,
+    Vec<(Handle, bool)>,
+);
 
 /// While an entity-only undoable command runs, this captures the pre-mutation
 /// image of every entity the five mutation primitives (add / update / erase /
@@ -299,16 +319,7 @@ impl UndoRecording {
     /// removed, so there is no "didn't exist before" case there).
     pub fn into_recorded_images(
         mut self,
-    ) -> (
-        Vec<(Handle, Option<Arc<EntityType>>)>,
-        Vec<(Handle, Option<ObjectType>)>,
-        Vec<(
-            parametric_constraints::ParametricScope,
-            parametric_constraints::ParametricConstraintSet,
-        )>,
-        Option<named_parameters::ParameterTable>,
-        Vec<(Handle, bool)>,
-    ) {
+    ) -> RecordedImages {
         let entities = self
             .order
             .drain(..)
@@ -385,8 +396,14 @@ pub struct Visibility {
     /// only, never written to DWG/DXF (see [`raised`]).
     pub raised: raised::Raised,
     /// Layers whose texts plugins have drawn with a halo (API v113): in-memory
-    /// only, never written to DWG/DXF (see [`text_halos`]).
-    pub text_halos: text_halos::TextHalos,
+    /// only, never written to DWG/DXF (see [`plugin_layers`]).
+    pub text_halos: plugin_layers::PluginLayers,
+    /// Layers plugins hide on the Model tab alone (API v121): in-memory only,
+    /// never written to DWG/DXF.
+    pub model_hidden: plugin_layers::PluginLayers,
+    /// The layers the Model tab shows because of `model_hidden`, a layer walk
+    /// there counted in; `None` while no plugin hides one.
+    pub model_shown: Option<HashSet<Handle>>,
     /// Existing MTEXT replaced by an in-place editor draft.
     pub mtext_editor_hidden: Option<Handle>,
     /// During in-place block edit (REFEDIT), the handles of the entities being
@@ -410,7 +427,7 @@ pub struct EntityMarks<'a> {
     /// The graphics plugins show with objects.
     pub attached: Option<&'a attached_graphics::AttachedStore>,
     /// The layers whose texts have a halo.
-    pub text_halos: Option<&'a text_halos::HaloLayers>,
+    pub text_halos: Option<&'a plugin_layers::LayerNames>,
 }
 
 impl Visibility {
@@ -432,6 +449,8 @@ impl Visibility {
             attached_graphics: Default::default(),
             raised: Default::default(),
             text_halos: Default::default(),
+            model_hidden: Default::default(),
+            model_shown: None,
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,
@@ -441,6 +460,12 @@ impl Visibility {
             resolved_notes: Default::default(),
             hide_resolved_notes: false,
         }
+    }
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

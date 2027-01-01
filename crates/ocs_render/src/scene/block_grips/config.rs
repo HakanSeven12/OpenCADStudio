@@ -188,22 +188,26 @@ pub fn choices(doc: &Document, definition: Handle, parameter: Handle) -> Vec<usi
         .collect()
 }
 
-fn graph_mut(doc: &mut Document, graph: Handle) -> &mut BlockEvaluationGraph {
-    let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&graph).unwrap() else {
-        unreachable!()
+fn graph_mut(
+    doc: &mut Document,
+    graph: Handle,
+) -> Result<&mut BlockEvaluationGraph, &'static str> {
+    let Some(ObjectType::DynamicBlock(object)) = doc.objects.get_mut(&graph) else {
+        return Err("The authoring graph is unavailable.");
     };
     let DynamicBlockData::EvaluationGraph(graph) = &mut object.data else {
-        unreachable!()
+        return Err("The authoring graph is unavailable.");
     };
-    graph
+    Ok(graph)
 }
+
 fn link(
     doc: &mut Document,
     graph: Handle,
     source: i32,
     destination: i32,
 ) -> Result<(), &'static str> {
-    let graph = graph_mut(doc, graph);
+    let graph = graph_mut(doc, graph)?;
     let source = graph
         .nodes
         .iter()
@@ -267,35 +271,17 @@ fn component(
             }),
         )),
     );
-    authoring::append_single(doc, graph, slots, handle);
+    authoring::append_single(doc, graph, slots, handle)?;
     link(doc, graph, id, slots.eval)?;
     Ok(slots.eval)
 }
 
-/// None restores positions; Some changes the grip count. Commit only complete graphs.
-pub fn set(
-    doc: &mut Document,
-    definition: Handle,
-    parameter: Handle,
-    count: Option<usize>,
-) -> Result<bool, &'static str> {
-    let config = Config::read(doc, definition, parameter)?;
-    if [config.base, config.end]
-        .iter()
-        .any(|p| ![p.x, p.y, p.z].iter().all(|v| v.is_finite()))
-    {
-        return Err("The parameter has a non-finite default grip location.");
-    }
-    let positive = config
-        .ids
-        .iter()
-        .copied()
-        .filter(|id| *id > 0)
-        .collect::<std::collections::BTreeSet<_>>();
-    if positive.len() != config.ids.iter().filter(|id| **id > 0).count() {
-        return Err("The parameter has ambiguous grip roles.");
-    }
-    let graph = authoring::graph(doc, definition)?.unwrap();
+/// The grip each role of the parameter has now.
+fn present_grips(
+    doc: &Document,
+    graph: Handle,
+    config: &Config,
+) -> Result<[Option<Handle>; 4], &'static str> {
     let mut old = [None; 4];
     for (role, id) in config.ids.iter().enumerate().filter(|(_, id)| **id > 0) {
         let candidates = doc
@@ -315,52 +301,44 @@ pub fn set(
         }
         old[role] = Some(candidates[0]);
     }
-    let roles = if let Some(count) = count {
-        config
-            .roles(count)
-            .ok_or("This grip count is unavailable for the selected parameter.")?
-    } else {
-        old.iter()
-            .enumerate()
-            .filter_map(|(role, handle)| handle.map(|_| role))
-            .collect()
-    };
-    let mut staged = doc.clone();
-    let repaired = if config.kind == Kind::Table {
-        crate::scene::block_properties_table::repair_grip_graph(&mut staged, definition, parameter)?
-    } else {
-        false
-    };
-    if count.is_some()
-        && roles.iter().all(|role| old[*role].is_some())
-        && old.iter().flatten().count() == roles.len()
-    {
-        if repaired {
-            *doc = staged;
-        }
-        return Ok(repaired);
+    Ok(old)
+}
+
+/// Put the grips back on the points the parameter defines. Returns whether one
+/// was moved off its point.
+fn restore_locations(
+    staged: &mut Document,
+    config: &Config,
+    old: &[Option<Handle>; 4],
+) -> Result<bool, &'static str> {
+    let mut changed = false;
+    for (role, handle) in old.iter().enumerate() {
+        let Some(handle) = handle else {
+            continue;
+        };
+        let Some(ObjectType::DynamicBlock(object)) = staged.objects.get_mut(handle) else {
+            return Err("The parameter has an unavailable or ambiguous grip.");
+        };
+        let grip = super::grip_mut(&mut object.data)
+            .ok_or("The parameter has an unavailable or ambiguous grip.")?;
+        let at = config.point(role);
+        changed |= grip.location != at;
+        grip.location = at;
     }
-    if count.is_none() {
-        let mut changed = repaired;
-        for role in roles {
-            let ObjectType::DynamicBlock(object) =
-                staged.objects.get_mut(&old[role].unwrap()).unwrap()
-            else {
-                unreachable!()
-            };
-            let grip = super::grip_mut(&mut object.data).unwrap();
-            let at = config.point(role);
-            changed |= grip.location != at;
-            grip.location = at;
-        }
-        if changed {
-            *doc = staged;
-        }
-        return Ok(changed);
-    }
+    Ok(changed)
+}
+
+/// Take the grips outside `roles` and their nodes out of the graph.
+fn remove_grips(
+    staged: &mut Document,
+    graph: Handle,
+    parameter: Handle,
+    old: &[Option<Handle>; 4],
+    roles: &[usize],
+) -> Result<Vec<Handle>, &'static str> {
     // Validate adjacency before removing nodes; unrelated action dependencies survive.
     {
-        let graph = graph_mut(&mut staged, graph);
+        let graph = graph_mut(staged, graph)?;
         if graph
             .nodes
             .iter()
@@ -369,7 +347,7 @@ pub fn set(
             return Err("The authoring graph has invalid adjacency links.");
         }
     }
-    let parameter_node = graph_mut(&mut staged, graph)
+    let parameter_node = graph_mut(staged, graph)?
         .nodes
         .iter()
         .find(|n| n.expression == parameter)
@@ -379,10 +357,12 @@ pub fn set(
     for (_, handle) in old
         .iter()
         .enumerate()
-        .filter(|(role, handle)| handle.is_some() && !roles.contains(role))
+        .filter(|(role, _)| !roles.contains(role))
     {
-        let handle = handle.unwrap();
-        let g = graph_mut(&mut staged, graph);
+        let Some(handle) = *handle else {
+            continue;
+        };
+        let g = graph_mut(staged, graph)?;
         let node = g
             .nodes
             .iter()
@@ -408,100 +388,100 @@ pub fn set(
         staged.objects.remove(&handle);
         removed.push(handle);
     }
-    let mut ids = [0; 4];
+    Ok(removed)
+}
+
+/// Author the grip of one role. Returns its node id.
+fn add_grip(
+    staged: &mut Document,
+    definition: Handle,
+    graph: Handle,
+    config: &Config,
+    role: usize,
+) -> Result<i32, &'static str> {
     let (class, cpp) = config.class();
-    let classes = [
-        (class, cpp, 55),
-        ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 20),
-    ];
-    let missing = classes
-        .into_iter()
-        .filter(|(name, ..)| staged.classes.get_by_name(name).is_none())
-        .collect::<Vec<_>>();
-    if roles.iter().any(|role| old[*role].is_none()) {
-        authoring::register_classes(&mut staged, &missing);
-    }
-    for role in roles {
-        if let Some(handle) = old[role] {
-            let ObjectType::DynamicBlock(object) = &staged.objects[&handle] else {
-                unreachable!()
-            };
-            ids[role] = super::grip(&object.data).unwrap().element.eval.node_id;
-            continue;
-        }
-        let axes = config.axes(role);
-        let x = component(&mut staged, definition, graph, config.id, axes[0])?;
-        let y = component(&mut staged, definition, graph, config.id, axes[1])?;
-        let flip = if config.kind == Kind::Flip {
-            component(&mut staged, definition, graph, config.id, "UpdatedFlip")?
-        } else {
-            0
-        };
-        let (_, slots) = authoring::prepare(&mut staged, definition)?;
-        let handle = staged.allocate_handle();
-        let native = BlockGrip {
-            element: BlockElement {
-                eval: expression(slots.eval, NO_VALUE, BlockEvalValue::None),
-                name: ["Base Grip", "End Grip", "X Grip", "Y Grip"][role].into(),
-                major: MAJOR,
-                minor: MINOR,
-                ..Default::default()
-            },
-            flags_91: x,
-            flags_92: y,
-            location: config.point(role),
-            insert_cycling: !matches!(
-                config.kind,
-                Kind::Rotation | Kind::Flip | Kind::Lookup | Kind::Table | Kind::Visibility
-            ),
-            insert_cycling_weight: -1,
-        };
-        let data = match config.kind {
-            Kind::Point | Kind::XY => DynamicBlockData::XYGrip(native),
-            Kind::Linear | Kind::Alignment => {
-                let oriented = BlockOrientedGrip {
-                    grip: native,
-                    orientation: if config.kind == Kind::Linear && role == 0 {
-                        config.base - config.end
-                    } else {
-                        config.end - config.base
-                    },
-                };
-                if config.kind == Kind::Linear {
-                    DynamicBlockData::LinearGrip(Box::new(oriented))
-                } else {
-                    DynamicBlockData::AlignmentGrip(Box::new(oriented))
-                }
-            }
-            Kind::Polar => DynamicBlockData::PolarGrip(native),
-            Kind::Rotation => DynamicBlockData::RotationGrip(native),
-            Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
+    let axes = config.axes(role);
+    let x = component(staged, definition, graph, config.id, axes[0])?;
+    let y = component(staged, definition, graph, config.id, axes[1])?;
+    let flip = if config.kind == Kind::Flip {
+        component(staged, definition, graph, config.id, "UpdatedFlip")?
+    } else {
+        0
+    };
+    let (_, slots) = authoring::prepare(staged, definition)?;
+    let handle = staged.allocate_handle();
+    let native = BlockGrip {
+        element: BlockElement {
+            eval: expression(slots.eval, NO_VALUE, BlockEvalValue::None),
+            name: ["Base Grip", "End Grip", "X Grip", "Y Grip"][role].into(),
+            major: MAJOR,
+            minor: MINOR,
+            ..Default::default()
+        },
+        flags_91: x,
+        flags_92: y,
+        location: config.point(role),
+        insert_cycling: !matches!(
+            config.kind,
+            Kind::Rotation | Kind::Flip | Kind::Lookup | Kind::Table | Kind::Visibility
+        ),
+        insert_cycling_weight: -1,
+    };
+    let data = match config.kind {
+        Kind::Point | Kind::XY => DynamicBlockData::XYGrip(native),
+        Kind::Linear | Kind::Alignment => {
+            let oriented = BlockOrientedGrip {
                 grip: native,
-                combined_state: flip,
-                orientation: config.end - config.base,
-            })),
-            Kind::Lookup => DynamicBlockData::LookupGrip(native),
-            Kind::Table => DynamicBlockData::PropertiesTableGrip(native),
-            Kind::Visibility => DynamicBlockData::VisibilityGrip(native),
-        };
-        staged.objects.insert(
-            handle,
-            ObjectType::DynamicBlock(dynamic(handle, graph, class, cpp, data)),
-        );
-        authoring::append_single(&mut staged, graph, slots, handle);
-        link(&mut staged, graph, slots.eval, config.id)?;
-        ids[role] = slots.eval;
-    }
+                orientation: if config.kind == Kind::Linear && role == 0 {
+                    config.base - config.end
+                } else {
+                    config.end - config.base
+                },
+            };
+            if config.kind == Kind::Linear {
+                DynamicBlockData::LinearGrip(Box::new(oriented))
+            } else {
+                DynamicBlockData::AlignmentGrip(Box::new(oriented))
+            }
+        }
+        Kind::Polar => DynamicBlockData::PolarGrip(native),
+        Kind::Rotation => DynamicBlockData::RotationGrip(native),
+        Kind::Flip => DynamicBlockData::FlipGrip(Box::new(BlockFlipGrip {
+            grip: native,
+            combined_state: flip,
+            orientation: config.end - config.base,
+        })),
+        Kind::Lookup => DynamicBlockData::LookupGrip(native),
+        Kind::Table => DynamicBlockData::PropertiesTableGrip(native),
+        Kind::Visibility => DynamicBlockData::VisibilityGrip(native),
+    };
+    staged.objects.insert(
+        handle,
+        ObjectType::DynamicBlock(dynamic(handle, graph, class, cpp, data)),
+    );
+    authoring::append_single(staged, graph, slots, handle)?;
+    link(staged, graph, slots.eval, config.id)?;
+    Ok(slots.eval)
+}
+
+/// Name the grips' node ids on the parameter and in its property connections.
+fn bind_grips(
+    staged: &mut Document,
+    parameter: Handle,
+    config: &Config,
+    ids: [i32; 4],
+) -> Result<(), &'static str> {
     if config.kind == Kind::Visibility {
-        let ObjectType::BlockVisibilityParameter(native) = &staged.objects[&parameter] else {
-            unreachable!()
+        let Some(ObjectType::BlockVisibilityParameter(native)) = staged.objects.get(&parameter)
+        else {
+            return Err("The parameter node is unavailable.");
         };
         let mut native = native.clone();
         native.property_info_count = ids[0];
-        crate::scene::block_visibility::store(&mut staged, *(native));
+        crate::scene::block_visibility::store(staged, *(native));
     } else {
-        let ObjectType::DynamicBlock(object) = staged.objects.get_mut(&parameter).unwrap() else {
-            unreachable!()
+        let Some(ObjectType::DynamicBlock(object)) = staged.objects.get_mut(&parameter) else {
+            return Err("The parameter node is unavailable.");
         };
         if let Some(native) = two_mut(&mut object.data) {
             native.property_states = ids;
@@ -566,6 +546,11 @@ pub fn set(
             }
         }
     }
+    Ok(())
+}
+
+/// Drop removed grips from the visibility states that list them.
+fn forget_grips(staged: &mut Document, removed: &[Handle]) {
     let visibility = staged
         .block_visibility_params
         .values()
@@ -585,10 +570,100 @@ pub fn set(
                 .visible_params
                 .retain(|handle| !removed.contains(handle));
         }
-        crate::scene::block_visibility::store(&mut staged, native);
+        crate::scene::block_visibility::store(staged, native);
     }
+}
+
+/// None restores positions; Some changes the grip count. Commit only complete graphs.
+pub fn set(
+    doc: &mut Document,
+    definition: Handle,
+    parameter: Handle,
+    count: Option<usize>,
+) -> Result<bool, &'static str> {
+    let config = Config::read(doc, definition, parameter)?;
+    if [config.base, config.end]
+        .iter()
+        .any(|p| ![p.x, p.y, p.z].iter().all(|v| v.is_finite()))
+    {
+        return Err("The parameter has a non-finite default grip location.");
+    }
+    let positive = config
+        .ids
+        .iter()
+        .copied()
+        .filter(|id| *id > 0)
+        .collect::<std::collections::BTreeSet<_>>();
+    if positive.len() != config.ids.iter().filter(|id| **id > 0).count() {
+        return Err("The parameter has ambiguous grip roles.");
+    }
+    let graph = authoring::graph(doc, definition)?.ok_or("The authoring graph is unavailable.")?;
+    let old = present_grips(doc, graph, &config)?;
+    let roles = if let Some(count) = count {
+        config
+            .roles(count)
+            .ok_or("This grip count is unavailable for the selected parameter.")?
+    } else {
+        old.iter()
+            .enumerate()
+            .filter_map(|(role, handle)| handle.map(|_| role))
+            .collect()
+    };
+    let mut staged = doc.clone();
+    let repaired = if config.kind == Kind::Table {
+        crate::scene::block_properties_table::repair_grip_graph(&mut staged, definition, parameter)?
+    } else {
+        false
+    };
+    if count.is_some()
+        && roles.iter().all(|role| old[*role].is_some())
+        && old.iter().flatten().count() == roles.len()
+    {
+        if repaired {
+            *doc = staged;
+        }
+        return Ok(repaired);
+    }
+    if count.is_none() {
+        let changed = restore_locations(&mut staged, &config, &old)? | repaired;
+        if changed {
+            *doc = staged;
+        }
+        return Ok(changed);
+    }
+    let removed = remove_grips(&mut staged, graph, parameter, &old, &roles)?;
+    let mut ids = [0; 4];
+    let (class, cpp) = config.class();
+    let classes = [
+        (class, cpp, 55),
+        ("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 20),
+    ];
+    let missing = classes
+        .into_iter()
+        .filter(|(name, ..)| staged.classes.get_by_name(name).is_none())
+        .collect::<Vec<_>>();
+    if roles.iter().any(|role| old[*role].is_none()) {
+        authoring::register_classes(&mut staged, &missing);
+    }
+    for role in roles {
+        if let Some(handle) = old[role] {
+            let grip = match staged.objects.get(&handle) {
+                Some(ObjectType::DynamicBlock(object)) => super::grip(&object.data),
+                _ => None,
+            };
+            ids[role] = grip
+                .ok_or("The parameter has an unavailable or ambiguous grip.")?
+                .element
+                .eval
+                .node_id;
+            continue;
+        }
+        ids[role] = add_grip(&mut staged, definition, graph, &config, role)?;
+    }
+    bind_grips(&mut staged, parameter, &config, ids)?;
+    forget_grips(&mut staged, &removed);
     authoring::graph(&staged, definition)?;
-    let g = graph_mut(&mut staged, graph);
+    let g = graph_mut(&mut staged, graph)?;
     if g.nodes
         .iter()
         .any(|node| !authoring::graph::valid_lists(g, node.id))
@@ -637,7 +712,7 @@ pub fn locations(
     parameter: Handle,
 ) -> Result<Vec<NativeGrip>, &'static str> {
     let config = Config::read(doc, definition, parameter)?;
-    let graph = authoring::graph(doc, definition)?.unwrap();
+    let graph = authoring::graph(doc, definition)?.ok_or("The authoring graph is unavailable.")?;
     let mut result = Vec::new();
     for (role, id) in config.ids.iter().enumerate().filter(|(_, id)| **id > 0) {
         let candidates = doc
@@ -711,10 +786,13 @@ pub fn set_location(
     if grip.point == point {
         return Ok(false);
     }
-    let ObjectType::DynamicBlock(object) = doc.objects.get_mut(&grip.handle).unwrap() else {
-        unreachable!()
+    let native = match doc.objects.get_mut(&grip.handle) {
+        Some(ObjectType::DynamicBlock(object)) => super::grip_mut(&mut object.data),
+        _ => None,
     };
-    super::grip_mut(&mut object.data).unwrap().location = point;
+    native
+        .ok_or("The selected native grip is unavailable.")?
+        .location = point;
     Ok(true)
 }
 
@@ -923,7 +1001,7 @@ mod tests {
         let (mut doc, definition, parameter) = fixture(6);
         let native = locations(&doc, definition, parameter).unwrap().remove(0);
         let graph_handle = authoring::graph(&doc, definition).unwrap().unwrap();
-        let graph = graph_mut(&mut doc, graph_handle);
+        let graph = graph_mut(&mut doc, graph_handle).unwrap();
         let node = graph
             .nodes
             .iter()
@@ -1132,16 +1210,18 @@ mod tests {
     fn block_grip_counts_reloaded_two_grip_linear_parameter_cycles_and_roundtrips() {
         let (mut doc, definition, parameter) = fixture(1);
         let target = doc.block_records.get("GRIPS").unwrap().entity_handles[0];
-        actions::create_with_options(
+        actions::create_with_frame_points(
             &mut doc,
             definition,
             actions::Kind::Move,
             parameter,
             Some(actions::XyKeyPoint::Base),
             &[target],
-            glam::DVec3::ZERO,
-            None,
-            None,
+            actions::ActionPlace {
+                location: glam::DVec3::ZERO,
+                frame: None,
+                array_offsets: None,
+            },
         )
         .unwrap();
         set(&mut doc, definition, parameter, Some(2)).unwrap();
@@ -1225,7 +1305,7 @@ mod tests {
         let grip = native_grips(&linked, definition, parameter)[0];
         let action = actions::actions(&linked, definition)[0].0;
         let graph_handle = authoring::graph(&linked, definition).unwrap().unwrap();
-        let graph = graph_mut(&mut linked, graph_handle);
+        let graph = graph_mut(&mut linked, graph_handle).unwrap();
         let a = graph
             .nodes
             .iter()

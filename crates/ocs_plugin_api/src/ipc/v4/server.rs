@@ -19,6 +19,7 @@ const DEFAULT_NOTIFY_RATE_LIMIT: f64 = 1000.0;
 const DROP_LOG_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A frame delivered from the V4 reader thread to the host main thread.
+#[allow(clippy::large_enum_variant)] // reason: public plugin interface
 pub enum HostIncoming {
     Response {
         id: u64,

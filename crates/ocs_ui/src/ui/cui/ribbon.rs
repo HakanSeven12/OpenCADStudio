@@ -262,7 +262,7 @@ pub struct SplitDef {
 /// A line of a split button's list: a tool, or a separator.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SplitEntry {
-    Tool(Tool),
+    Tool(Box<Tool>),
     Separator,
 }
 
@@ -274,7 +274,7 @@ impl SplitDef {
             if self.breaks.contains(&index) {
                 out.push(SplitEntry::Separator);
             }
-            out.push(SplitEntry::Tool(tool.clone()));
+            out.push(SplitEntry::Tool(Box::new(tool.clone())));
         }
         if self.breaks.contains(&self.tools.len()) {
             out.push(SplitEntry::Separator);
@@ -288,7 +288,7 @@ impl SplitDef {
         self.breaks.clear();
         for entry in entries {
             match entry {
-                SplitEntry::Tool(tool) => self.tools.push(tool),
+                SplitEntry::Tool(tool) => self.tools.push(*tool),
                 SplitEntry::Separator => {
                     if !self.breaks.contains(&self.tools.len()) {
                         self.breaks.push(self.tools.len());

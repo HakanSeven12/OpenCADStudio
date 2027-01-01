@@ -389,28 +389,36 @@ impl super::OpenCADStudio {
         );
     }
 
-    pub(super) fn solid_edit(&mut self, request: SolidEditRequest) -> Task<Message> {
-        let i = self.active_tab;
-        let handle = request.handle;
-        if self.reject_locked_edit(i, handle) {
-            return Task::none();
-        }
-        let Some(source) = self.tabs[i].scene.session.document.get_entity(handle).cloned() else {
-            return Task::none();
-        };
+    /// The solid `handle` with its body and colours, or a message why not.
+    fn solid_to_edit(&mut self, i: usize, handle: Handle) -> Option<(EntityType, Painted)> {
+        let source = self.tabs[i].scene.session.document.get_entity(handle).cloned()?;
         if !matches!(source, EntityType::Solid3D(_)) {
             self.command_line
                 .push_error(crate::t!("Select a 3D solid.").as_ref());
-            return Task::none();
+            return None;
         }
         let solid = acis_of(&source).and_then(painted).or_else(|| {
             self.tabs[i].scene.restore_solid_models(&[handle]);
             let body = self.tabs[i].scene.models.solid_models.get(&handle)?.clone();
             Some(Painted { body, faces: HashMap::new(), edges: HashMap::new() })
         });
-        let Some(Painted { body, mut faces, mut edges }) = solid else {
+        let Some(solid) = solid else {
             self.command_line
                 .push_error(crate::t!("The solid geometry could not be restored.").as_ref());
+            return None;
+        };
+        Some((source, solid))
+    }
+
+    pub(super) fn solid_edit(&mut self, request: SolidEditRequest) -> Task<Message> {
+        let i = self.active_tab;
+        let handle = request.handle;
+        if self.reject_locked_edit(i, handle) {
+            return Task::none();
+        }
+        let Some((source, Painted { body, mut faces, mut edges })) =
+            self.solid_to_edit(i, handle)
+        else {
             return Task::none();
         };
         let unresolved = |app: &mut Self| {
@@ -531,35 +539,20 @@ impl super::OpenCADStudio {
                 let Some(picked) = picked_edges(&body, &request.picks) else {
                     return unresolved(self);
                 };
-                let entities =
-                    edge_entities(&body, &picked, &edges, &fresh_common(source.common()), *to - *from);
-                self.push_undo_snapshot(i, "SOLIDEDIT");
-                let count = self.commit_new_curves(entities);
-                self.command_line
-                    .push_output(crate::tf!("SOLIDEDIT: copied {count} edge(s).").as_ref());
-                return Task::none();
+                return self.copy_edges(&source, &body, &picked, &edges, *to - *from);
             }
             SolidEditAction::Separate => {
-                return self.separate_solid(handle, &source, &body, &faces, &edges);
+                return self.separate_solid(handle, &source, &Painted { body, faces, edges });
             }
             SolidEditAction::Check => {
-                let problems = model::check(&body);
-                if problems.is_empty() {
-                    self.command_line
-                        .push_output(crate::t!("This object is a valid solid.").as_ref());
-                } else {
-                    self.command_line.push_output(
-                        crate::tf!("This object is not a valid solid: {}.", problems.join("; "))
-                            .as_ref(),
-                    );
-                }
-                return Task::none();
+                return self.report_solid_check(&body);
             }
         };
         let Some(result) = edited else {
             return failed(self);
         };
-        if self.replace_solid_body(i, handle, source, &body, &result, &faces, &edges) {
+        let before = Painted { body, faces, edges };
+        if self.replace_solid_body(i, handle, source, &before, &result) {
             self.command_line
                 .push_output(crate::t!("SOLIDEDIT: solid updated.").as_ref());
         }
@@ -573,17 +566,15 @@ impl super::OpenCADStudio {
         i: usize,
         handle: Handle,
         mut source: EntityType,
-        before: &Brep,
+        before: &Painted,
         result: &Brep,
-        faces: &FaceColors,
-        edges: &EdgeColors,
     ) -> bool {
         let Some(mut document) = crate::scene::convert::acis_export::solid_to_sat(result) else {
             self.command_line
                 .push_error(crate::t!("The result could not be encoded as ACIS.").as_ref());
             return false;
         };
-        let (faces, edges) = carried(before, result, faces, edges);
+        let (faces, edges) = carried(&before.body, result, &before.faces, &before.edges);
         paint(&mut document, result, &faces, &edges);
         if self.tabs[i]
             .scene
@@ -685,7 +676,8 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         };
-        if !self.replace_solid_body(i, handle, source.clone(), &body, &result, &faces, &edges) {
+        let before = Painted { body, faces, edges };
+        if !self.replace_solid_body(i, handle, source.clone(), &before, &result) {
             return Task::none();
         }
         if delete_tool {
@@ -693,6 +685,39 @@ impl super::OpenCADStudio {
         }
         self.command_line
             .push_output(crate::t!("IMPRINT: the object was imprinted on the solid.").as_ref());
+        Task::none()
+    }
+
+    fn copy_edges(
+        &mut self,
+        source: &EntityType,
+        body: &Brep,
+        picked: &[u32],
+        colors: &EdgeColors,
+        shift: DVec3,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        let entities =
+            edge_entities(body, picked, colors, &fresh_common(source.common()), shift);
+        self.push_undo_snapshot(i, "SOLIDEDIT");
+        let count = self.commit_new_curves(entities);
+        self.command_line
+            .push_output(crate::tf!("SOLIDEDIT: copied {count} edge(s).").as_ref());
+        Task::none()
+    }
+
+    /// Tell whether `body` is a valid solid.
+    fn report_solid_check(&mut self, body: &Brep) -> Task<Message> {
+        let problems = model::check(body);
+        if problems.is_empty() {
+            self.command_line
+                .push_output(crate::t!("This object is a valid solid.").as_ref());
+        } else {
+            self.command_line.push_output(
+                crate::tf!("This object is not a valid solid: {}.", problems.join("; "))
+                    .as_ref(),
+            );
+        }
         Task::none()
     }
 
@@ -749,11 +774,10 @@ impl super::OpenCADStudio {
         &mut self,
         handle: Handle,
         source: &EntityType,
-        body: &Brep,
-        faces: &FaceColors,
-        edges: &EdgeColors,
+        before: &Painted,
     ) -> Task<Message> {
         let i = self.active_tab;
+        let Painted { body, faces, edges } = before;
         let pieces = model::separated(body);
         if pieces.len() < 2 {
             self.command_line.push_output(
@@ -761,14 +785,13 @@ impl super::OpenCADStudio {
             );
             return Task::none();
         }
-        let mut pieces = pieces.into_iter();
-        let first = pieces.next().expect("two pieces");
-        if !self.replace_solid_body(i, handle, source.clone(), body, &first, faces, edges) {
+        let (first, others) = (&pieces[0], &pieces[1..]);
+        if !self.replace_solid_body(i, handle, source.clone(), before, first) {
             return Task::none();
         }
         let mut count = 1;
-        for piece in pieces {
-            if self.add_painted_solid(i, source.common(), body, &piece, faces, edges).is_some() {
+        for piece in others {
+            if self.add_painted_solid(i, source.common(), body, piece, faces, edges).is_some() {
                 count += 1;
             }
         }

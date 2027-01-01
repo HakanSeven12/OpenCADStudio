@@ -560,8 +560,11 @@ fn sheet_spline(sheet: &Brep) -> Result<r::Surface, String> {
     Ok(face.parameters().clone())
 }
 
+/// Knots along u and v, and the homogeneous net.
+type SplineNet = (Vec<f64>, Vec<f64>, Vec<Vec<[f64; 4]>>);
+
 /// A spline surface's knots and homogeneous net, row by row.
-fn spline_net(surface: &r::Surface) -> Result<(Vec<f64>, Vec<f64>, Vec<Vec<[f64; 4]>>), String> {
+fn spline_net(surface: &r::Surface) -> Result<SplineNet, String> {
     match surface {
         r::Surface::Spline { u_knots, v_knots, points } => Ok((
             u_knots.clone(),
@@ -574,7 +577,7 @@ fn spline_net(surface: &r::Surface) -> Result<(Vec<f64>, Vec<f64>, Vec<Vec<[f64;
 }
 
 /// A whole NURBS surface as a one-face sheet bounded by its four boundary curves.
-fn spline_sheet(surface: r::Surface) -> Result<Brep, String> {
+pub(crate) fn spline_sheet(surface: r::Surface) -> Result<Brep, String> {
     let (u_knots, v_knots, net) = spline_net(&surface)?;
     let rows = net.len();
     let cols = net.first().map_or(0, Vec::len);
@@ -675,7 +678,7 @@ pub fn add_control_row(sheet: &Brep, point: [f64; 3], along_v: bool) -> Result<B
         let mut columns: Vec<Vec<[f64; 4]>> = Vec::with_capacity(cols);
         let mut knots = u_knots.clone();
         for j in 0..cols {
-            let column: Vec<[f64; 4]> = (0..rows).map(|i| net[i][j]).collect();
+            let column: Vec<[f64; 4]> = net.iter().map(|row| row[j]).collect();
             let (c, k) = insert_knot(&column, &u_knots, degree, u);
             columns.push(c);
             knots = k;

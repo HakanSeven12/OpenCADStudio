@@ -287,6 +287,22 @@ fn ask_maximized(id: iced::window::Id) -> Task<Message> {
     })
 }
 
+/// Sends `toggle`, which maximizes or restores window `id`. On macOS a window
+/// in full screen ignores the double click, as in other apps: winit would keep
+/// the change and apply it when the window leaves full screen.
+fn maximize_on_double_click(id: iced::window::Id, toggle: Message) -> Task<Message> {
+    if !cfg!(target_os = "macos") {
+        return Task::done(toggle);
+    }
+    iced::window::mode(id).then(move |mode| {
+        if mode == iced::window::Mode::Fullscreen {
+            Task::none()
+        } else {
+            Task::done(toggle.clone())
+        }
+    })
+}
+
 // ── title_bar ──
 // The app's own title bar over the ribbon: moving, maximizing, minimizing and closing the main window, and resizing it from its edges.
 
@@ -314,7 +330,9 @@ impl OpenCADStudio {
             TitleBarMsg::DoubleClick => {
                 self.windows.title_bar_pressed = false;
                 match crate::ui::title_bar::double_click() {
-                    DoubleClick::Maximize => self.on_title_bar(TitleBarMsg::ToggleMaximize),
+                    DoubleClick::Maximize => {
+                        maximize_on_double_click(id, Message::TitleBar(TitleBarMsg::ToggleMaximize))
+                    }
                     DoubleClick::Minimize => iced::window::minimize(id, true),
                     DoubleClick::Nothing => Task::none(),
                 }
@@ -403,9 +421,10 @@ impl OpenCADStudio {
                     w.title_bar_pressed = false;
                 }
                 match crate::ui::title_bar::double_click() {
-                    DoubleClick::Maximize => {
-                        self.on_doc_window_title_bar(tab_id, TitleBarMsg::ToggleMaximize)
-                    }
+                    DoubleClick::Maximize => maximize_on_double_click(
+                        id,
+                        Message::DocWindowTitleBar(tab_id, TitleBarMsg::ToggleMaximize),
+                    ),
                     DoubleClick::Minimize => iced::window::minimize(id, true),
                     DoubleClick::Nothing => Task::none(),
                 }

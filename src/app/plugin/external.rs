@@ -792,6 +792,7 @@ pub(crate) fn parse_plugin_toml(text: &str) -> Option<ExternalPlugin> {
     let mut ribbon_order: i32 = 0;
     let mut command_prefixes: Vec<String> = Vec::new();
     let mut default_save_format: Option<String> = None;
+    let mut shortcuts = BTreeMap::new();
     let mut section = None;
 
     for raw in text.lines() {
@@ -801,6 +802,10 @@ pub(crate) fn parse_plugin_toml(text: &str) -> Option<ExternalPlugin> {
         }
         if let Some(header) = line.strip_prefix('[') {
             section = header.find(']').map(|end| header[..end].trim());
+            continue;
+        }
+        if section == Some("shortcuts") {
+            shortcuts.extend(crate::app::shortcuts::plugin_shortcut(line));
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
@@ -859,6 +864,7 @@ pub(crate) fn parse_plugin_toml(text: &str) -> Option<ExternalPlugin> {
         ribbon_order,
         command_prefixes,
         default_save_format,
+        shortcuts,
         dir: PathBuf::new(),
         bundled: false,
         lib_present: false,
@@ -1933,6 +1939,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             default_save_format: None,
+            shortcuts: Default::default(),
             dir: dir.0.clone(),
             lib_present: true,
             bundled: false,
@@ -2037,6 +2044,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             default_save_format: None,
+            shortcuts: Default::default(),
             dir: pkg_dir.clone(),
             bundled: true,
             lib_present: true,
@@ -2079,6 +2087,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             default_save_format: None,
+            shortcuts: Default::default(),
             dir: pkg_dir.clone(),
             bundled: false,
             lib_present: true,
@@ -2182,6 +2191,7 @@ acadrust_source = "git+https://github.com/HakanSeven12/opencadcodec.git?rev=0908
             ribbon_order: 0,
             command_prefixes: Vec::new(),
             default_save_format: None,
+            shortcuts: Default::default(),
             dir: pkg_dir,
             bundled: false,
             lib_present: true,

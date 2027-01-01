@@ -836,6 +836,8 @@ pub(crate) struct PluginUi {
     /// `external_plugins` — compatible, with a library, dlopen'd at startup).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) loaded_plugin_ids: rustc_hash::FxHashSet<String>,
+    /// The plugin each plugin tab of the ribbon belongs to, by the tab's id.
+    pub(super) tab_owners: rustc_hash::FxHashMap<&'static str, String>,
     /// Installable release tags fetched per linked repo (for the dropdown).
     pub(super) repo_release_tags: rustc_hash::FxHashMap<String, Vec<crate::plugin::external::ReleaseInfo>>,
     /// The release tag currently selected per linked repo.

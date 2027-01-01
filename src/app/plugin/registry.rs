@@ -32,6 +32,30 @@ pub fn ribbon_modules_enabled(disabled: &rustc_hash::FxHashSet<String>) -> Vec<B
     tabs
 }
 
+/// The id of the plugin behind each ribbon tab of the loaded plugins not in
+/// `disabled`, by the tab's id.
+pub(crate) fn plugin_tab_owners(
+    disabled: &rustc_hash::FxHashSet<String>,
+) -> rustc_hash::FxHashMap<&'static str, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let plugins = crate::plugin::external::with_manager(|manager| {
+            manager.plugin_modules(|id| disabled.contains(id))
+        });
+        plugins
+            .iter()
+            .flat_map(|(process, modules)| {
+                modules.iter().map(|module| (module.id(), process.id().to_string()))
+            })
+            .collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = disabled;
+        Default::default()
+    }
+}
+
 /// The tools of each loaded plugin whose id is **not** in `disabled`, for
 /// the Customize window: those on its ribbon tabs, then its declared
 /// commands without a button. A plugin without tools is left out.

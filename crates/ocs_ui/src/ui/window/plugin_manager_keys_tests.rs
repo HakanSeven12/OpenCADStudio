@@ -21,6 +21,7 @@ fn installed(id: &str, repository: Option<&str>, api_version: u32) -> ExternalPl
         ribbon_order: 0,
         command_prefixes: Vec::new(),
         default_save_format: None,
+        shortcuts: Default::default(),
         dir: std::path::PathBuf::new(),
         bundled: false,
         lib_present: true,

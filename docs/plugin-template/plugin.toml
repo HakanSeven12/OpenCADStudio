@@ -24,3 +24,8 @@ xdata_apps = ["MYPLUGIN_RECORD"]
 # Optional: the format new drawings are first saved in until the user picks one
 # in Options, by its name in the Save As list.
 # default_save_format = "DWG 2018"
+
+# Optional: function keys that run a command while the plugin's ribbon tab is
+# shown. Keys that OCS or the user has in the key table stay as they are.
+# [shortcuts]
+# "Shift+F1" = "MP_HELLO"

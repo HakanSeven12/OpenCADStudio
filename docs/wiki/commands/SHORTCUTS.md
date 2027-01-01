@@ -25,4 +25,5 @@ You can also manage shortcuts without the page:
 - A key in your customization file wins over the key OCS comes with, also for keys such as F3, Ctrl+S and Delete. When you take it out of the file, the key does again what it did. A key you changed in your settings stays.
 - To take your shortcuts to another computer, use [`CUIEXPORT`](CUIEXPORT-Command) and [`CUIIMPORT`](CUIIMPORT-Command).
 - A key follows your own command when you rename it, and goes when you delete it.
+- A plugin can have function keys of its own, such as Shift+F1, that work while its ribbon tab is shown. Keys on this page come first: give such a key a command here, and it runs that command on every tab.
 - The page is also reachable from the Options dialog.

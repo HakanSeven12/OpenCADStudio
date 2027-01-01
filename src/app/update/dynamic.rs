@@ -211,7 +211,13 @@ impl OpenCADStudio {
             .iter()
             .map(|f| f.component)
             .collect();
+        // Preserve the usual coordinate, tracking and comma-entry modes.
+        // Only a polar continuation needs the offset chord dimension.
+        let continuing = self.tabs[i].active_cmd.as_ref().is_some_and(|c| c.name() == "ARC_CONT");
         self.tabs[i].dyn_guide = match comps.as_slice() {
+            [DynComponent::Distance, DynComponent::Angle] if continuing => {
+                crate::command::DynGuide::ArcContinuation
+            }
             [DynComponent::Distance, DynComponent::Angle] | [DynComponent::Angle] => {
                 crate::command::DynGuide::Polar
             }
@@ -219,7 +225,12 @@ impl OpenCADStudio {
             _ => crate::command::DynGuide::None,
         };
         self.tabs[i].dyn_anchor = self.point_input.last_point;
-        self.tabs[i].dyn_ref = None;
+        self.tabs[i].dyn_ref = if continuing {
+            let axis = self.tabs[i].ucs_xform().axes().1;
+            self.point_input.last_point.map(|p| p + axis)
+        } else {
+            None
+        };
     }
 
     fn clear_dyn_fields(&mut self, i: usize) {
@@ -467,7 +478,14 @@ impl OpenCADStudio {
     /// `None` for any other entity kind. Uses `last_point` (the final pick) to
     /// pick the endpoint the pen actually finished on.
     pub(in crate::app) fn update_cont_anchor(&mut self, entity: &document::EntityType) {
-        let last = self.point_input.last_point;
+        // ARC_CONT resolves its endpoint even when a scripted point bypasses
+        // the cursor and last_point still contains the start of this arc.
+        let last = self.tabs[self.active_tab]
+            .active_cmd
+            .as_ref()
+            .filter(|cmd| cmd.name() == "ARC_CONT")
+            .and_then(|cmd| cmd.point_step_details()?.resolved_anchor())
+            .or(self.point_input.last_point);
         self.point_input.cont_anchor = crate::modules::draw::draw::arc::continue_anchor(entity, last);
     }
 
@@ -617,6 +635,17 @@ impl OpenCADStudio {
                 // Keep the cursor's direction (in UCS), override the magnitude.
                 let dir = glam::DVec3::new(dx, dy, 0.0).normalize_or(glam::DVec3::X);
                 Some(rel(dir * val(0, live_d)))
+            }
+            [DynComponent::Angle] if self.tabs[i].dyn_guide == crate::command::DynGuide::ArcSweep => {
+                // The locked ray is relative to the start radius.
+                // With no typed angle, leave the cursor in its actual direction.
+                let axis = xf.vec_to_ucs(self.tabs[i].dyn_ref? - base);
+                let Some(a) = fields[0].buffer.as_deref().and_then(eval_dynamic_angle) else {
+                    return Some(w);
+                };
+                let a = if self.keys.ctrl_down { -a } else { a };
+                let (sin, cos) = (axis.y.atan2(axis.x) + a).sin_cos();
+                Some(rel(glam::DVec3::new(live_d * cos, live_d * sin, 0.0)))
             }
             [DynComponent::Angle] => {
                 // Standalone angle (e.g. ROTATE): the typed value is an

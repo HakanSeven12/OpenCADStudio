@@ -511,6 +511,14 @@ pub enum DynGuide {
     None,
     /// +X reference line and the angle arc (polar point entry).
     Polar,
+    /// Tangent at the first pick, measured from the UCS X direction.
+    ArcDirection,
+    /// Included angle of a circular arc, measured from its initial radius.
+    ArcSweep,
+    /// Chord from the previous endpoint, with both polar dimensions.
+    ArcContinuation,
+    /// A chord length or radius being specified by distance from the start.
+    ArcMeasure,
     /// As `Polar`, with the measured length drawn as a dimension offset off
     /// the line, on the side away from the arc (a line's hot end grip).
     PolarDim,
@@ -530,6 +538,12 @@ pub enum DynGuide {
     /// Like `Perp` but drawn as a dimension: the measured segment is offset off
     /// the edge with extension lines back to its endpoints (rectangle height).
     PerpDim,
+}
+
+impl DynGuide {
+    pub fn is_arc_construction(self) -> bool {
+        matches!(self, Self::ArcDirection | Self::ArcSweep | Self::ArcContinuation | Self::ArcMeasure)
+    }
 }
 
 /// Where a step's values are measured from.

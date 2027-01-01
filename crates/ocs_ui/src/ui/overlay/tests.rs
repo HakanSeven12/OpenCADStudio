@@ -154,6 +154,56 @@ mod dyn_guide_tests {
     use super::*;
 
     #[test]
+    fn arc_vector_and_dimensions_use_constrained_endpoint_not_mouse() {
+        use canvas::Program;
+        use iced::advanced::graphics::geometry::Renderer as _;
+        use iced::advanced::renderer::Headless;
+        let _guard = crate::ui::headless_ui_lock();
+        let backend = std::env::var("ICED_TEST_BACKEND").ok();
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(), backend.as_deref(),
+        )).expect("headless renderer");
+        let bounds = iced::Rectangle::with_size(Size::new(480., 360.));
+        for guide in [DynGuide::ArcDirection, DynGuide::ArcContinuation] {
+            let field = |role, value: &str| DynBox {
+                label: String::new(), value: value.into(), active: true,
+                locked: false, role, center: None,
+            };
+            let mut boxes = vec![field(DynRole::Angle, "90°")];
+            if guide == DynGuide::ArcContinuation {
+                boxes.insert(0, field(DynRole::Distance, "250.00"));
+            }
+            let input = DynInputCanvas {
+                outline_text: true,
+                cursor_screen: Point::new(102., 45.),
+                guide_end: Some(Point::new(140., 50.)),
+                base_screen: Some(Point::new(140., 300.)),
+                ref_screen: Some(Point::new(141., 300.)),
+                label_screen: None, guide, boxes,
+                prompt: String::new(), tracking_hint: None, inline_completion: None,
+                suggestions: Vec::new(), highlighted: 0, bottom_inset: 0.,
+            };
+            iced::advanced::Renderer::reset(&mut renderer, bounds);
+            for layer in input.draw(&Default::default(), &renderer, &Theme::Dark,
+                bounds, mouse::Cursor::Unavailable) {
+                renderer.draw_geometry(layer);
+            }
+            let rgba = renderer.screenshot(Size::new(480, 360), 1.0, Color::BLACK);
+            let ink = |x: usize, y: usize| {
+                rgba[(y * 480 + x) * 4..][..3].iter().any(|v| *v > 20)
+            };
+            // The phantom follows x=140 even though the cursor is at x=102.
+            let dashes = (65..285).filter(|&y| (138..=142).any(|x| ink(x, y))).count();
+            assert!((90..210).contains(&dashes), "{guide:?}: {dashes}");
+            let dim = (85..100).any(|x| ink(x, 175));
+            assert_eq!(dim, guide == DynGuide::ArcContinuation);
+            let angle = (306..326).any(|x| (112..134).any(|y| ink(x, y)));
+            assert!(angle, "angle box at 45 degrees");
+            assert!((165..380).filter(|&x| (298..303).any(|y| ink(x,y))).count() > 25);
+        }
+    }
+
+    #[test]
     fn dyn_input_outlines_put_ink_inside_the_prompt_and_both_coordinates() {
         use canvas::Program;
         use iced::advanced::graphics::geometry::Renderer as _;
@@ -177,6 +227,7 @@ mod dyn_guide_tests {
         let input = DynInputCanvas {
             outline_text: true,
             cursor_screen: Point::ORIGIN,
+            guide_end: None,
             base_screen: None,
             ref_screen: None,
             label_screen: None,
@@ -273,6 +324,7 @@ mod dyn_guide_tests {
             let input = DynInputCanvas {
                 outline_text: true,
                 cursor_screen: cursor,
+                guide_end: None,
                 base_screen: Some(Point::new(80.0, 260.0)),
                 ref_screen: None,
                 label_screen: None,

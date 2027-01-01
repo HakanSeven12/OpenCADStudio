@@ -54,6 +54,8 @@ pub struct DynBox {
 #[derive(Clone, Copy)]
 pub struct DynPoints {
     pub cursor: Point,
+    /// Projected endpoint when a constraint separates it from the crosshair.
+    pub guide_end: Option<Point>,
     /// The anchor of the step.
     pub base: Option<Point>,
     /// The far end of the reference line.
@@ -72,6 +74,7 @@ pub fn dynamic_input_overlay<'a>(
     canvas(DynInputCanvas {
         outline_text: outline_dynamic_text(),
         cursor_screen: points.cursor,
+        guide_end: points.guide_end,
         base_screen: points.base,
         ref_screen: points.reference,
         label_screen: points.label,
@@ -104,6 +107,7 @@ pub fn dynamic_prompt_overlay<'a>(
     canvas(DynInputCanvas {
         outline_text: outline_dynamic_text(),
         cursor_screen,
+        guide_end: None,
         base_screen: None,
         ref_screen: None,
         label_screen: None,
@@ -124,6 +128,7 @@ pub fn dynamic_prompt_overlay<'a>(
 pub(super) struct DynInputCanvas {
     pub(super) outline_text: bool,
     pub(super) cursor_screen: Point,
+    pub(super) guide_end: Option<Point>,
     /// Step anchor in viewport pixels (projected `dyn_anchor`). Guided layouts
     /// (polar / radius / axis-delta) need it; `None` falls back to a cursor row.
     pub(super) base_screen: Option<Point>,
@@ -611,7 +616,7 @@ impl DynInputCanvas {
 
     /// The lines and angles of the guide from `base` to the cursor.
     fn guide_geometry(&self, bounds: iced::Rectangle, base: Point) -> GuideGeometry {
-        let cursor_raw = self.cursor_screen;
+        let cursor_raw = self.guide_end.unwrap_or(self.cursor_screen);
         let (vx, vy) = (cursor_raw.x - base.x, cursor_raw.y - base.y);
         let raw_len = (vx * vx + vy * vy).sqrt().max(1.0);
         let (dx, dy) = (vx / raw_len, vy / raw_len);
@@ -719,15 +724,46 @@ impl DynInputCanvas {
             dim_offset: (ox, oy),
             ..
         } = g;
+        let construction = self.guide.is_arc_construction();
+        let dotted = || {
+            if construction {
+                canvas::Stroke {
+                    width: 1.0,
+                    style: canvas::Style::Solid(theme.palette().background.base.text.scale_alpha(0.74)),
+                    line_dash: canvas::LineDash { segments: &[1.6, 2.4], offset: 0 },
+                    ..Default::default()
+                }
+            } else {
+                Self::dotted(theme)
+            }
+        };
+        if construction {
+            // A temporary screen-space vector, never a selectable drawing
+            // entity. Long dashes distinguish it from the dimension lines.
+            let ink = if theme.palette().background.base.color.r < 0.5 {
+                Color::from_rgb8(255, 196, 60)
+            } else {
+                Color::from_rgb8(176, 102, 0)
+            };
+            let vector = canvas::Stroke {
+                style: canvas::Style::Solid(ink),
+                width: 1.2,
+                line_dash: canvas::LineDash { segments: &[17.0, 6.0], offset: 0 },
+                ..Default::default()
+            };
+            frame.stroke(&canvas::Path::line(base, cursor), vector);
+        }
         match self.guide {
-            DynGuide::Polar | DynGuide::PolarDim | DynGuide::ArcDim => {
+            DynGuide::ArcMeasure => {}
+            DynGuide::Polar | DynGuide::PolarDim | DynGuide::ArcDim
+            | DynGuide::ArcDirection | DynGuide::ArcSweep | DynGuide::ArcContinuation => {
                 // A hot grip's guide draws what its boxes measure.
                 let dimensioned = self.guide != DynGuide::Polar;
                 if self.guide == DynGuide::ArcDim && self.shows(DynRole::Radius) {
                     let radius = canvas::Path::line(base, cursor);
                     frame.stroke(&radius, Self::dotted(theme));
                 }
-                if self.guide == DynGuide::PolarDim
+                if matches!(self.guide, DynGuide::PolarDim | DynGuide::ArcContinuation)
                     && (self.shows(DynRole::Distance) || self.shows(DynRole::LengthChange))
                 {
                     let dim = canvas::Path::new(|p| {
@@ -736,7 +772,7 @@ impl DynInputCanvas {
                         p.line_to(Point { x: cursor.x + ox, y: cursor.y + oy });
                         p.line_to(cursor);
                     });
-                    frame.stroke(&dim, Self::dotted(theme));
+                    frame.stroke(&dim, dotted());
                 }
                 if !dimensioned
                     || self.shows(DynRole::Angle)
@@ -751,9 +787,13 @@ impl DynInputCanvas {
                             y: base.y + a_ref.sin() * len,
                         });
                     });
-                    frame.stroke(&href, Self::dotted(theme));
+                    frame.stroke(&href, dotted());
                     let arc = canvas::Path::new(|p| {
-                        let steps = 48;
+                        let steps = if construction {
+                            (sweep.abs() * len / 8.0).ceil().clamp(8.0, 512.0) as usize
+                        } else {
+                            48
+                        };
                         for k in 0..=steps {
                             let a = a_ref + sweep * (k as f32 / steps as f32);
                             let pt = Point {
@@ -767,7 +807,7 @@ impl DynInputCanvas {
                             }
                         }
                     });
-                    frame.stroke(&arc, Self::dotted(theme));
+                    frame.stroke(&arc, dotted());
                 }
             }
             DynGuide::Radius => {
@@ -851,7 +891,7 @@ impl DynInputCanvas {
                     on_arc.y
                 },
             },
-            DynRole::Distance if self.guide == DynGuide::PolarDim => Point {
+            DynRole::Distance if matches!(self.guide, DynGuide::PolarDim | DynGuide::ArcContinuation) => Point {
                 x: base.x + dx * len * 0.5 + ox,
                 y: base.y + dy * len * 0.5 + oy,
             },
@@ -907,6 +947,9 @@ impl DynInputCanvas {
         // An angle's box: inside its arc, half way along.
         let on_arc = self.label_screen.unwrap_or_else(|| {
             let a_mid = g.a_ref + g.sweep * 0.5;
+            if self.guide.is_arc_construction() {
+                return Point::new(base.x + a_mid.cos() * g.len, base.y + a_mid.sin() * g.len);
+            }
             let r = (g.len - DYN_BOX_H * 2.0).max(g.len * 0.5);
             Point {
                 x: base.x + a_mid.cos() * r - g.nx * 18.0,
@@ -914,10 +957,16 @@ impl DynInputCanvas {
             }
         });
         let mut placed: Vec<iced::Rectangle> = Vec::with_capacity(self.boxes.len());
+        let construction = self.guide.is_arc_construction();
         for b in &self.boxes {
             let center = b.center.unwrap_or_else(|| self.box_center(b, on_arc, &g));
             let w = Self::box_width(b);
             let center = Self::clear_of(center, w, g.cursor, &placed);
+            let center = if construction {
+                Self::clear_of(center, w, self.cursor_screen, &placed)
+            } else {
+                center
+            };
             placed.push(iced::Rectangle {
                 x: center.x - w * 0.5,
                 y: center.y - DYN_BOX_H * 0.5,
@@ -925,6 +974,30 @@ impl DynInputCanvas {
                 height: DYN_BOX_H,
             });
             self.draw_box(frame, b, center, bounds, theme);
+        }
+        // The text follows the real cursor. The geometry above follows the
+        // snapped point, which may be well away from it with ORTHO on.
+        if construction && !self.prompt.is_empty() {
+            let mut r = self.prompt_block(self.cursor_screen, bounds.size());
+            // Prefer the side beyond the pick, clear of the measured ray.
+            if self.cursor_screen.y < base.y && self.cursor_screen.y >= DYN_OFFSET_X + r.height {
+                r.y = self.cursor_screen.y - DYN_OFFSET_X - r.height;
+            }
+            let dy = if r.y > self.cursor_screen.y { 1.0 } else { -1.0 };
+            let row = DYN_BOX_H + DYN_GAP;
+            let reserved = if self.tracking_hint.is_some() { row } else { 0.0 };
+            for n in [0., 1., -2., 2., -3.] {
+                let y = r.y + dy * n * row + dy * reserved;
+                let candidate = iced::Rectangle { y, ..r };
+                if y >= 0. && y + r.height <= bounds.height
+                    && !placed.iter().any(|b| candidate.intersects(b))
+                    && !candidate.expand(5.).contains(g.cursor)
+                {
+                    r = candidate;
+                    break;
+                }
+            }
+            self.draw_prompt(frame, Point::new(r.x, r.y), theme);
         }
         // Keep the tracking hint near the crosshair in guided layouts.
         if let Some(text) = self.tracking_hint.as_deref() {

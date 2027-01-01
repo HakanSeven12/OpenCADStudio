@@ -29,6 +29,14 @@ impl OpenCADStudio {
         tab: &'a DocumentTab,
     ) -> Option<Element<'a, Message>> {
         if i == self.active_tab && self.dyn_boxes_shown() {
+            // A ribbon launch can precede the first pointer move in this view.
+            // There is no chord to dimension until the preview has an endpoint.
+            if tab.dyn_guide == crate::command::DynGuide::ArcContinuation
+                && tab.scene.previews.preview_wires.is_empty()
+                && tab.dyn_fields.iter().all(|field| field.buffer.is_none())
+            {
+                return None;
+            }
             Some(self.value_boxes(i, tab))
         } else if self.cursor_prompt_shown() {
             self.cursor_prompt(i, tab)
@@ -39,7 +47,20 @@ impl OpenCADStudio {
 
     /// The value boxes with the prompt under them.
     fn value_boxes<'a>(&'a self, i: usize, tab: &'a DocumentTab) -> Element<'a, Message> {
-        let w = tab.last_cursor_world;
+        // Use the same point as the preview, including ORTHO, tracking,
+        // typed constraints and the solved point of a tangent snap.
+        let w = if tab.dyn_guide == crate::command::DynGuide::ArcContinuation {
+            match tab.active_cmd.as_ref().and_then(|cmd| cmd.tangent_input())
+                .map(|cmd| cmd.preview_tangent_state())
+            {
+                Some(crate::command::PreviewTangentState::Contact(pt)) => pt,
+                _ => tab.last_cursor_world,
+            }
+        } else {
+            tab.last_cursor_world
+        };
+        let arc = tab.dyn_guide.is_arc_construction();
+        let projected = |pt| if arc { world_on_canvas(tab, pt) } else { None };
         let label_screen = tab
             .active_cmd
             .as_ref()
@@ -77,7 +98,17 @@ impl OpenCADStudio {
             .map(|(idx, f)| {
                 crate::ui::overlay::DynBox {
                     label: f.role.label().to_string(),
-                    value: self.dyn_box_value(i, tab, f, &live),
+                    value: {
+                        let mut text = self.dyn_box_value(i, tab, f, &live);
+                        // Decimal angles elsewhere in the editor are bare numbers.
+                        // Mark a live angular dimension, never the editable buffer.
+                        if arc && f.role == DynRole::Angle && f.buffer.is_none()
+                            && crate::entities::common::unit_context().aunits == 0
+                        {
+                            text.push('°');
+                        }
+                        text
+                    },
                     active: idx == tab.dyn_active,
                     locked: f.locked(),
                     role: f.role,
@@ -91,12 +122,22 @@ impl OpenCADStudio {
                 }
             })
             .collect();
-        let prompt = self.value_boxes_prompt(tab);
+        let mut prompt = self.value_boxes_prompt(tab);
+        if tab.dyn_guide == crate::command::DynGuide::ArcContinuation
+            && self.drafting_ortho(i) && !prompt.is_empty()
+            && tab.snap_result.is_none() && self.otrack.otrack_active.is_none()
+            && self.command_line.input.is_empty()
+        {
+            if let [distance, angle] = boxes.as_slice() {
+                prompt = format!("{}  {} < {}", crate::tr!("ui", "ortho-mode"), distance.value, angle.value);
+            }
+        }
         crate::ui::overlay::dynamic_input_overlay(
             crate::ui::overlay::DynPoints {
                 cursor: tab.last_cursor_screen,
-                base: tab.last_point_screen,
-                reference: tab.dyn_ref_screen,
+                guide_end: projected(w),
+                base: live.base.and_then(projected).or(tab.last_point_screen),
+                reference: tab.dyn_ref.and_then(projected).or(tab.dyn_ref_screen),
                 label: label_screen,
             },
             tab.dyn_guide,

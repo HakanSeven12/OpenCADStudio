@@ -410,7 +410,8 @@ impl OpenCADStudio {
         // Polar tracking guide line: dotted line from last_point along
         // the snapped angle direction, extending across the drawing.
         if self.prefs.polar && !needs_entity {
-            if let Some(guide) = self.point_input.last_point.and_then(|base| {
+            let origin = self.command_drafting_base(i).or(self.point_input.last_point);
+            if let Some(guide) = origin.and_then(|base| {
                 crate::app::helpers::polar_guide(
                     base,
                     effective,

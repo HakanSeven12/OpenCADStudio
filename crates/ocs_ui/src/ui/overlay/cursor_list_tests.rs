@@ -35,6 +35,7 @@ impl List {
             canvas: DynInputCanvas {
                 outline_text: false,
                 cursor_screen: cursor,
+                guide_end: None,
                 base_screen: None,
                 ref_screen: None,
                 label_screen: None,

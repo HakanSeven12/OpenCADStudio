@@ -604,7 +604,7 @@ impl CentreArc {
         (self.step == 2).then(|| DynSpec {
             anchor: DynAnchor::Point(self.c),
             fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::Polar,
+            guide: DynGuide::ArcSweep,
             ref_point: Some(self.c + self.plane.x * self.sa.cos() + self.plane.y * self.sa.sin()),
         })
     }
@@ -623,7 +623,7 @@ impl CentreArc {
         (self.step == 2).then(|| DynSpec {
             anchor: DynAnchor::Point(self.s),
             fields: vec![DynFieldSpec::new(DynRole::Distance)],
-            guide: DynGuide::Radius,
+            guide: DynGuide::ArcMeasure,
             ref_point: None,
         })
     }
@@ -1159,7 +1159,51 @@ impl CadCommand for ArcCommand {
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
     }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
+    }
 }
+
+// These inputs are measured from the start or centre, which is not
+// necessarily the last pick. Use the same base for ORTHO and for the guide.
+impl crate::command::CursorConstraint for ArcCommand {
+    fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+        Some((self.plane.x.cross(self.plane.y), self.drafting_base()?))
+    }
+
+    fn drafting_base(&self) -> Option<DVec3> {
+        match self.step {
+            ArcStep::DirectionSE { s, .. } | ArcStep::RadiusSE { s, .. }
+            | ArcStep::LengthSC { s, .. } => Some(s),
+            ArcStep::AngleSC { c, .. } => Some(c),
+            _ => None,
+        }
+    }
+}
+
+macro_rules! arc_measurement_plane {
+    ($cmd:ty, $anchor:ident $(, $inner:tt)?) => {
+        impl crate::command::CursorConstraint for $cmd {
+            fn cursor_plane(&self) -> Option<(DVec3, DVec3)> {
+                let plane = self$(.$inner)?.plane;
+                Some((plane.x.cross(plane.y), self.drafting_base()?))
+            }
+
+            fn drafting_base(&self) -> Option<DVec3> {
+                (self$(.$inner)?.step == 2).then_some(self$(.$inner)?.$anchor)
+            }
+        }
+    };
+}
+
+arc_measurement_plane!(ArcSEDCommand, s);
+arc_measurement_plane!(ArcSERCommand, s);
+arc_measurement_plane!(ArcSCLCommand, s, 0);
+arc_measurement_plane!(ArcCSLCommand, s, 0);
+arc_measurement_plane!(ArcSCACommand, c, 0);
+arc_measurement_plane!(ArcCSACommand, c, 0);
 
 impl crate::command::ModifierKeys for ArcCommand {
     fn set_ctrl(&mut self, ctrl: bool) {
@@ -1346,13 +1390,13 @@ impl crate::command::DynamicInput for ArcCommand {
             ArcStep::AngleSC { s, c } => Some(DynSpec {
                 anchor: DynAnchor::Point(c),
                 fields: vec![DynFieldSpec::new(DynRole::Angle)],
-                guide: DynGuide::Polar,
+                guide: DynGuide::ArcSweep,
                 ref_point: Some(s),
             }),
             ArcStep::LengthSC { s, .. } => Some(DynSpec {
                 anchor: DynAnchor::Point(s),
                 fields: vec![DynFieldSpec::new(DynRole::Distance)],
-                guide: DynGuide::Radius,
+                guide: DynGuide::ArcMeasure,
                 ref_point: None,
             }),
             ArcStep::AngleSE { s, e } => Some(DynSpec {
@@ -1364,13 +1408,13 @@ impl crate::command::DynamicInput for ArcCommand {
             ArcStep::DirectionSE { s, .. } => Some(DynSpec {
                 anchor: DynAnchor::Point(s),
                 fields: vec![DynFieldSpec::new(DynRole::Angle)],
-                guide: DynGuide::Polar,
+                guide: DynGuide::ArcDirection,
                 ref_point: Some(s + self.plane.x),
             }),
             ArcStep::RadiusSE { s, .. } => Some(DynSpec {
                 anchor: DynAnchor::Point(s),
                 fields: vec![DynFieldSpec::new(DynRole::Radius)],
-                guide: DynGuide::None,
+                guide: DynGuide::ArcMeasure,
                 ref_point: None,
             }),
             _ => None,
@@ -1685,6 +1729,11 @@ impl CadCommand for ArcSCACommand {
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
     }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
+    }
 }
 
 impl crate::command::ModifierKeys for ArcSCACommand {
@@ -1765,6 +1814,11 @@ impl CadCommand for ArcSCLCommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
     }
 }
 
@@ -2024,6 +2078,11 @@ impl CadCommand for ArcSERCommand {
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
     }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
+    }
 }
 
 impl crate::command::ModifierKeys for ArcSERCommand {
@@ -2035,11 +2094,11 @@ impl crate::command::ModifierKeys for ArcSERCommand {
 impl crate::command::DynamicInput for ArcSERCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
         use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Radius value (typed → on_text_input); the preview arc is the guide.
+        // The cursor distance from the start supplies the radius.
         (self.step == 2).then(|| DynSpec {
             anchor: DynAnchor::Point(self.s),
             fields: vec![DynFieldSpec::new(DynRole::Radius)],
-            guide: DynGuide::None,
+            guide: DynGuide::ArcMeasure,
             ref_point: None,
         })
     }
@@ -2161,6 +2220,11 @@ impl CadCommand for ArcSEDCommand {
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
     }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
+    }
 }
 
 impl crate::command::ModifierKeys for ArcSEDCommand {
@@ -2175,7 +2239,7 @@ impl crate::command::DynamicInput for ArcSEDCommand {
         (self.step == 2).then(|| DynSpec {
             anchor: DynAnchor::Point(self.s),
             fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::Polar,
+            guide: DynGuide::ArcDirection,
             ref_point: Some(self.s + self.plane.x),
         })
     }
@@ -2243,6 +2307,11 @@ impl CadCommand for ArcCSACommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
     }
 }
 
@@ -2323,6 +2392,11 @@ impl CadCommand for ArcCSLCommand {
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
         Some(self)
+    }
+
+    fn cursor_constraint(&self) -> Option<&dyn crate::command::CursorConstraint> {
+        crate::command::CursorConstraint::drafting_base(self)
+            .map(|_| self as &dyn crate::command::CursorConstraint)
     }
 }
 

@@ -1125,3 +1125,49 @@ fn tangent_rejects_invisible_extensions_and_trimmed_arcs() {
         Some(PreviewTangentState::Rejected)
     );
 }
+
+#[test]
+fn tangent_construction_uses_first_pick_for_both_entry_points() {
+    use crate::command::{DynAnchor, DynGuide, DynRole};
+    for ribbon in [true, false] {
+        let mut cmd: Box<dyn CadCommand> = if ribbon {
+            Box::new(ArcSEDCommand::new())
+        } else {
+            Box::new(ArcCommand::new())
+        };
+        let start = p(13.0, -4.0);
+        cmd.on_point(start);
+        assert!(cmd.cursor_constraint().is_none());
+        if !ribbon { cmd.on_text_input("E"); }
+        cmd.on_point(p(31.0, 7.0));
+        if !ribbon { cmd.on_text_input("D"); }
+        let spec = cmd.dynamic_input().unwrap().dyn_spec().unwrap();
+        assert_eq!(spec.anchor, DynAnchor::Point(start));
+        assert_eq!(spec.guide, DynGuide::ArcDirection);
+        assert_eq!(spec.ref_point, Some(start + DVec3::X));
+        assert_eq!(spec.fields.len(), 1);
+        assert_eq!(spec.fields[0].role, DynRole::Angle);
+        assert_eq!(cmd.cursor_constraint().unwrap().drafting_base(), Some(start));
+    }
+}
+
+#[test]
+fn arc_measurements_share_the_drafting_and_dimension_origins() {
+    use crate::command::{DynAnchor, DynGuide};
+    let (s, c) = (p(7.0, 9.0), p(3.0, 2.0));
+    let variants: Vec<(Box<dyn CadCommand>, _, _, _, _)> = vec![
+        (Box::new(ArcSCACommand::new()), s, c, c, DynGuide::ArcSweep),
+        (Box::new(ArcCSACommand::new()), c, s, c, DynGuide::ArcSweep),
+        (Box::new(ArcSCLCommand::new()), s, c, s, DynGuide::ArcMeasure),
+        (Box::new(ArcCSLCommand::new()), c, s, s, DynGuide::ArcMeasure),
+        (Box::new(ArcSERCommand::new()), s, c, s, DynGuide::ArcMeasure),
+    ];
+    for (mut cmd, a, b, origin, guide) in variants {
+        cmd.on_point(a);
+        cmd.on_point(b);
+        let spec = cmd.dynamic_input().unwrap().dyn_spec().unwrap();
+        assert_eq!(spec.anchor, DynAnchor::Point(origin));
+        assert_eq!(spec.guide, guide);
+        assert_eq!(cmd.cursor_constraint().unwrap().drafting_base(), Some(origin));
+    }
+}

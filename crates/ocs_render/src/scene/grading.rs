@@ -2492,6 +2492,11 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
+    // Every drawing comes through here on open: without such a record it is
+    // not copied.
+    if !document.entities().any(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
+        return;
+    }
     // A group the record writer would not write back as it took it stays
     // the drawing's records: a drawing opened and saved unchanged keeps
     // them.
@@ -2506,6 +2511,9 @@ pub fn adopt_real_gradings(document: &mut Document) {
             .filter(|e| matches!(e, EntityType::Insert(_)))
             .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l.group)))
             .collect();
+        if taken.is_empty() {
+            return;
+        }
         let mut trial = document.clone();
         write_grading_records(&mut trial);
         let refused: Vec<Handle> = taken.into_iter().filter(|(insert, _)| trial.get_entity(*insert).is_some()).map(|(_, group)| group).collect();

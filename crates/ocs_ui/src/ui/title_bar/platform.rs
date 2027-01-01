@@ -280,14 +280,17 @@ pub enum DoubleClick {
 
 /// What a double click on the title bar does here, as the desktop is set:
 /// GNOME's `action-double-click-titlebar`, KDE's `TitlebarDoubleClickCommand`,
-/// elsewhere it maximizes. On macOS the system's own title area handles the
-/// double click (System Settings › Desktop & Dock), so the app does nothing.
+/// macOS's "Double-click a window's title bar to" (System Settings › Desktop
+/// & Dock), elsewhere it maximizes. The app acts on macOS too: its content
+/// covers the system's title area, which therefore never gets the click.
 pub fn double_click() -> DoubleClick {
+    // Read at each double click, so a change applies without a restart: the
+    // system keeps its settings in memory, unlike the desktops read below.
+    if cfg!(target_os = "macos") {
+        return parse_macos_double_click(macos_double_click_setting().as_deref());
+    }
     static ACTION: OnceLock<DoubleClick> = OnceLock::new();
     *ACTION.get_or_init(|| {
-        if cfg!(target_os = "macos") {
-            return DoubleClick::Nothing;
-        }
         if !cfg!(target_os = "linux") {
             return DoubleClick::Maximize;
         }
@@ -301,6 +304,30 @@ pub fn double_click() -> DoubleClick {
         }
         DoubleClick::Maximize
     })
+}
+
+/// macOS's `AppleActionOnDoubleClick`, if the user has chosen one.
+fn macos_double_click_setting() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    // SAFETY: plain reads of the user defaults, which any thread may make.
+    unsafe {
+        use objc2_foundation::{ns_string, NSUserDefaults};
+        NSUserDefaults::standardUserDefaults()
+            .stringForKey(ns_string!("AppleActionOnDoubleClick"))
+            .map(|action| action.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// macOS's `AppleActionOnDoubleClick`: `Fill` and `Maximize` (Zoom) both
+/// maximize, as does no setting, the system's default.
+fn parse_macos_double_click(setting: Option<&str>) -> DoubleClick {
+    match setting {
+        Some("Minimize") => DoubleClick::Minimize,
+        Some("None") => DoubleClick::Nothing,
+        _ => DoubleClick::Maximize,
+    }
 }
 
 /// GNOME's `action-double-click-titlebar`; the vertical-only and menu
@@ -345,7 +372,8 @@ fn ini_value(text: &str, section: &str, key: &str) -> Option<String> {
 mod tests {
     use super::{
         buttons_width_of, is_tiling, parse_gnome_double_click, parse_gnome_layout,
-        parse_kde_double_click, parse_kwinrc, Button::*, ButtonLayout, ButtonStyle, DoubleClick,
+        parse_kde_double_click, parse_kwinrc, parse_macos_double_click, Button::*, ButtonLayout,
+        ButtonStyle, DoubleClick,
     };
 
     #[test]
@@ -364,6 +392,25 @@ mod tests {
         assert_eq!(parse_kde_double_click(kwinrc), DoubleClick::Minimize);
         let kwinrc = "[Windows]\nTitlebarDoubleClickCommand=Shade\n";
         assert_eq!(parse_kde_double_click(kwinrc), DoubleClick::Nothing);
+    }
+
+    #[test]
+    fn the_mac_double_click_setting_is_followed() {
+        // Never chosen: the system's default.
+        assert_eq!(parse_macos_double_click(None), DoubleClick::Maximize);
+        assert_eq!(
+            parse_macos_double_click(Some("Fill")),
+            DoubleClick::Maximize
+        );
+        assert_eq!(
+            parse_macos_double_click(Some("Maximize")),
+            DoubleClick::Maximize
+        );
+        assert_eq!(
+            parse_macos_double_click(Some("Minimize")),
+            DoubleClick::Minimize
+        );
+        assert_eq!(parse_macos_double_click(Some("None")), DoubleClick::Nothing);
     }
 
     #[test]

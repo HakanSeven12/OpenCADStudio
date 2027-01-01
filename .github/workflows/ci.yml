@@ -53,7 +53,11 @@ jobs:
         with:
           toolchain: stable
 
+      # Only main stores a cache. One that a pull request stores serves no other,
+      # and together they pushed main's out of the repository's 10 GB.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # LC_ALL=C: a few tests compare English message text. The GPU-backed
       # tests are #[ignore]d and need an adapter, so they do not run here.
@@ -101,6 +105,8 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo fmt --check
         continue-on-error: true

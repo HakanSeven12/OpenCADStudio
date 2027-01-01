@@ -110,10 +110,6 @@ impl CadCommand for DimReassociateCommand {
         true
     }
 
-    fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
-        self.preview_extras().map_or(vec![], |c| c.persistent_preview_wires())
-    }
-
     fn prompt(&self) -> String {
         if self.select_object {
             return crate::t!("DIMREASSOCIATE  Select object:").into_owned();

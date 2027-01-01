@@ -1166,7 +1166,13 @@ impl OpenCADStudio {
             wires
         } else if self.tabs[i].scene.session.document.header.drag_mode == 0 {
             // DRAGMODE 0: nothing is dragged, only the rubber band from the
-            // last point follows the cursor (#5051).
+            // last point follows the cursor (#5051). What a command keeps
+            // highlighted is not dragged.
+            let kept = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.preview_extras())
+                .map_or(vec![], |c| c.persistent_preview_wires());
             self.point_input
                 .last_point
                 .map(|base| {
@@ -1178,6 +1184,7 @@ impl OpenCADStudio {
                     )
                 })
                 .into_iter()
+                .chain(kept)
                 .collect()
         } else {
             let tab = &mut self.tabs[i];

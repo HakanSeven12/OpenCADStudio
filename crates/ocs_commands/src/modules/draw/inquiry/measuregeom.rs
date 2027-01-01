@@ -24,7 +24,7 @@
 // to f32 loses several hundredths of a unit at survey-scale coordinates).
 
 use crate::t;
-use document::entities::{LwPolyline, LwVertex};
+use document::entities::{BoundaryPathFlags, LwPolyline, LwVertex};
 use document::types::Vector2;
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3, Vec2};
@@ -220,6 +220,46 @@ impl ClosedAreas {
         let mut blocks = BlockCurves::default();
         let sources = area_sources(scene, plane, &mut blocks);
         Self { plane, sources, blocks }
+    }
+
+    /// What the boundaries stored in the visible hatches enclose: their
+    /// outlines may be gone from the drawing. Kept apart from the curves, so
+    /// that an outline and its hatch do not cut each other up.
+    pub fn read_hatches(scene: &crate::scene::Scene, plane: WorkingPlane) -> Self {
+        let mut sources = Sources::default();
+        for handle in scene.visible_hatch_handles_for_edit() {
+            let Some(EntityType::Hatch(hatch)) = scene.session.document.get_entity(handle) else { continue };
+            let storage = crate::entities::curve::ocs_plane(hatch.normal, hatch.elevation);
+            let origin = plane.to_local(DVec3::from_array(storage.origin));
+            let [x, y] = [storage.x_axis, storage.y_axis].map(|axis| plane.vector_to_local(DVec3::from_array(axis)));
+            if origin.z.abs() > 1e-6 || x.z.abs() > 1e-9 || y.z.abs() > 1e-9 {
+                continue;
+            }
+            let transform = Transform {
+                origin: [origin.x, origin.y].into(),
+                x_axis: [x.x, x.y].into(),
+                y_axis: [y.x, y.y].into(),
+            };
+            // The gaps left for texts are no openings.
+            let paths = hatch.paths.iter().filter(|path| path.flags.bits() & BoundaryPathFlags::TEXTBOX.bits() == 0);
+            let curves: Option<Vec<Curve>> = paths
+                .flat_map(|path| &path.edges)
+                .map(|edge| crate::entities::hatch::edge_curve(edge)?.transformed(&transform))
+                .collect();
+            let curves: Vec<Curve> = curves
+                .unwrap_or_default()
+                .into_iter()
+                .flat_map(|curve| {
+                    let segments = curve.segments();
+                    if segments.is_empty() { vec![curve] } else { segments }
+                })
+                .collect();
+            let segments = crate::scene::live_segments_for_curves(&curves, None, 1e-6);
+            if !segments.is_empty() {
+                sources.insert(handle, crate::scene::BoundarySource { segments, curves });
+            }
+        }
+        Self { plane, sources, blocks: BlockCurves::default() }
     }
 
     pub fn plane(&self) -> WorkingPlane {

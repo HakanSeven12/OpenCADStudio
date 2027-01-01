@@ -5,6 +5,7 @@
 use super::*;
 use crate::command::{AreaPreviewRegion, AreaPreviewSource, CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::draw::inquiry::measuregeom::{ClosedAreas, PickedArea};
+use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
 
 const NAME: &str = "MEASUREAREA";
@@ -22,12 +23,16 @@ pub(in crate::app) struct AreaState {
     named: usize,
     /// What encloses regions in the drawing, read at the first pick.
     sources: Option<ClosedAreas>,
+    /// What the hatches enclose, read with them.
+    hatches: Option<ClosedAreas>,
 }
 
 struct AreaByPointCommand {
     counted: usize,
     regions: Vec<AreaPreviewRegion>,
     marks: Vec<(DVec3, String)>,
+    /// The edges the perimeters count: outlines and openings.
+    edges: Vec<WireModel>,
 }
 
 fn step(line: impl std::fmt::Display) -> CmdResult {
@@ -79,6 +84,16 @@ impl CadCommand for AreaByPointCommand {
     fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
         Some(self)
     }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::PreviewExtras for AreaByPointCommand {
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
+        self.edges.clone()
+    }
 }
 
 impl crate::command::PointStepDetails for AreaByPointCommand {
@@ -115,6 +130,15 @@ impl OpenCADStudio {
                 .map(|region| {
                     let [x, y] = region.area.centre;
                     (region.plane.to_world(DVec3::new(x, y, 0.0)), format!("S{}", region.number))
+                })
+                .collect(),
+            edges: regions
+                .iter()
+                .flat_map(|region| region.area.rings.iter().map(move |ring| (region, ring)))
+                .map(|(region, ring)| {
+                    let closed = ring.iter().chain(ring.first());
+                    let points = closed.map(|&[x, y]| region.plane.to_world(DVec3::new(x, y, 0.0)).to_array()).collect();
+                    WireModel::halo(&format!("S{}", region.number), points, WireModel::SELECTED)
                 })
                 .collect(),
         };
@@ -171,8 +195,17 @@ impl OpenCADStudio {
         }
         if state.sources.as_ref().is_none_or(|sources| sources.plane() != plane) {
             state.sources = Some(ClosedAreas::read(&self.tabs[i].scene, plane));
+            state.hatches = Some(ClosedAreas::read_hatches(&self.tabs[i].scene, plane));
         }
-        match state.sources.as_ref().and_then(|sources| sources.around(on(plane))) {
+        let around = |areas: &Option<ClosedAreas>| areas.as_ref().and_then(|areas| areas.around(on(plane)));
+        // The curves, unless a hatch without an outline of its own lies inside
+        // what they enclose, as a room inside the sheet's frame. The margin
+        // keeps the curves where the hatch follows them roughly.
+        let area = match (around(&state.sources), around(&state.hatches)) {
+            (Some(curves), Some(hatch)) if hatch.area < curves.area * 0.99 => Some(hatch),
+            (curves, hatch) => curves.or(hatch),
+        };
+        match area {
             Some(area) => {
                 state.named += 1;
                 state.regions.push(Region { number: state.named, plane, area });
@@ -349,5 +382,53 @@ mod tests {
         let mut holed = app(&lines.iter().map(String::as_str).chain(opening).collect::<Vec<_>>());
         pick(&mut holed, 2000.0, 1500.0);
         assert_eq!(sums(&holed).1, [11.0, 18.0]);
+    }
+
+    /// A room that is only a hatch, with an opening, beside one with its
+    /// outline: the example of #6502. Then a frame around both.
+    #[test]
+    fn a_hatch_without_its_outline_is_a_region() {
+        use document::entities::{BoundaryEdge, BoundaryPath, BoundaryPathFlags, EntityType, Hatch, PolylineEdge};
+        use document::types::Vector2;
+        let mut app = app(&["RECTANG 4000,0 6000,3000"]);
+        let i = app.active_tab;
+        let ring = |[x0, y0, x1, y1]: [f64; 4], flags: BoundaryPathFlags| {
+            let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+            let corners = corners.map(|(x, y)| Vector2::new(x, y)).to_vec();
+            let mut path = BoundaryPath::with_flags(flags);
+            path.edges.push(BoundaryEdge::Polyline(PolylineEdge::new(corners, true)));
+            path
+        };
+        let mut room = Hatch::new();
+        room.paths = vec![
+            ring([0.0, 0.0, 4000.0, 3000.0], BoundaryPathFlags::EXTERNAL),
+            ring([500.0, 500.0, 1500.0, 1500.0], BoundaryPathFlags::DEFAULT),
+            // The gap around a text is no opening.
+            ring([2500.0, 2000.0, 3500.0, 2500.0], BoundaryPathFlags::TEXTBOX),
+        ];
+        let mut beside = Hatch::new();
+        beside.paths = vec![ring([4000.0, 0.0, 6000.0, 3000.0], BoundaryPathFlags::EXTERNAL)];
+        for hatch in [room, beside] {
+            app.tabs[i].scene.add_entity(EntityType::Hatch(Box::new(hatch)));
+        }
+        for frame in [false, true] {
+            if frame {
+                let _ = app.feed_command(StepInput::Enter);
+                let _ = app.run_command_line("RECTANG -5000,-5000 15000,9000");
+                let _ = app.run_command_line("MEASUREAREA");
+            }
+            pick(&mut app, 2000.0, 1500.0);
+            assert_eq!(sums(&app).1, [11.0, 18.0], "frame {frame}");
+            pick(&mut app, 5000.0, 1500.0);
+            assert_eq!(sums(&app).1, [17.0, 28.0], "frame {frame}");
+            // The outlines of both, and of the opening.
+            let halos = || app.tabs[i].scene.previews.preview_wires.iter().filter(|wire| wire.is_halo()).count();
+            assert_eq!(halos(), 3);
+            pick(&mut app, 2000.0, 1500.0);
+            assert_eq!(sums(&app).1, [6.0, 10.0]);
+            pick(&mut app, 5000.0, 1500.0);
+            assert!(sums(&app).0.is_empty());
+            assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
+        }
     }
 }

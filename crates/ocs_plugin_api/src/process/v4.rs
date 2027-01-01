@@ -1358,6 +1358,9 @@ impl V4Connection {
         while self.shared.alive.load(Ordering::SeqCst) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+        // A reader thread that is slow to notice must not leave a stopped
+        // plugin listed as running.
+        self.shared.alive.store(false, Ordering::SeqCst);
         let _ = self
             .reader_handle
             .lock()

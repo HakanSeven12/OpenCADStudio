@@ -507,6 +507,7 @@ impl Pipeline {
             silhouette_detail: Default::default(),
             silhouettes_slow: false,
             silhouette_job: None,
+            silhouettes_left: Default::default(),
             mesh_pipelines,
             mesh_material_bgl,
             mesh_default_material_bind_group,

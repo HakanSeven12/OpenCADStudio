@@ -255,6 +255,7 @@
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
+- **Corridors in other programs:** a drawing made with the civil tools of another program, with a corridor rebuilt here, opens there again; the record lacked a reference to the alignment. A corridor already saved is repaired when it is rebuilt and saved (hakanaktt/acadrust#2031).
 - **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
 - **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
 - **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).

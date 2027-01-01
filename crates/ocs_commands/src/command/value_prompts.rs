@@ -759,6 +759,8 @@ pub struct ScriptPromptCommand {
     /// From this answer on a row is taken as typed: spaces and commas do not
     /// split it or make it a point.
     raw_from: usize,
+    /// The answer that is the opposite corner of a rectangle.
+    corner_at: Option<usize>,
 }
 
 impl ScriptPromptCommand {
@@ -768,6 +770,7 @@ impl ScriptPromptCommand {
             answers: Vec::new(),
             flow,
             raw_from: usize::MAX,
+            corner_at: None,
         }
     }
 
@@ -775,6 +778,13 @@ impl ScriptPromptCommand {
     /// `255,128,0`).
     pub fn raw_from(mut self, from: usize) -> Self {
         self.raw_from = from;
+        self
+    }
+
+    /// Answer number `at` is the opposite corner of a rectangle: Ortho and
+    /// Polar leave it free.
+    pub fn corner_at(mut self, at: usize) -> Self {
+        self.corner_at = Some(at);
         self
     }
 
@@ -848,6 +858,16 @@ impl CadCommand for ScriptPromptCommand {
             PromptStep::Ask(_, Some(default), _) => self.answer(default),
             _ => CmdResult::Measurement(String::new()),
         }
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for ScriptPromptCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        self.corner_at == Some(self.answers.len())
     }
 }
 

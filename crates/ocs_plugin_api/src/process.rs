@@ -3274,6 +3274,7 @@ mod timeout_tests {
 
     #[test]
     fn undo_step_asks_a_v24_runner_and_returns_its_step() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (mut process, runner_stream) = fake_process();
         process.manifest.api_version = 24;
         let runner = thread::spawn(move || {
@@ -3301,6 +3302,7 @@ mod timeout_tests {
     /// whose manifest declares v23 is never sent it.
     #[test]
     fn undo_step_never_reaches_a_runner_older_than_v24() {
+        let _env_guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (mut process, runner_stream) = fake_process();
         process.manifest.api_version = 23;
         let runner = thread::spawn(move || {

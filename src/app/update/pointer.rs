@@ -260,9 +260,6 @@ impl OpenCADStudio {
         // event. The last hover can lag behind fast cursor motion,
         // particularly while expensive OSNAP/OTRACK previews run.
         self.snap_ui.snap_dwell = None;
-        // Clicking the drawing ends the walk list's claim on the arrow
-        // keys; the pallet stays open and keeps its selection.
-        self.layer_walk_lost_focus();
         let tab = &self.tabs[self.active_tab];
         // Ordinary selection does not consume a snapped point. Running
         // ViewportMove here repeated the full snap/hover query at click

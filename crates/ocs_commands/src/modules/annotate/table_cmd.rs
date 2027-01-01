@@ -1306,6 +1306,16 @@ impl CadCommand for TableCommand {
             _ => None,
         }
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for TableCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::SecondCorner(_))
+    }
 }
 
 /// The Table Style editor's "select table to start from": one object is

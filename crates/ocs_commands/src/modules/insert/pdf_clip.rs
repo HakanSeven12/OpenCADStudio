@@ -575,6 +575,16 @@ impl CadCommand for PdfClipCommand {
     fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
         Some(self)
     }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+}
+
+impl crate::command::PointStepDetails for PdfClipCommand {
+    fn picks_rectangle_corner(&self) -> bool {
+        matches!(self.step, Step::RectSecond)
+    }
 }
 
 impl crate::command::PickInjection for PdfClipCommand {

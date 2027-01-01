@@ -193,6 +193,7 @@ fn the_menu_of_a_selected_tab_acts_on_all_of_them() {
         let all = [
             "Copy Selected Layouts (2)",
             "Delete Selected Layouts (2)",
+            "Page Setup for Selected Layouts (2)...",
             "Plot Selected Layouts (2)...",
         ];
         let rows = [&["Rename", "Delete"], &all[..]].concat();
@@ -219,6 +220,29 @@ fn each_row_does_what_it_says() {
         let list = app.print_all.print_all_layouts.iter();
         let ticked: Vec<_> = list.filter(|(_, on)| *on).map(|(name, _)| name).collect();
         assert_eq!(ticked, ["North", "South"]);
+
+        let app = choose("Page Setup for Selected Layouts (2)...");
+        assert!(app.dialog_open(ModalKind::Plot));
+        assert_eq!(app.page_setup_layouts(), ["North", "South"]);
+        let open = &app.tabs[app.active_tab].scene.session.current_layout;
+        assert_eq!(open, "South", "the one that was clicked");
+    });
+}
+
+/// The page setup window says which layouts it changes, and only while they
+/// are several.
+#[test]
+fn the_page_setup_window_names_its_layouts() {
+    with_stack(|| {
+        let mut app = sheets_app();
+        let all = ["North", "South"].map(String::from).to_vec();
+        let _ = app.update_root(Message::Layout(LayoutMsg::PageSetupMany {
+            clicked: "North".into(),
+            all,
+        }));
+        assert!(try_find_in_view(&app, "Applies to: North, South").is_some());
+        let _ = app.on_plot_dialog_open();
+        assert!(try_find_in_view(&app, "Applies to: North, South").is_none());
     });
 }
 

@@ -2,6 +2,7 @@
 //! all of them.
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
+use crate::ui::command_line::CommandLineMsg;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::plot::{PlotDlgMsg, PlotMsg};
@@ -363,4 +364,126 @@ fn sheet(app: &OpenCADStudio, name: &str) -> Sheet {
             _ => None,
         });
     ((setup.paper_width, setup.paper_height), limits.unwrap())
+}
+
+fn page_setup_for(app: &mut OpenCADStudio, clicked: &str, all: &[&str]) {
+    send(
+        app,
+        LayoutMsg::PageSetupMany {
+            clicked: clicked.into(),
+            all: names(all),
+        },
+    );
+}
+
+#[test]
+fn a_page_setup_goes_to_all_the_selected() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    app.tabs[app.active_tab].history.end_command_run();
+    let before = ["A", "B", "C"].map(|name| sheet(&app, name));
+
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    assert!(app.dialog_open(ModalKind::Plot));
+    assert_eq!(app.page_setup_layouts(), ["A", "B"]);
+    set_sheet_in_window(&mut app, A3);
+    app.tabs[app.active_tab].history.end_command_run();
+    assert_eq!(sheet(&app, "A").0, (297.0, 420.0));
+    assert_eq!(sheet(&app, "B"), sheet(&app, "A"), "paper and limits");
+    assert_eq!(sheet(&app, "C"), before[2]);
+
+    app.undo_steps(1);
+    assert_eq!(["A", "B", "C"].map(|name| sheet(&app, name)), before);
+    let kept = ["Model", "A", "B", "C"];
+    assert_eq!(layouts(&app), kept, "no more than the page setup is undone");
+}
+
+/// B was never opened: its first visit must not put the default sheet back.
+#[test]
+fn a_page_setup_stays_when_its_layout_opens() {
+    let mut app = with_layouts(&["A", "B"]);
+    let i = app.active_tab;
+    app.tabs[i]
+        .scene
+        .layout_setup
+        .unopened_layouts
+        .insert("B".into());
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    set_sheet_in_window(&mut app, A3);
+    dialog(&mut app, PlotDlgMsg::Close);
+    let set = sheet(&app, "B");
+    assert_eq!(set.0, (297.0, 420.0));
+    send(&mut app, LayoutMsg::Switch("B".into()));
+    assert_eq!(sheet(&app, "B"), set);
+    assert!(app.tabs[i].scene.viewport_count() > 0);
+}
+
+#[test]
+fn the_page_setup_window_opened_again_is_for_one_layout() {
+    let mut app = with_layouts(&["A", "B"]);
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    dialog(&mut app, PlotDlgMsg::Close);
+    let before = sheet(&app, "B");
+    let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
+    assert!(app.page_setup_layouts().is_empty());
+    set_sheet_in_window(&mut app, A3);
+    assert_eq!(sheet(&app, "A").0, (297.0, 420.0));
+    assert_eq!(sheet(&app, "B"), before);
+}
+
+/// The window stays open beside the drawing: once another layout is open,
+/// it is for that one.
+#[test]
+fn a_layout_opened_meanwhile_gets_the_page_setup_alone() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    let before = sheet(&app, "B");
+    send(&mut app, LayoutMsg::Switch("C".into()));
+    assert!(app.page_setup_layouts().is_empty());
+    set_sheet_in_window(&mut app, A3);
+    assert_eq!(sheet(&app, "C").0, (297.0, 420.0));
+    assert_eq!(sheet(&app, "B"), before);
+}
+
+/// Picking the plot window closes the page setup window and opens it again.
+#[test]
+fn a_picked_plot_window_keeps_the_layouts() {
+    let mut app = with_layouts(&["A", "B"]);
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    dialog(&mut app, PlotDlgMsg::PickWindow);
+    assert!(app.active_modal.is_none());
+    let _ = app.run_command_line("PLOTWINDOW 10,10 90,60");
+    assert!(app.dialog_open(ModalKind::Plot));
+    assert_eq!(app.page_setup_layouts(), ["A", "B"]);
+}
+
+/// PLOTWINDOW opens the window without the menu, so a set left from before
+/// would be written to without a word.
+#[test]
+fn a_closed_page_setup_window_forgets_its_layouts() {
+    let mut app = with_layouts(&["A", "B"]);
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    dialog(&mut app, PlotDlgMsg::Close);
+    let before = sheet(&app, "B");
+    pick_window(&mut app);
+    assert!(app.dialog_open(ModalKind::Plot));
+    assert!(app.page_setup_layouts().is_empty());
+    set_sheet_in_window(&mut app, A3);
+    assert_eq!(sheet(&app, "B"), before);
+}
+
+#[test]
+fn a_cancelled_window_pick_forgets_the_layouts() {
+    let mut app = with_layouts(&["A", "B"]);
+    page_setup_for(&mut app, "A", &["A", "B"]);
+    dialog(&mut app, PlotDlgMsg::PickWindow);
+    let _ = app.update_root(Message::Command("PLOTWINDOW".into()));
+    let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
+    assert!(!app.dialog_open(ModalKind::Plot));
+    pick_window(&mut app);
+    assert!(app.page_setup_layouts().is_empty());
+}
+
+fn pick_window(app: &mut OpenCADStudio) {
+    let _ = app.run_command_line("PLOTWINDOW 10,10 90,60");
 }

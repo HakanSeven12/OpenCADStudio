@@ -624,6 +624,14 @@ impl OpenCADStudio {
             for def in defs.iter().chain(file_def.iter()) {
                 import_block_def_graph(document, def, &records);
             }
+            // A file does not name its block; the definition made of it does.
+            if let Some(record) = file_def
+                .as_ref()
+                .and_then(|_| document.block_records.get(&name))
+                .map(|record| record.handle)
+            {
+                crate::scene::block_authoring::refresh_copied_identity(document, record, &name);
+            }
         }
         if !redefine {
             let named = defs.iter().map(|def| (def.source, def.name.as_str()));

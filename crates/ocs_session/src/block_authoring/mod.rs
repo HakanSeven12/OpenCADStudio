@@ -14,6 +14,7 @@ pub const ELEMENT_TAG: &str = "AcDbBlockRepETag";
 pub const REPRESENTATION_TAG: &str = "AcDbBlockRepBTag";
 pub const TRUE_NAME: &str = "AcDbDynamicBlockTrueName";
 pub const GUID: &str = "AcDbDynamicBlockGUID";
+pub const PURGE_PREVENTER: &str = "AcDbDynamicBlockRoundTripPurgePreventer";
 
 /// Re-key a definition in place, keeping its handle, table order and BLOCK
 /// marker. Callers validate which definitions can be edited and repoint the
@@ -230,7 +231,7 @@ pub fn prepare(
         .insert(preventer, ObjectType::DynamicBlock(object));
     if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&dictionary) {
         dictionary.add_entry("ACAD_ENHANCEDBLOCK", handle);
-        dictionary.add_entry("AcDbDynamicBlockRoundTripPurgePreventer", preventer);
+        dictionary.add_entry(PURGE_PREVENTER, preventer);
     }
     let mut name_record = ExtendedDataRecord::new(TRUE_NAME);
     name_record.add_value(XDataValue::String(name));

@@ -34,6 +34,8 @@ web: In the web app the new drawing is downloaded by the browser.
 When [`FILEDIA`](FILEDIA-System-Variable) is 1, `-WBLOCK` asks for the output file in a save dialog and the rest on the command line. With the file name on the same line no dialog opens: `-WBLOCK parts/chair.dwg CHAIR` writes the block CHAIR.
 
 ## Notes
+- The file of a dynamic block keeps its parameters, actions and grips. Insert it in another drawing and the new block works like the one it came from.
+- The base point of a block becomes the insertion base of its file.
 - `WBLOCK <block name>` writes that block and `WBLOCK *` writes the selected objects; both ask for the file in a save dialog.
 - The dialog refuses to write to the current drawing's own file.
 - A failed write is reported on the command line.

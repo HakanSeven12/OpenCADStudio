@@ -438,11 +438,11 @@ pub fn dynamic(
     object
 }
 
-/// `definition`'s object graph, for a copy of the definition to carry. A
-/// draw-order table or associative network beside a dynamic block's graph
-/// holds objects the export cannot move, and one of them used to drop the
-/// whole graph, parameters and actions included; leave those two behind
-/// instead.
+/// `definition`'s object graph, for a copy of the definition to carry. An
+/// object the export cannot move (a draw-order table, an associative network,
+/// data of another program) used to drop the whole graph of a dynamic block,
+/// parameters and actions included; the dictionary entry it hangs on is left
+/// behind instead.
 pub fn export_graph(
     document: &Document,
     definition: Handle,
@@ -454,20 +454,24 @@ pub fn export_graph(
     let Some(ObjectType::Dictionary(dictionary)) = document.objects.get(&root) else {
         return None;
     };
-    if !dictionary
-        .entries
-        .iter()
-        .any(|(key, _)| key == "ACAD_ENHANCEDBLOCK")
-    {
+    let dynamic = |key: &str| key == "ACAD_ENHANCEDBLOCK";
+    let entries = dictionary.entries.clone();
+    if !entries.iter().any(|(key, _)| dynamic(key)) {
         return None;
     }
-    let left = |key: &str| matches!(key, "ACAD_SORTENTS" | "ACAD_ASSOCNETWORK");
-    let dropped: Vec<Handle> = dictionary
-        .entries
-        .iter()
-        .filter(|(key, _)| left(key))
-        .map(|(_, handle)| *handle)
-        .collect();
+    let mut document = document.clone();
+    let hang = |document: &mut Document, entries: Vec<(String, Handle)>| {
+        if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) {
+            dictionary.entries = entries;
+        }
+    };
+    // An entry that cannot be exported on its own is the one in the way.
+    let (kept, dropped): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| {
+        dynamic(&entry.0) || {
+            hang(&mut document, vec![entry.clone()]);
+            document.export_block_graph(definition).is_some()
+        }
+    });
     // Other graph objects may still name them (reactors), so drop the
     // objects themselves, not just their entries.
     let gone: Vec<Handle> = document
@@ -477,16 +481,13 @@ pub fn export_graph(
         .filter(|handle| {
             dropped
                 .iter()
-                .any(|top| document.owner_chain_reaches(*handle, *top))
+                .any(|(_, top)| document.owner_chain_reaches(*handle, *top))
         })
         .collect();
-    let mut document = document.clone();
     for handle in gone {
         document.objects.remove(&handle);
     }
-    if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) {
-        dictionary.entries.retain(|(key, _)| !left(key));
-    }
+    hang(&mut document, kept);
     document.export_block_graph(definition)
 }
 

@@ -176,6 +176,16 @@ pub(crate) fn put_property(
         )));
     }
     let (insert, p) = find(br, handle)?;
+    if p.read_only {
+        return Err(LispError::Cad(format!(
+            "The dynamic block property '{}' is read-only",
+            p.name
+        )));
+    }
+    let val = match val {
+        Value::Variant(v) => &v.value,
+        other => other,
+    };
     let same = match (&p.value, val) {
         (DxfValue::Str(old), Value::Str(new)) => old == new,
         (DxfValue::Int(_) | DxfValue::Real(_), Value::Int(_) | Value::Real(_)) => {

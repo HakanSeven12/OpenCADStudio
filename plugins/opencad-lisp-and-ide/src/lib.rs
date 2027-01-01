@@ -2410,6 +2410,57 @@ mod tests {
             host.commands
         );
     }
+
+    #[test]
+    fn activex_submodules_end_to_end_parity() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut host = MockHost::new();
+        let plugin = OpenCadLispPlugin;
+        let show = |host: &mut MockHost, code: &str| {
+            host.outputs.clear();
+            assert!(plugin.dispatch(host, code), "failed: {code}");
+            host.outputs.last().cloned().unwrap_or_default().trim().to_string()
+        };
+
+        // activex_block: layout blocks return IsLayout=:vlax-true, IsXRef=:vlax-false, Origin=(0 0 0).
+        assert!(plugin.dispatch(&mut host, "(setq _doc (vla-get-ActiveDocument (vlax-get-acad-object)))"));
+        assert!(plugin.dispatch(&mut host, r#"(setq _mb (vla-get-Block (vla-item (vla-get-Layouts _doc) "Model")))"#));
+        assert_eq!(show(&mut host, "(vla-get-IsLayout _mb)"), ":vlax-true");
+        assert_eq!(show(&mut host, "(vla-get-IsXRef _mb)"), ":vlax-false");
+        assert_eq!(show(&mut host, "(vla-get-Origin _mb)"), "(0.0 0.0 0.0)");
+
+        // activex_groups & activex_layouts: Variant(SafeArray) works for AppendItems, RemoveItems, CopyObjects.
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _ms (vla-get-ModelSpace _doc)
+                       _ln (vla-AddLine _ms (vlax-3d-point 0 0 0) (vlax-3d-point 5 0 0))
+                       _grp (vla-Add (vla-get-Groups _doc) "G_PARITY")
+                       _sa (vlax-make-safearray vlax-vbObject '(0 . 0)))
+                 (vlax-safearray-put-element _sa 0 _ln)
+                 (vla-AppendItems _grp (vlax-make-variant _sa)))"#
+        ));
+        assert_eq!(show(&mut host, "(vla-get-Count _grp)"), "1");
+        assert!(plugin.dispatch(&mut host, "(vla-RemoveItems _grp (vlax-make-variant _sa))"));
+        assert_eq!(show(&mut host, "(vla-get-Count _grp)"), "0");
+
+        // activex_layouts: CopyObjects accepts Variant(SafeArray) and PaperSpace owner.
+        assert!(plugin.dispatch(&mut host, "(setq _copied (vla-CopyObjects _doc (vlax-make-variant _sa) (vla-get-PaperSpace _doc)))"));
+        assert_eq!(show(&mut host, "(length (vlax-safearray->list _copied))"), "1");
+
+        // activex_hatch: AppendOuterLoop accepts SafeArray and Variant(SafeArray).
+        assert!(plugin.dispatch(
+            &mut host,
+            r#"(progn
+                 (setq _cir (vla-AddCircle _ms (vlax-3d-point 0 0 0) 5.0)
+                       _h (vla-AddHatch _ms 1 "SOLID" :vlax-false)
+                       _hsa (vlax-make-safearray vlax-vbObject '(0 . 0)))
+                 (vlax-safearray-put-element _hsa 0 _cir)
+                 (vla-AppendOuterLoop _h (vlax-make-variant _hsa))
+                 (vla-Evaluate _h))"#
+        ));
+        assert_eq!(show(&mut host, "(vla-get-NumberOfLoops _h)"), "1");
+    }
 }
 
 

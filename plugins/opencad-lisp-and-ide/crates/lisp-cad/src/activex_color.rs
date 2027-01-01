@@ -466,11 +466,21 @@ pub(crate) fn invoke(
             }
             let color_name = match &extra[0] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let book_name = match &extra[1] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let scope = activex::current_scope();
             let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());
@@ -491,11 +501,21 @@ pub(crate) fn invoke(
             }
             let book_name = match &extra[0] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let color_name = match &extra[1] {
                 Value::Str(s) => s.clone(),
-                other => other.to_string(),
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "string",
+                        actual: other.to_string(),
+                    })
+                }
             };
             let scope = activex::current_scope();
             let mut map = registry().lock().unwrap_or_else(|e| e.into_inner());

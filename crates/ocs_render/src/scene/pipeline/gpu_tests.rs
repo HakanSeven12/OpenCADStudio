@@ -2892,6 +2892,21 @@ fn a_zoom_keeps_the_outlines_until_the_new_ones_are_found() {
     update(&mut pipeline, 40.0, aside, false);
     assert_eq!(drawn(&pipeline), opened(40.0, aside));
 
+    // Its threads do not outlive a pipeline, whether their outlines are still wanted or not.
+    for left in [false, true] {
+        let mut pipeline = new();
+        update(&mut pipeline, 4000.0, down, true);
+        pipeline.silhouettes_slow = true;
+        update(&mut pipeline, 40.0, down, true);
+        assert!(pipeline.silhouette_job.is_some());
+        if left {
+            pipeline.leave_silhouette_job();
+        }
+        let used = std::sync::Arc::downgrade(&pipeline.silhouette_source_groups);
+        drop(pipeline);
+        assert_eq!(used.strong_count(), 0, "left: {left}");
+    }
+
     queue.submit([]);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     assert!(block_on(validation.pop()).is_none(), "GPU validation failed");

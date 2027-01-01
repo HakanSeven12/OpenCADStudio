@@ -256,6 +256,8 @@
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
 - **Corridors in other programs:** a drawing made with the civil tools of another program, with a corridor rebuilt here, opens there again; the record lacked a reference to the alignment. A corridor already saved is repaired when it is rebuilt and saved (hakanaktt/acadrust#2031).
+- **Ellipses that are tilted or only an arc:** zoom, selection and the extents of a new drawing use the part that is drawn. The box was that of a full circle, and flat (hakanaktt/acadrust#2035).
+- **Copying a dynamic block** keeps its parameters and actions when its definition also holds data of another program. If they can't be copied, the command line says so (#6504).
 - **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
 - **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
 - **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).
@@ -480,6 +482,9 @@
 - **`IMAGEBIND`** puts attached images into the drawing as pictures: the selected ones, or all with `ALL`. Embedded pictures are now stored in a form that AutoCAD plots too, and `OLEEXPORT` saves one as a file again. *([@kerubiyan](https://github.com/kerubiyan))* (#6462, #6433, #6434)
 - **Total length:** `MEASURELENGTH`, also **Length** in `MEASUREGEOM` and in the Measure menu, adds up picked polyline segments and whole objects in a list you can correct, also converted to another unit (#6463).
 - **Areas by point:** `MEASUREAREA`, also **Area by point** in `MEASUREGEOM` and in the Measure menu, lists the area and perimeter of each closed region you click in, with the totals, also converted to another unit. A second click or the × takes a region out (#6468).
+- **Areas by point and hatches:** a click in the gap around a hatch takes the gap alone, whatever the order of the clicks, and hatches in blocks are regions too (#6507).
+- **`LIST`** writes one property per line, with the attributes of a block and the name of a dynamic block, and opens the command history so that the text can be copied (#6505).
+- **Russian:** the interface, the command help and OpenCAD LISP are translated. *([@ArtemChalov](https://github.com/ArtemChalov))* (#6503)
 - **The main window can open as you left it**, with its size and place, instead of maximized: **Options › Display › Window Elements › Remember the size of the main window** (#6469).
 - **SVG and DWF export:** gradient fills are written in their shades, not as one middle colour. In SVG they are real gradients that other programs can edit. *([@ohagmann](https://github.com/ohagmann))* (#6471)
 - **Diameter dimensions:** with horizontal text outside the circle (the **ISO standard** text alignment), the text stands on a landing at the end of its leader, as that of a radius does. The leader ran through it (#6474).

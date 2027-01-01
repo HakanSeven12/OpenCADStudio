@@ -1173,10 +1173,12 @@ fn missing_standard_builtins_and_acet_utilities() {
         r#"("a" "b" "c")"#
     );
     assert_eq!(eval_str(r#"(acet-str-to-list "," "")"#, &mut env).unwrap(), Value::Nil);
+    // A count of 0 is all of them; an expression is refused, not taken literally.
     assert_eq!(
-        eval_str(r#"(acet-list-to-str '("a" "b" "c") "-")"#, &mut env).unwrap(),
-        Value::Str("a-b-c".into())
+        eval_str(r#"(acet-str-replace "a" "X" "banana" nil nil 0)"#, &mut env).unwrap(),
+        Value::Str("bXnXnX".into())
     );
+    assert!(eval_str(r#"(acet-str-replace "a." "X" "banana" nil T)"#, &mut env).is_err());
     assert_eq!(
         eval_str(r#"(acet-str-lr-trim " []" " [hello] ")"#, &mut env).unwrap(),
         Value::Str("hello".into())
@@ -1219,12 +1221,13 @@ fn missing_standard_builtins_and_acet_utilities() {
     // acet-geom-* utilities.
     assert_eq!(eval_str("(acet-geom-midpoint '(0 0 0) '(10 4 2))", &mut env).unwrap().to_string(), "(5.0 2.0 1.0)");
     assert_eq!(eval_str("(acet-geom-vector-add '(1 2) '(3 4))", &mut env).unwrap().to_string(), "(4.0 6.0)");
-    assert_eq!(eval_str("(acet-geom-vector-sub '(5 7) '(2 3))", &mut env).unwrap().to_string(), "(3.0 4.0)");
+    assert_eq!(eval_str("(acet-geom-vector-scale '(2 3) 2.0)", &mut env).unwrap().to_string(), "(4.0 6.0 0.0)");
+    assert_eq!(eval_str("(acet-geom-mid-point '(0 0) '(10 4 2))", &mut env).unwrap().to_string(), "(5.0 2.0)");
     assert_eq!(eval_str("(acet-geom-vector-scale '(2 3 4) 2.0)", &mut env).unwrap().to_string(), "(4.0 6.0 8.0)");
     assert_eq!(eval_str("(acet-geom-delta-vector '(1 2 3) '(4 6 9))", &mut env).unwrap().to_string(), "(3.0 4.0 6.0)");
     assert_eq!(eval_str("(acet-geom-unit-vector '(0 0 0) '(3 4 0))", &mut env).unwrap().to_string(), "(0.6 0.8 0.0)");
     assert_eq!(eval_str("(acet-geom-cross-product '(1 0 0) '(0 1 0))", &mut env).unwrap().to_string(), "(0.0 0.0 1.0)");
-    assert_eq!(eval_str("(acet-geom-z-axis '(0 0 0) '(2 0 0) '(0 3 0))", &mut env).unwrap().to_string(), "(0.0 0.0 1.0)");
+    assert_eq!(eval_str("(acet-geom-z-axis)", &mut env).unwrap().to_string(), "(0.0 0.0 1.0)");
     assert_eq!(
         eval_str("(acet-geom-list-extents '((0 5) (10 -2) (3 8)))", &mut env).unwrap().to_string(),
         "((0.0 -2.0) (10.0 8.0))"
@@ -1237,6 +1240,35 @@ fn missing_standard_builtins_and_acet_utilities() {
         eval_str("(acet-geom-point-inside '(15 5) '((0 0) (10 0) (10 10) (0 10)) 0.001)", &mut env).unwrap(),
         Value::Nil
     );
+
+    // Scripts give a length beyond the outline here: it does not widen it.
+    assert_eq!(
+        eval_str("(acet-geom-point-inside '(15 5) '((0 0) (10 0) (10 10) (0 10)) 1000.0)", &mut env).unwrap(),
+        Value::Nil
+    );
+    assert_eq!(
+        eval_str("(acet-geom-list-extents '((0 5 1) (10 -2)))", &mut env).unwrap().to_string(),
+        "((0.0 -2.0) (10.0 5.0))"
+    );
+
+    // acet-file-backup copies beside the file, and its partner takes the copy away.
+    let dir = std::env::temp_dir().join(format!("acet-backup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.txt");
+    let copy = dir.join("notes.txt_bak");
+    std::fs::write(&file, "kept").unwrap();
+    let path = file.to_string_lossy().replace('\\', "/");
+    assert_eq!(eval_str(&format!("(acet-file-backup \"{path}\")"), &mut env).unwrap(), Value::Nil);
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "kept");
+    eval_str("(acet-file-backup-delete)", &mut env).unwrap();
+    assert!(!copy.exists() && file.exists());
+    let mut read_only = std::fs::metadata(&file).unwrap().permissions();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&file, read_only).unwrap();
+    assert_eq!(eval_str(&format!("(acet-file-remove \"{path}\")"), &mut env).unwrap(), Value::Nil);
+    assert_eq!(eval_str(&format!("(acet-file-remove \"{path}\" T)"), &mut env).unwrap(), Value::T);
+    assert!(!file.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
 
     // acet-ss-to-list / acet-list-to-ss, acet-ui-progress / status, acet-file-cwd.
     eval_str(r#"(entmake '((0 . "LINE") (10 0.0 0.0 0.0) (11 5.0 0.0 0.0)))
@@ -1251,7 +1283,7 @@ fn missing_standard_builtins_and_acet_utilities() {
     assert_eq!(eval_str(r#"(acet-ui-progress "Working" 10)"#, &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(acet-ui-progress 5)", &mut env).unwrap(), Value::T);
     assert_eq!(eval_str("(acet-ui-progress)", &mut env).unwrap(), Value::Nil);
-    assert_eq!(eval_str(r#"(acet-ui-status "Ready")"#, &mut env).unwrap(), Value::T);
+    assert_eq!(eval_str(r#"(acet-ui-status "Ready" "Title")"#, &mut env).unwrap(), Value::Nil);
     assert_eq!(eval_str("(acet-ui-status)", &mut env).unwrap(), Value::Nil);
     assert!(matches!(eval_str("(acet-file-cwd)", &mut env).unwrap(), Value::Str(s) if !s.is_empty()));
 }

@@ -56,15 +56,14 @@ fn pt_value(v: [f64; 3], is_3d: bool) -> Value {
     }
 }
 
-fn values_equal_fuzz(a: &Value, b: &Value, fuzz: Option<f64>) -> bool {
-    match (a, b, fuzz) {
-        (Value::Int(x), Value::Int(y), _) => x == y,
-        (Value::Real(x), Value::Real(y), Some(f)) => (x - y).abs() <= f,
-        (Value::Int(x), Value::Real(y), Some(f)) => ((*x as f64) - y).abs() <= f,
-        (Value::Real(x), Value::Int(y), Some(f)) => (x - (*y as f64)).abs() <= f,
-        (Value::Cons(ca), Value::Cons(cb), Some(f)) => {
-            values_equal_fuzz(&ca.car, &cb.car, Some(f))
-                && values_equal_fuzz(&ca.cdr, &cb.cdr, Some(f))
+fn values_equal_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {
+    match (a, b) {
+        (Value::Real(x), Value::Real(y)) => (x - y).abs() <= fuzz,
+        (Value::Int(x), Value::Real(y)) | (Value::Real(y), Value::Int(x)) => {
+            (*x as f64 - y).abs() <= fuzz
+        }
+        (Value::Cons(ca), Value::Cons(cb)) => {
+            values_equal_fuzz(&ca.car, &cb.car, fuzz) && values_equal_fuzz(&ca.cdr, &cb.cdr, fuzz)
         }
         _ => a == b,
     }
@@ -101,9 +100,16 @@ pub fn register(env: &mut Env) {
         let repl = expect_str(&args[1])?;
         let text = expect_str(&args[2])?;
         let ignore_case = args.get(3).is_some_and(|v| !v.is_nil());
+        // Taking the expression literally would give a wrong answer without a word.
+        if args.get(4).is_some_and(|v| !v.is_nil()) {
+            return Err(LispError::Eval(
+                "acet-str-replace: regular expressions are not supported".into(),
+            ));
+        }
+        // A count of 0 is the same as none: all of them.
         let max_count: Option<usize> = match args.get(5) {
-            None | Some(Value::Nil) => None,
-            Some(Value::Int(n)) if *n >= 0 => Some(*n as usize),
+            None | Some(Value::Nil | Value::Int(0)) => None,
+            Some(Value::Int(n)) if *n > 0 => Some(*n as usize),
             Some(other) => {
                 return Err(LispError::TypeError {
                     expected: "non-negative integer or nil",
@@ -122,12 +128,10 @@ pub fn register(env: &mut Env) {
             return Ok(Value::Str(result));
         }
         // Case-insensitive literal replacement preserving original casing of unmatched text.
-        let find_lower: Vec<char> = find.to_lowercase().chars().collect();
+        let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+        let find_lower: Vec<char> = find.chars().map(lower).collect();
         let text_chars: Vec<char> = text.chars().collect();
-        let lower_chars: Vec<char> = text_chars
-            .iter()
-            .map(|c| c.to_lowercase().next().unwrap_or(*c))
-            .collect();
+        let lower_chars: Vec<char> = text_chars.iter().copied().map(lower).collect();
         let flen = find_lower.len();
         let mut out = String::with_capacity(text.len());
         let mut i = 0;
@@ -170,23 +174,6 @@ pub fn register(env: &mut Env) {
         Ok(Value::from_slice(&parts))
     });
 
-    // (acet-list-to-str lst delim)
-    env.def_subr("ACET-LIST-TO-STR", |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount {
-                expected: "2 (list delim)",
-                actual: args.len(),
-            });
-        }
-        let items = expect_list_vec(&args[0])?;
-        let delim = expect_str(&args[1])?;
-        let mut parts = Vec::with_capacity(items.len());
-        for item in &items {
-            parts.push(expect_str(item)?);
-        }
-        Ok(Value::Str(parts.join(delim)))
-    });
-
     // (acet-str-lr-trim chars str)
     env.def_subr("ACET-STR-LR-TRIM", |args, _| {
         if args.len() != 2 {
@@ -225,8 +212,8 @@ pub fn register(env: &mut Env) {
         }
         let items = expect_list_vec(&args[0])?;
         let fuzz = match args.get(1) {
-            None | Some(Value::Nil) => None,
-            Some(v) => Some(expect_f64(v)?.abs()),
+            None | Some(Value::Nil) => 0.0,
+            Some(v) => expect_f64(v)?.abs(),
         };
         let mut out: Vec<Value> = Vec::with_capacity(items.len());
         for item in items {
@@ -355,21 +342,23 @@ pub fn register(env: &mut Env) {
     // Geometry utilities
     // -----------------------------------------------------------------------
 
-    // (acet-geom-midpoint p1 p2)
-    env.def_subr("ACET-GEOM-MIDPOINT", |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount {
-                expected: "2 (pt1 pt2)",
-                actual: args.len(),
-            });
-        }
-        let (p1, d1) = expect_pt(&args[0])?;
-        let (p2, d2) = expect_pt(&args[1])?;
-        Ok(pt_value(
-            [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5],
-            d1 || d2,
-        ))
-    });
+    // (acet-geom-midpoint p1 p2), under both of its names
+    for name in ["ACET-GEOM-MIDPOINT", "ACET-GEOM-MID-POINT"] {
+        env.def_subr(name, |args, _| {
+            if args.len() != 2 {
+                return Err(LispError::WrongArgCount {
+                    expected: "2 (pt1 pt2)",
+                    actual: args.len(),
+                });
+            }
+            let (p1, d1) = expect_pt(&args[0])?;
+            let (p2, d2) = expect_pt(&args[1])?;
+            Ok(pt_value(
+                [(p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5, (p1[2] + p2[2]) * 0.5],
+                d1 && d2,
+            ))
+        });
+    }
 
     // (acet-geom-vector-add v1 v2)
     env.def_subr("ACET-GEOM-VECTOR-ADD", |args, _| {
@@ -381,24 +370,14 @@ pub fn register(env: &mut Env) {
         Ok(pt_value([v1[0] + v2[0], v1[1] + v2[1], v1[2] + v2[2]], d1 || d2))
     });
 
-    // (acet-geom-vector-sub v1 v2)
-    env.def_subr("ACET-GEOM-VECTOR-SUB", |args, _| {
-        if args.len() != 2 {
-            return Err(LispError::WrongArgCount { expected: "2 (v1 v2)", actual: args.len() });
-        }
-        let (v1, d1) = expect_pt(&args[0])?;
-        let (v2, d2) = expect_pt(&args[1])?;
-        Ok(pt_value([v1[0] - v2[0], v1[1] - v2[1], v1[2] - v2[2]], d1 || d2))
-    });
-
     // (acet-geom-vector-scale v scale)
     env.def_subr("ACET-GEOM-VECTOR-SCALE", |args, _| {
         if args.len() != 2 {
             return Err(LispError::WrongArgCount { expected: "2 (v scale)", actual: args.len() });
         }
-        let (v, d) = expect_pt(&args[0])?;
+        let (v, _) = expect_pt(&args[0])?;
         let s = expect_f64(&args[1])?;
-        Ok(pt_value([v[0] * s, v[1] * s, v[2] * s], d))
+        Ok(pt_value([v[0] * s, v[1] * s, v[2] * s], true))
     });
 
     // (acet-geom-delta-vector p1 p2) -> p2 - p1
@@ -406,9 +385,9 @@ pub fn register(env: &mut Env) {
         if args.len() != 2 {
             return Err(LispError::WrongArgCount { expected: "2 (p1 p2)", actual: args.len() });
         }
-        let (p1, d1) = expect_pt(&args[0])?;
-        let (p2, d2) = expect_pt(&args[1])?;
-        Ok(pt_value([p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]], d1 || d2))
+        let (p1, _) = expect_pt(&args[0])?;
+        let (p2, _) = expect_pt(&args[1])?;
+        Ok(pt_value([p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]], true))
     });
 
     // (acet-geom-unit-vector p1 p2)
@@ -445,33 +424,6 @@ pub fn register(env: &mut Env) {
         ))
     });
 
-    // (acet-geom-z-axis p1 p2 p3)
-    env.def_subr("ACET-GEOM-Z-AXIS", |args, _| {
-        if args.len() != 3 {
-            return Err(LispError::WrongArgCount {
-                expected: "3 (pt1 pt2 pt3)",
-                actual: args.len(),
-            });
-        }
-        let (p1, _) = expect_pt(&args[0])?;
-        let (p2, _) = expect_pt(&args[1])?;
-        let (p3, _) = expect_pt(&args[2])?;
-        let u = [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]];
-        let v = [p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]];
-        let c = [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ];
-        let len = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
-        if len <= 1e-12 {
-            return Err(LispError::Eval(
-                "acet-geom-z-axis: points must not be collinear".into(),
-            ));
-        }
-        Ok(pt_value([c[0] / len, c[1] / len, c[2] / len], true))
-    });
-
     // (acet-geom-list-extents pt-list) -> (min-pt max-pt)
     env.def_subr("ACET-GEOM-LIST-EXTENTS", |args, _| {
         if args.len() != 1 {
@@ -486,19 +438,21 @@ pub fn register(env: &mut Env) {
         }
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        let mut any_3d = false;
+        let mut all_3d = true;
         for pv in &pts {
             let (p, d) = expect_pt(pv)?;
-            any_3d |= d;
+            all_3d &= d;
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
                 max[k] = max[k].max(p[k]);
             }
         }
-        Ok(Value::from_slice(&[pt_value(min, any_3d), pt_value(max, any_3d)]))
+        Ok(Value::from_slice(&[pt_value(min, all_3d), pt_value(max, all_3d)]))
     });
 
-    // (acet-geom-point-inside pt pt-list fuzz)
+    // (acet-geom-point-inside pt pt-list distance)
+    // Scripts give the third argument as a length beyond the outline as well as
+    // a small tolerance. Only what a tolerance can be widens the outline.
     env.def_subr("ACET-GEOM-POINT-INSIDE", |args, _| {
         if args.len() < 2 || args.len() > 3 {
             return Err(LispError::WrongArgCount {
@@ -510,7 +464,7 @@ pub fn register(env: &mut Env) {
         let poly_vals = expect_list_vec(&args[1])?;
         let fuzz = match args.get(2) {
             None | Some(Value::Nil) => 1e-6,
-            Some(v) => expect_f64(v)?.abs(),
+            Some(v) => expect_f64(v)?.abs().min(1e-6),
         };
         if poly_vals.len() < 3 {
             return Ok(Value::Nil);
@@ -568,30 +522,58 @@ pub fn register(env: &mut Env) {
         }
     });
 
-    // (acet-file-remove path)
+    // (acet-file-remove path [ignore-read-only])
     env.def_subr("ACET-FILE-REMOVE", |args, _| {
-        if args.len() != 1 {
-            return Err(LispError::WrongArgCount { expected: "1 (path)", actual: args.len() });
+        if args.is_empty() || args.len() > 2 {
+            return Err(LispError::WrongArgCount {
+                expected: "1 or 2 (path [ignore-read-only])",
+                actual: args.len(),
+            });
         }
         let path = expect_str(&args[0])?;
-        Ok(if std::fs::remove_file(path).is_ok() {
-            Value::T
-        } else {
-            Value::Nil
-        })
+        let force = args.get(1).is_some_and(|v| !v.is_nil());
+        Ok(if remove_file(path, force).is_ok() { Value::T } else { Value::Nil })
     });
 
-    // (acet-file-backup path)
+    // (acet-file-backup path): a copy beside the file, for acet-file-backup-delete
     env.def_subr("ACET-FILE-BACKUP", |args, _| {
         if args.len() != 1 {
             return Err(LispError::WrongArgCount { expected: "1 (path)", actual: args.len() });
         }
-        let path = expect_str(&args[0])?;
-        let bak = format!("{path}.bak");
-        Ok(if std::fs::copy(path, bak).is_ok() {
-            Value::T
-        } else {
-            Value::Nil
-        })
+        let backup = format!("{}_bak", expect_str(&args[0])?);
+        if std::fs::copy(expect_str(&args[0])?, &backup).is_ok() {
+            BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).push(backup);
+        }
+        Ok(Value::Nil)
     });
+
+    // (acet-file-backup-delete): removes the copies acet-file-backup made
+    env.def_subr("ACET-FILE-BACKUP-DELETE", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        for backup in BACKUPS.lock().unwrap_or_else(|e| e.into_inner()).drain(..) {
+            let _ = remove_file(&backup, true);
+        }
+        Ok(Value::Nil)
+    });
+}
+
+/// The copies `acet-file-backup` made in this session.
+static BACKUPS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A read-only file stays, unless `force`. Unix would remove it either way.
+fn remove_file(path: &str, force: bool) -> std::io::Result<()> {
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    if permissions.readonly() {
+        if !force {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        if cfg!(windows) {
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            std::fs::set_permissions(path, permissions)?;
+        }
+    }
+    std::fs::remove_file(path)
 }

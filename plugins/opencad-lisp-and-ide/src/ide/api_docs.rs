@@ -1237,7 +1237,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "acet-str-replace",
         signature: "(acet-str-replace find replace str [ignore-case [reg-exp [count]]]) -> string",
-        description: "Replaces occurrences of find with replace in str, with optional case-insensitive matching and replacement count limit.",
+        description: "Replaces occurrences of find with replace in str, with optional case-insensitive matching and replacement count limit (0 is all). Regular expressions are not supported: reg-exp must be nil.",
         snippet: "(acet-str-replace \"foo\" \"bar\" \"Foo and foo\" T)\n",
         category: "LISP Extensions",
         dxf_summary: None,
@@ -1247,14 +1247,6 @@ pub const API_DOCS: &[ApiDoc] = &[
         signature: "(acet-str-to-list delim str) -> list",
         description: "Splits str by delim into a list of strings (returns nil for an empty string).",
         snippet: "(acet-str-to-list \",\" \"a,b,c\")\n",
-        category: "LISP Extensions",
-        dxf_summary: None,
-    },
-    ApiDoc {
-        name: "acet-list-to-str",
-        signature: "(acet-list-to-str list delim) -> string",
-        description: "Joins a list of strings into a single string separated by delim.",
-        snippet: "(acet-list-to-str '(\"a\" \"b\" \"c\") \",\")\n",
         category: "LISP Extensions",
         dxf_summary: None,
     },
@@ -1325,7 +1317,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "acet-geom-vector-add",
         signature: "(acet-geom-vector-add v1 v2) -> vector",
-        description: "Returns the component-wise sum of two vectors (see also acet-geom-vector-sub, acet-geom-vector-scale, acet-geom-delta-vector).",
+        description: "Returns the component-wise sum of two vectors (see also acet-geom-vector-scale, acet-geom-delta-vector).",
         snippet: "(acet-geom-vector-add '(1 2 0) '(3 4 5))\n",
         category: "LISP Extensions",
         dxf_summary: None,
@@ -1341,7 +1333,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "acet-geom-cross-product",
         signature: "(acet-geom-cross-product v1 v2) -> vector",
-        description: "Returns the 3D cross product of v1 and v2 (see also acet-geom-z-axis).",
+        description: "Returns the 3D cross product of v1 and v2. (acet-geom-z-axis) returns the Z direction of the current UCS.",
         snippet: "(acet-geom-cross-product '(1 0 0) '(0 1 0))\n",
         category: "LISP Extensions",
         dxf_summary: None,
@@ -1356,8 +1348,8 @@ pub const API_DOCS: &[ApiDoc] = &[
     },
     ApiDoc {
         name: "acet-geom-point-inside",
-        signature: "(acet-geom-point-inside pt pt-list [fuzz]) -> T | nil",
-        description: "Returns T if pt lies inside or on the boundary (within fuzz) of the 2D polygon pt-list.",
+        signature: "(acet-geom-point-inside pt pt-list [distance]) -> T | nil",
+        description: "Returns T if pt lies inside or on the boundary of the 2D polygon pt-list. distance does not widen the polygon.",
         snippet: "(acet-geom-point-inside '(5 5) '((0 0) (10 0) (10 10) (0 10)) 0.001)\n",
         category: "LISP Extensions",
         dxf_summary: None,
@@ -1389,7 +1381,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "acet-file-cwd",
         signature: "(acet-file-cwd) -> string | nil",
-        description: "Returns the current working directory (see also acet-file-backup and acet-file-remove).",
+        description: "Returns the current working directory (see also acet-file-backup, acet-file-backup-delete and acet-file-remove).",
         snippet: "(acet-file-cwd)\n",
         category: "LISP Extensions",
         dxf_summary: None,

@@ -3916,7 +3916,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         match args.len() {
             0 => Ok(Value::Nil),
             1 => match &args[0] {
-                Value::Int(_) | Value::Real(_) => Ok(Value::T),
+                Value::Int(_) | Value::Real(_) | Value::Str(_) => Ok(Value::T),
                 Value::Nil => Ok(Value::Nil),
                 other => Err(LispError::TypeError {
                     expected: "number or nil",
@@ -3948,11 +3948,22 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
-    // (acet-ui-status [msg])
+    // (acet-geom-z-axis): the Z direction of the current UCS
+    let b = bridge.clone();
+    env.def_subr("ACET-GEOM-Z-AXIS", move |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        let br = b.lock().unwrap_or_else(|e| e.into_inner());
+        let z = resolve_coord_frame(&Value::Int(1), &*br)?.z_axis;
+        Ok(Value::from_slice(&z.map(Value::Real)))
+    });
+
+    // (acet-ui-status [msg [caption]]): always nil
     env.def_subr("ACET-UI-STATUS", |args, _| {
-        if args.len() > 1 {
+        if args.len() > 2 {
             return Err(LispError::WrongArgCount {
-                expected: "0 or 1 ([message])",
+                expected: "0 to 2 ([message [caption]])",
                 actual: args.len(),
             });
         }
@@ -3960,7 +3971,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
             None | Some(Value::Nil) => Ok(Value::Nil),
             Some(Value::Str(s)) => {
                 lisp_core::write_output(s);
-                Ok(Value::T)
+                Ok(Value::Nil)
             }
             Some(other) => Err(LispError::TypeError {
                 expected: "string or nil",

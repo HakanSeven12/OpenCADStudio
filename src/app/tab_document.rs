@@ -554,6 +554,34 @@ impl DocumentTab {
         }
     }
 
+    /// The file that each drawing reference reads, by its key.
+    pub(super) fn reference_files(&self) -> HashMap<u64, Option<PathBuf>> {
+        let folder = self.current_path.as_deref().and_then(std::path::Path::parent);
+        let folder = folder.unwrap_or(std::path::Path::new("."));
+        let file = |path: &str| {
+            let found = crate::io::xref::resolve_path(path, folder)?;
+            Some(std::fs::canonicalize(&found).unwrap_or(found))
+        };
+        let blocks = self.scene.session.document.block_records.iter();
+        blocks
+            .filter(|block| block.flags.is_xref || block.flags.is_xref_overlay)
+            .filter(|block| !crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)))
+            .map(|block| (block.handle.value(), file(&block.xref_path)))
+            .collect()
+    }
+
+    /// After an edit of stored paths: a reference that read another file
+    /// `before` still shows that one, so it is stale until a reload.
+    pub(super) fn mark_moved_references(&mut self, before: &HashMap<u64, Option<PathBuf>>) {
+        use crate::io::xref_model::RefBaseline;
+
+        for (key, file) in self.reference_files() {
+            if before.get(&key).is_some_and(|old| *old != file) {
+                self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
+            }
+        }
+    }
+
     /// Remember `cmd` as the command Enter repeats. The commands a plugin
     /// sends on its own behalf (LISP's `LSPFLUSH` and `LSPRESUME`, Python's `PY_RESUME`) are
     /// not the user's, so the command that sent them stays the one (#4320).

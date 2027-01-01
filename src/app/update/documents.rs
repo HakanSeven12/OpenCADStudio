@@ -2060,27 +2060,7 @@ impl OpenCADStudio {
                 let Some((key, kind)) = anchor else {
                     return Task::none();
                 };
-                let new_raw = path.to_string_lossy().into_owned();
-                self.push_undo_snapshot(i, "XREF-PATH");
-                match crate::io::xref::set_ref_path(
-                    &mut self.tabs[i].scene.session.document,
-                    key,
-                    &new_raw,
-                ) {
-                    Ok(name) => {
-                        self.command_line.push_output(
-                            crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name)
-                                .as_ref(),
-                        );
-                        if kind == crate::io::xref_model::RefKind::Image {
-                            self.post_image_ref_op(i);
-                        } else {
-                            self.post_ref_op(i);
-                        }
-                    }
-                    Err(msg) => self.command_line.push_error(msg.as_str()),
-                }
-                self.refresh_xref_manager();
+                self.select_new_reference_path(i, key, kind, &path);
                 Task::none()
             }
             XrefMsg::PathPickResult(Err(e)) => self.on_xref_path_pick_result(e),
@@ -2326,6 +2306,50 @@ impl OpenCADStudio {
             },
             |v0| Message::Xref(XrefMsg::PathPickResult(v0)),
         )
+    }
+
+    /// Select New Path: store the picked file on the reference and show it. A
+    /// drawing is read at once, in the same undo step, since until then the
+    /// old one stays on screen and in a plot. An unloaded one stays unloaded.
+    fn select_new_reference_path(
+        &mut self,
+        i: usize,
+        key: u64,
+        kind: crate::io::xref_model::RefKind,
+        path: &std::path::Path,
+    ) {
+        use crate::io::xref_model::RefKind;
+
+        self.push_undo_snapshot(i, "XREF-PATH");
+        let files = self.tabs[i].reference_files();
+        let stored = crate::io::xref::set_ref_path(
+            &mut self.tabs[i].scene.session.document,
+            key,
+            &path.to_string_lossy(),
+        );
+        match stored {
+            Ok(name) => {
+                self.tabs[i].mark_moved_references(&files);
+                if kind == RefKind::DwgXref
+                    && !crate::io::xref::ifc_slice::is_ifc(path)
+                    && !self.tabs[i].xref_unloaded.contains(&key)
+                {
+                    let host = self.tabs[i].current_path.clone();
+                    self.reload_rows(i, &[(key, name, kind, false)], host.as_deref());
+                } else {
+                    self.command_line.push_output(
+                        crate::tf!("XREF: Path set for \"{}\" — Reload to apply.", name).as_ref(),
+                    );
+                }
+                if kind == RefKind::Image {
+                    self.post_image_ref_op(i);
+                } else {
+                    self.post_ref_op(i);
+                }
+            }
+            Err(msg) => self.command_line.push_error(msg.as_str()),
+        }
+        self.refresh_xref_manager();
     }
 
     /// Reload every direct reference (toolbar Reload All).

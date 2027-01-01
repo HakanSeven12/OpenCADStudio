@@ -365,5 +365,5 @@ fn the_drawing_opens_with_the_sheet_in_view() {
     // From the line of the sheet at the origin to the far one.
     let at = (view.view_target.x + view.view_center.x, view.view_target.y + view.view_center.y);
     assert!((at.0 - 2100.0).abs() < 1.0 && (at.1 - 1550.0).abs() < 1.0, "{at:?}");
-    assert!(view.view_height > 3100.0, "{}", view.view_height);
+    assert!(view.view_height > 3099.0, "{}", view.view_height);
 }

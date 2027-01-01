@@ -2557,22 +2557,30 @@ fn write_infill_records(document: &mut Document) {
 /// (their group) all or none: when one fails, the drawing goes back and
 /// the rest run again without its unit, so no group is left part records,
 /// part gradings of these tools.
-fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], unit: impl Fn(&(Handle, Link, String)) -> Handle, mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
+fn whole_groups<G>(document: &mut Document, gradings: &[G], unit: impl Fn(&G) -> Handle, mut each: impl FnMut(&mut Document, &G) -> Result<(), ()>) {
     let mut left_out: Vec<Handle> = Vec::new();
-    // The drawing before each grading ran. A failure goes back to before
-    // the first grading of its unit and runs on from there without it: the
-    // gradings before that one are of other units, so a run from the start
-    // without it would leave the drawing there as it is.
-    let mut before: Vec<Document> = Vec::with_capacity(gradings.len());
-    let mut k = 0;
+    // The drawing as it was before the grading at `base`. A failure goes
+    // back to it and runs on without the failed unit; what ran before that
+    // unit's first grading is the same again, so the drawing there becomes
+    // the one to go back to next. One copy is kept, whatever the number of
+    // gradings: a drawing's copy can be large.
+    let (mut base, mut before) = (0, document.clone());
+    let (mut first, mut k) = (0, 0);
     while let Some(g) = gradings.get(k) {
-        before.push(document.clone());
+        if k == first && k > base {
+            // Not while a unit has gradings on both sides: it may fail yet.
+            let (done, ahead) = gradings.split_at(k);
+            let open = |h: &G| !left_out.contains(&unit(h)) && ahead.iter().any(|a| unit(a) == unit(h));
+            if !done.iter().any(open) {
+                (base, before) = (k, document.clone());
+            }
+        }
         if !left_out.contains(&unit(g)) && each(document, g).is_err() {
             let failed = unit(g);
+            first = gradings.iter().position(|h| unit(h) == failed).unwrap_or(k);
             left_out.push(failed);
-            k = gradings.iter().position(|h| unit(h) == failed).unwrap_or(k);
-            *document = before[k].clone();
-            before.truncate(k);
+            *document = before.clone();
+            k = base;
             continue;
         }
         k += 1;
@@ -3076,6 +3084,46 @@ impl crate::scene::Scene {
             self.bump_geometry();
         }
         updated
+    }
+}
+
+#[cfg(test)]
+mod whole_groups_tests {
+    use super::{whole_groups, Document, Handle};
+
+    /// What each grading leaves in the drawing, with a run started over from
+    /// the first one after every refusal (the plain way) as the measure.
+    #[test]
+    fn going_back_to_the_refused_group_gives_what_starting_over_gives() {
+        let made = |document: &Document| -> Vec<String> { document.layers.iter().map(|l| l.name.clone()).collect() };
+        // (number, unit); units interleave, and a grading is refused by its
+        // number or by what the ones before it left.
+        let mut seed = 1u32;
+        for round in 0..400 {
+            let mut next = |n: u32| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) % n
+            };
+            let units = 1 + next(6);
+            let list: Vec<(u32, u32)> = (0..next(14)).map(|n| (n, next(units))).collect();
+            let refused: Vec<u32> = (0..14).filter(|_| next(5) == 0).collect();
+            let each = |document: &mut Document, g: &(u32, u32)| {
+                let crowded = (document.layers.iter().count() as u32 + g.0) % 9 == 0;
+                document.layers.add(document::tables::Layer::new(format!("G{}", g.0))).unwrap();
+                if refused.contains(&g.0) || crowded { Err(()) } else { Ok(()) }
+            };
+            let mut want = Document::new();
+            let mut out: Vec<u32> = Vec::new();
+            loop {
+                let before = want.clone();
+                let Some(failed) = list.iter().filter(|g| !out.contains(&g.1)).find(|g| each(&mut want, g).is_err()) else { break };
+                out.push(failed.1);
+                want = before;
+            }
+            let mut got = Document::new();
+            whole_groups(&mut got, &list, |g| Handle::new(u64::from(g.1) + 1), each);
+            assert_eq!(made(&got), made(&want), "round {round}: {list:?} refused {refused:?}");
+        }
     }
 }
 

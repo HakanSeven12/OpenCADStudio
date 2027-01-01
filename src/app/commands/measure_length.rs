@@ -8,7 +8,7 @@
 use super::*;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
-use crate::scene::sub_select::{nearest_part, part_count, part_is_arc, part_length, segment_index_points};
+use crate::scene::sub_select::{nearest_part, part_count, part_is_arc, part_length, segment_index_points, PartPick};
 use document::{Document, EntityType, Handle};
 use glam::DVec3;
 use ocs_plugin_api::dialog::DialogControl;
@@ -213,7 +213,27 @@ impl CadCommand for LengthCommand {
         step("cancel")
     }
 
-    fn on_preview_wires(&mut self, _pt: DVec3) -> Vec<WireModel> {
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn preview_extras(&self) -> Option<&dyn crate::command::PreviewExtras> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for LengthCommand {
+    fn entity_pick_highlights_hover(&self) -> bool {
+        true
+    }
+
+    fn entity_pick_part(&self) -> Option<PartPick> {
+        (!self.whole).then_some(PartPick::Segment)
+    }
+}
+
+impl crate::command::PreviewExtras for LengthCommand {
+    fn persistent_preview_wires(&self) -> Vec<WireModel> {
         self.halos.clone()
     }
 }
@@ -416,5 +436,65 @@ mod tests {
         let _ = app.run_command_line("MEASURELENGTH");
         let _ = app.update(Message::Command("LINE".into()));
         assert!(app.measure_list_lost_its_command() || app.tool_form().is_none());
+    }
+
+    /// Every counted segment stays highlighted while the pointer moves, and
+    /// the one under it in another colour (#6502).
+    #[test]
+    fn counted_segments_stay_highlighted() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.snapper.snap_enabled = false;
+        app.snapper.grid_snap_on = false;
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let _ = app.run_command_line("RECTANG 4000,0 6000,3000");
+        let _ = app.automation_op(r#"{"op":"run","cmd":"ZOOM W 0,-1500 8000,4500"}"#);
+        let hover = |app: &mut OpenCADStudio, x: f64, y: f64| {
+            let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
+            let at = app.tabs[i].scene.view_state.camera.borrow().project(DVec3::new(x, y, 0.0), bounds).expect("in view");
+            let _ = app.on_viewport_move(iced::Point::new(at.x, at.y));
+        };
+        // The heights of the highlighted level edges, and how many others.
+        let lit = |app: &OpenCADStudio, color: [f32; 4]| {
+            let wires = app.tabs[i].scene.previews.preview_wires.iter().filter(|wire| wire.is_halo() && wire.color == color);
+            let ends = wires.map(|wire| (wire.points[0], *wire.points.last().unwrap()));
+            let mut edges: Vec<(i64, bool)> = ends.map(|(a, b)| (a[1].round() as i64, a[1] == b[1])).collect();
+            edges.sort();
+            edges
+        };
+        let picked = WireModel::SELECTED;
+        let _ = app.run_command_line("MEASURELENGTH");
+        for y in [0.0, 3000.0] {
+            hover(&mut app, 5000.0, y);
+            let _ = app.on_viewport_left_press();
+            let _ = app.on_viewport_left_release();
+        }
+        assert_eq!(app.dialogs.total_length.rows(&app.tabs[i].scene.session.document).len(), 2);
+        for drag_mode in [2, 0] {
+            app.tabs[i].scene.session.document.header.drag_mode = drag_mode;
+            hover(&mut app, 1000.0, 1000.0);
+            assert_eq!(lit(&app, picked), [(0, true), (3000, true)]);
+            app.refresh_active_cmd_preview(i);
+            assert_eq!(lit(&app, picked), [(0, true), (3000, true)], "drag mode {drag_mode}");
+        }
+        hover(&mut app, 6000.0, 1500.0);
+        assert_eq!(lit(&app, picked), [(0, true), (3000, true)]);
+        assert_eq!(lit(&app, WireModel::hover()).len(), 1, "the edge under the pointer");
+        let _ = app.length_step(i, "remove 0");
+        hover(&mut app, 1000.0, 1000.0);
+        assert_eq!(lit(&app, picked), [(3000, true)]);
+        for end in [StepInput::Enter, StepInput::Escape] {
+            let _ = app.feed_command(end);
+            assert!(app.tabs[i].active_cmd.is_none() && app.tabs[i].scene.previews.preview_wires.is_empty());
+            assert!(app.tabs[i].scene.highlights.hover_highlight.is_none());
+            let _ = app.run_command_line("MEASURELENGTH");
+            hover(&mut app, 5000.0, 0.0);
+            let _ = app.on_viewport_left_press();
+            let _ = app.on_viewport_left_release();
+            assert_eq!(lit(&app, picked).len(), 1);
+        }
+        let _ = app.on_plugin_dialog_cancel();
+        assert!(app.tabs[i].scene.previews.preview_wires.is_empty());
     }
 }

@@ -391,6 +391,7 @@ impl OpenCADStudio {
             // the selected lines disappear until the final click.
             let entities = cmd.preview_extras_mut().map_or(Vec::new(), |c| c.preview_entities(&tab.scene.session.document, preview_pt));
             wires.extend(tab.scene.wires_for_entities(&entities));
+            wires.extend(cmd.preview_extras().map_or(vec![], |c| c.persistent_preview_wires()));
             wires
         } else {
             Vec::new()

@@ -23,7 +23,7 @@ Switch with the Workspace Switching gear in the status bar or the workspace list
 
 Type [`WSCURRENT`](WSCURRENT-Command) to see the current workspace, or give the new one on the same line: `>WSCURRENT Classic` (the leading `>` keeps the space in the line; see [Command Modifiers](Command-Modifiers#typing-a-whole-line-with-spaces)).
 
-A workspace also chooses its menus, ribbon tabs and palettes, and can run commands when you switch to it; [`WORKSPACE`](WORKSPACE-Command) renames and deletes workspaces from the command line, and [`WSAUTOSAVE`](WSAUTOSAVE-System-Variable) keeps how you left a workspace when you switch away.
+A workspace also chooses its menus, ribbon tabs and palettes, and can run commands when you switch to it; [`WORKSPACE`](WORKSPACE-Command) renames and deletes workspaces from the command line, and [`WSAUTOSAVE`](WSAUTOSAVE-System-Variable) keeps how you left a workspace when you switch away. [Customize: Workspaces](Customize-Workspaces) tells how to make and change one.
 
 ## Palettes in a workspace
 
@@ -43,7 +43,7 @@ Every ribbon panel can also be shown as a floating toolbar.
 
 **View › Toolbars** and **Tools › Toolbars** in the menu bar, and a right-click where toolbars dock, list the toolbars too: OCS's own and yours under **OCS**, those of each customization file you loaded under that file's name. Click one to show or hide it. The right-click menu stays open when you tick a toolbar, a palette or a lock, so you can tick several; click beside it or press Esc to close it.
 
-Drag a toolbar by its handle to move it.
+Drag a toolbar by its handle to move it. [Customize: Toolbars and Menus](Customize-Toolbars-and-Menus) tells how to change one or make your own.
 
 Ribbon panels you docked at a side of the window in an earlier version are not carried over: show the toolbar of that name there, or make one in [`CUI`](CUI-Command).
 
@@ -71,4 +71,4 @@ The small toolbar beside the application menu holds the commands you use most, t
 
 ## Your own ribbon panels
 
-`CUI` lets you build your own panels, shown on a **My Tools** ribbon tab; see [Customization](Customization#the-ribbon-and-menus).
+`CUI` lets you build your own panels, shown on a **My Tools** ribbon tab; see [Customize: Ribbon](Customize-Ribbon).

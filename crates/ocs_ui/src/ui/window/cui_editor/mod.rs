@@ -248,19 +248,19 @@ impl Tab {
         }
     }
 
-    /// Where the wiki tells about the page: a heading of the
-    /// `CUI` page, or the page of a command.
+    /// Where the wiki tells about the page: one of its `Customize-` pages,
+    /// at a heading when it has more subjects, or the page of a command.
     fn help(self) -> &'static str {
         match self {
-            Tab::Workspaces => "CUI#workspaces",
-            Tab::Ribbon => "CUI#ribbon",
-            Tab::Toolbars => "CUI#toolbars",
-            Tab::Qat => "CUI#quick-access-toolbar",
-            Tab::Menus => "CUI#menus",
-            Tab::ShortcutMenus => "CUI#shortcut-menus",
-            Tab::Mouse => "CUI#mouse",
-            Tab::Properties => "CUI#properties",
-            Tab::Lisp => "CUI#lisp",
+            Tab::Workspaces => "Customize-Workspaces",
+            Tab::Ribbon => "Customize-Ribbon",
+            Tab::Toolbars => "Customize-Toolbars-and-Menus#toolbars",
+            Tab::Qat => "Customize-Toolbars-and-Menus#quick-access-toolbar",
+            Tab::Menus => "Customize-Toolbars-and-Menus#menus",
+            Tab::ShortcutMenus => "Customize-Mouse-and-Shortcut-Menus#shortcut-menus",
+            Tab::Mouse => "Customize-Mouse-and-Shortcut-Menus#mouse",
+            Tab::Properties => "Customize-Properties",
+            Tab::Lisp => "Customize-LISP",
             Tab::Keyboard => "SHORTCUTS",
             Tab::Aliases => "ALIASEDIT",
         }
@@ -554,17 +554,17 @@ impl Dialog {
     /// The heading of the wiki that tells about it, if one does.
     fn help(&self) -> Option<&'static str> {
         Some(match self {
-            Dialog::Tool { .. } | Dialog::NewTool { .. } => "CUI#add-a-tool",
+            Dialog::Tool { .. } | Dialog::NewTool { .. } => "Customize-Commands#add-a-tool",
             // The page tells about it.
             Dialog::Mouse {
                 place: mouse::Place::Key(_),
                 ..
             } => return None,
-            Dialog::Mouse { .. } => "CUI#mouse",
-            Dialog::Manage => "CUI#manage-changes",
-            Dialog::Import(_) => "CUI#customization-files",
-            Dialog::ContextMenu(_) => "CUI#shortcut-menus",
-            Dialog::LispConsent | Dialog::CopyLisp(..) => "CUI#lisp",
+            Dialog::Mouse { .. } => "Customize-Mouse-and-Shortcut-Menus#mouse",
+            Dialog::Manage => "Customize-Files#manage-changes",
+            Dialog::Import(_) => "Customize-Files#customization-files",
+            Dialog::ContextMenu(_) => "Customize-Mouse-and-Shortcut-Menus#shortcut-menus",
+            Dialog::LispConsent | Dialog::CopyLisp(..) => "Customize-LISP",
             _ => return None,
         })
     }

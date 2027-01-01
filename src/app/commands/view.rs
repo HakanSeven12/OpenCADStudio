@@ -22,12 +22,16 @@ const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 /// The wiki page for a help topic: a system variable has a page of its own
 /// (`OSMODE-System-Variable`), and so has a registered command (`LINE-Command`;
 /// the `-LINE` command-line form and ribbon tokens such as `ARC_3P` share their
-/// command's page). Anything else is searched for, and no topic opens the
+/// command's page). The Customize window's pages have theirs by name
+/// (`Customize-Ribbon`). Anything else is searched for, and no topic opens the
 /// wiki's home page.
 fn help_url(topic: Option<&str>) -> String {
     let Some(topic) = topic.map(str::trim).filter(|topic| !topic.is_empty()) else {
         return WIKI_URL.to_string();
     };
+    if topic.starts_with("Customize-") {
+        return format!("{WIKI_URL}/{topic}");
+    }
     if crate::modules::registry::is_system_variable(topic) {
         return format!("{WIKI_URL}/{}-System-Variable", topic.to_ascii_uppercase());
     }
@@ -63,6 +67,7 @@ mod help_url_tests {
         assert!(help_url(Some("ARC_3P")).ends_with("/wiki/ARC-Command"));
         assert!(help_url(Some("-LAYOUT")).ends_with("/wiki/LAYOUT-Command"));
         assert!(help_url(Some("osmode")).ends_with("/wiki/OSMODE-System-Variable"));
+        assert!(help_url(Some("Customize-Ribbon")).ends_with("/wiki/Customize-Ribbon"));
         assert!(help_url(Some("NOSUCHTOPIC")).ends_with("search?type=wikis&q=NOSUCHTOPIC"));
     }
 }
@@ -2023,7 +2028,7 @@ impl OpenCADStudio {
     }
 
     /// Opens the help page of `topic` (the home page for `None`), at its
-    /// heading when it has one (`CUI#partial-files`).
+    /// heading when it has one (`Customize-Files#partial-files`).
     pub(in crate::app) fn open_help(&mut self, topic: Option<&str>) -> Task<Message> {
         let heading = topic.and_then(|topic| topic.split_once('#'));
         let url = match heading {

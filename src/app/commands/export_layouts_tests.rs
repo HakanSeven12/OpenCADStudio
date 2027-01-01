@@ -349,3 +349,21 @@ fn the_command_writes_the_open_layout() {
     run(&mut app, Message::Command(command));
     assert!(!own.exists(), "the open drawing");
 }
+
+/// The drawing opens with the sheet in view, not looking past it.
+#[test]
+fn the_drawing_opens_with_the_sheet_in_view() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut app = plan(folder.path());
+    let i = app.active_tab;
+    let line = Line::from_coords(4000.0, 3000.0, 0.0, 4200.0, 3100.0, 0.0);
+    app.tabs[i].scene.add_entity(EntityType::Line(line));
+    let message = to_folder(&app, &["A"], folder.path());
+    run(&mut app, message);
+    let read = crate::io::load_file(&folder.path().join("Plan_A.dwg")).unwrap();
+    let view = read.vports.iter().find(|view| view.name.eq_ignore_ascii_case("*Active")).unwrap();
+    // From the line of the sheet at the origin to the far one.
+    assert!((view.view_center.x - 2100.0).abs() < 1.0, "{:?}", view.view_center);
+    assert!((view.view_center.y - 1550.0).abs() < 1.0, "{:?}", view.view_center);
+    assert!(view.view_height > 3100.0, "{}", view.view_height);
+}

@@ -642,6 +642,17 @@ fn off(at: DVec2, [a, b]: &[DVec2; 2]) -> f64 {
     at.distance(*a + along * t)
 }
 
+/// `document` with a model view of all its objects. The view of a new drawing
+/// looks at the origin, past the sheet.
+fn showing_all(document: Document) -> Document {
+    let mut scene = crate::scene::Scene::new();
+    scene.session.document = document;
+    scene.restore_saved_camera();
+    scene.fit_all();
+    scene.sync_camera_to_document();
+    scene.session.document
+}
+
 /// The sheet `layout` of `source` as a drawing of its own, and what of it
 /// could not be taken over.
 pub(in crate::app) fn export_layout(source: &Document, layout: &str) -> Result<(Document, Vec<String>), String> {
@@ -722,7 +733,7 @@ pub(in crate::app) fn export_layout(source: &Document, layout: &str) -> Result<(
     to.fill_mode = from.fill_mode;
     to.lineweight_display = from.lineweight_display;
     out.version = source.version;
-    Ok((out, notes))
+    Ok((showing_all(out), notes))
 }
 
 /// Write an exported sheet. On the web it is a download.

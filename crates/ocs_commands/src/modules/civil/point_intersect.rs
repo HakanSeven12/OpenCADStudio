@@ -311,6 +311,15 @@ pub fn site_line_curve(document: &document::Document, e: &EntityType) -> Option<
         let members = a.site_members();
         let index = members.iter().position(|h| *h == handle).or_else(|| (members.is_empty() && own == Some(a.handle.value())).then_some(0))?;
         let topology = a.topology().filter(|t| t.edges.len() == members.len().max(1))?;
+        // The edge carrying the line's own id, where it keeps one.
+        let index = match e {
+            EntityType::Extended(x) => match &x.data {
+                document::entities::ExtendedEntityData::Civil(line) => ocs_model::entities::civil::feature_line_edge_at(line, &topology),
+                _ => None,
+            },
+            _ => None,
+        }
+        .unwrap_or(index);
         let mut run = topology.edges.get(index)?.clone();
         // A closed edge repeats its first point last.
         let closed = topology.edge_flags.get(index).is_some_and(|f| f & 1 != 0);

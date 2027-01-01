@@ -1,3 +1,4 @@
+pub mod acet;
 pub mod clipboard;
 pub mod io;
 pub mod list;
@@ -16,6 +17,7 @@ pub fn register_all(env: &mut Env) {
     list::register(env);
     string::register(env);
     vl::register(env);
+    acet::register(env);
     io::register(env);
     clipboard::register(env);
 

@@ -1262,6 +1262,60 @@ pub fn register(env: &mut Env) {
         Ok(Value::from_slice(&out_items))
     });
 
+    env.def_subr("VL-BT-OFF", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::Nil)
+    });
+
+    env.def_subr("VL-GET-RESOURCE", |args, _| {
+        if args.len() != 1 {
+            return Err(LispError::WrongArgCount { expected: "1", actual: args.len() });
+        }
+        match &args[0] {
+            Value::Str(_) => Ok(Value::Nil),
+            other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
+        }
+    });
+
+    env.def_subr("*PUSH-ERROR-USING-COMMAND*", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::T)
+    });
+
+    env.def_subr("*POP-ERROR-USING-COMMAND*", |args, _| {
+        if !args.is_empty() {
+            return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });
+        }
+        Ok(Value::T)
+    });
+
+    env.def_subr("INITCOMMANDVERSION", |args, _| {
+        if args.len() > 1 {
+            return Err(LispError::WrongArgCount { expected: "0 or 1", actual: args.len() });
+        }
+        if let Some(arg) = args.first() {
+            match arg {
+                Value::Int(1 | 2) => {}
+                Value::Int(n) => {
+                    return Err(LispError::Eval(format!(
+                        "initcommandversion: expected 1 or 2, got {n}"
+                    )))
+                }
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "integer (1 or 2)",
+                        actual: other.to_string(),
+                    })
+                }
+            }
+        }
+        Ok(Value::T)
+    });
+
     env.def_subr("VL-LOAD-COM", |args, _| {
         if !args.is_empty() {
             return Err(LispError::WrongArgCount { expected: "0", actual: args.len() });

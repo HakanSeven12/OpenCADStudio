@@ -473,6 +473,43 @@ impl KeepaliveThrottle {
     }
 }
 
+/// File dialogs a routine has open. They are the system's own, so the host knows
+/// nothing of them and only waits for the routine.
+static FILE_DIALOGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether a routine waits for the user to choose a file.
+pub fn is_choosing_a_file() -> bool {
+    FILE_DIALOGS.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+/// Runs `choose`, which shows a file dialog, and tells the host every `interval`
+/// that the routine is alive: the host ends a plugin that is silent for 30 s,
+/// and the user may look for a file longer than that (#6531).
+fn while_choosing_a_file<T>(
+    interval: Duration,
+    sender: Option<std::sync::Arc<dyn ocs_plugin_api::host::PluginRequestSender>>,
+    choose: impl FnOnce() -> T,
+) -> T {
+    use ocs_plugin_api::ipc::protocol::PluginRequest;
+    use std::sync::atomic::Ordering;
+    FILE_DIALOGS.fetch_add(1, Ordering::SeqCst);
+    let chosen = std::thread::scope(|scope| {
+        let (closed, open) = std::sync::mpsc::channel::<()>();
+        if let Some(sender) = sender {
+            scope.spawn(move || {
+                while open.recv_timeout(interval) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    let _ = sender.request(PluginRequest::GetTabId);
+                }
+            });
+        }
+        let chosen = choose();
+        drop(closed);
+        chosen
+    });
+    FILE_DIALOGS.fetch_sub(1, Ordering::SeqCst);
+    chosen
+}
+
 /// Push non-empty output lines to the active host IPC sender when available.
 fn try_push_interactive_output(msg: &str) -> bool {
     let Some(sender) = crate::context::get_global_sender() else {
@@ -9724,11 +9761,11 @@ impl CadBridge for OpenCadRustBridge {
                         dlg = dlg.add_filter(ext, &exts);
                     }
                 }
-                let picked = if (flags & 1) != 0 {
-                    dlg.save_file()
-                } else {
-                    dlg.pick_file()
-                };
+                self.flush_host_dirty_now();
+                let sender = crate::context::get_global_sender();
+                let picked = while_choosing_a_file(KEEPALIVE_INTERVAL, sender, || {
+                    if (flags & 1) != 0 { dlg.save_file() } else { dlg.pick_file() }
+                });
                 return Ok(picked.map(|p| p.to_string_lossy().into_owned()));
             }
         }
@@ -15490,6 +15527,17 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(KEEPALIVE_INTERVAL, Duration::from_secs(2));
+
+        // A file dialog: requests while it is open, none once it is closed.
+        calls.store(0, Ordering::SeqCst);
+        let held = while_choosing_a_file(Duration::from_millis(20), Some(Arc::new(sender)), || {
+            std::thread::sleep(Duration::from_millis(300));
+            is_choosing_a_file()
+        });
+        let told = calls.load(Ordering::SeqCst);
+        assert!(held && told >= 2, "{told}");
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(calls.load(Ordering::SeqCst), told);
     }
 
     #[test]

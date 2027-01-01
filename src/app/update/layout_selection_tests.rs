@@ -1,0 +1,261 @@
+//! Layout tabs selected with Ctrl+click and Shift+click, and the actions on
+//! all of them.
+
+use crate::app::{Message, OpenCADStudio};
+use crate::ui::messages::LayoutMsg;
+use crate::ui::window::layout_manager::LayoutManagerMsg;
+use document::{entities::Line, EntityType};
+
+/// A drawing with the layouts `names` and no other, Model open.
+fn with_layouts(names: &[&str]) -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    add_layouts(&mut app, names);
+    app
+}
+
+fn add_layouts(app: &mut OpenCADStudio, names: &[&str]) {
+    for name in names {
+        let _ = app.create_layout_named(Some(name.to_string()));
+    }
+    for name in layouts(app) {
+        if name != "Model" && !names.contains(&name.as_str()) {
+            send(app, LayoutMsg::Delete(name));
+        }
+    }
+    send(app, LayoutMsg::Switch("Model".into()));
+    app.tabs[app.active_tab].history.end_command_run();
+}
+
+/// As the window does it: the message, then what follows each one.
+fn send(app: &mut OpenCADStudio, msg: LayoutMsg) {
+    let _ = app.update_root(Message::Layout(msg));
+}
+
+fn click(app: &mut OpenCADStudio, name: &str) {
+    send(app, LayoutMsg::TabPress(name.into()));
+}
+
+fn ctrl_click(app: &mut OpenCADStudio, name: &str) {
+    app.keys.ctrl_down = true;
+    click(app, name);
+    app.keys.ctrl_down = false;
+}
+
+fn shift_click(app: &mut OpenCADStudio, name: &str) {
+    app.keys.shift_down = true;
+    click(app, name);
+    app.keys.shift_down = false;
+}
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|name| name.to_string()).collect()
+}
+
+fn layouts(app: &OpenCADStudio) -> Vec<String> {
+    app.tabs[app.active_tab].scene.layout_names()
+}
+
+fn open_layout(app: &OpenCADStudio) -> &str {
+    &app.tabs[app.active_tab].scene.session.current_layout
+}
+
+fn selected(app: &OpenCADStudio) -> Vec<String> {
+    app.tabs[app.active_tab]
+        .layout_selection
+        .names(&layouts(app)[1..])
+}
+
+fn add_line(app: &mut OpenCADStudio) {
+    let i = app.active_tab;
+    let line = Line::from_coords(0.0, 0.0, 0.0, 1.0, 1.0, 0.0);
+    app.tabs[i].scene.add_entity(EntityType::Line(line));
+}
+
+fn lines(app: &OpenCADStudio) -> usize {
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    document
+        .entities()
+        .filter(|entity| matches!(entity, EntityType::Line(_)))
+        .count()
+}
+
+#[test]
+fn ctrl_click_and_shift_click_select_and_open_nothing() {
+    let mut app = with_layouts(&["A", "B", "C", "D"]);
+    click(&mut app, "A");
+    assert_eq!(open_layout(&app), "A");
+    assert!(selected(&app).is_empty());
+
+    ctrl_click(&mut app, "C");
+    assert_eq!(selected(&app), ["A", "C"]);
+    shift_click(&mut app, "D");
+    assert_eq!(selected(&app), ["C", "D"]);
+    assert_eq!(open_layout(&app), "A");
+
+    click(&mut app, "B");
+    assert_eq!(open_layout(&app), "B");
+    assert!(selected(&app).is_empty());
+}
+
+#[test]
+fn a_right_click_on_a_tab_not_selected_clears() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    ctrl_click(&mut app, "C");
+    send(&mut app, LayoutMsg::TabRightPress("C".into()));
+    assert_eq!(selected(&app), ["A", "C"]);
+    send(&mut app, LayoutMsg::TabRightPress("B".into()));
+    assert!(selected(&app).is_empty());
+    assert_eq!(open_layout(&app), "A");
+}
+
+/// Undo brings them back with what was on them, and not selected: the next
+/// Delete must not take them by surprise.
+#[test]
+fn delete_of_several_is_one_undo_step() {
+    let mut app = with_layouts(&["A", "B", "C", "D"]);
+    for sheet in ["B", "C"] {
+        send(&mut app, LayoutMsg::Switch(sheet.into()));
+        add_line(&mut app);
+    }
+    click(&mut app, "B");
+    app.tabs[app.active_tab].history.end_command_run();
+    shift_click(&mut app, "C");
+    assert_eq!(selected(&app), ["B", "C"]);
+
+    send(&mut app, LayoutMsg::DeleteMany(names(&["B", "C"])));
+    app.tabs[app.active_tab].history.end_command_run();
+    assert_eq!(layouts(&app), ["Model", "A", "D"]);
+    assert_eq!(lines(&app), 0);
+    assert_eq!(open_layout(&app), "Model");
+
+    app.undo_steps(1);
+    app.drop_gone_layout_tabs();
+    assert_eq!(layouts(&app), ["Model", "A", "B", "C", "D"]);
+    assert_eq!(lines(&app), 2);
+    assert!(selected(&app).is_empty());
+}
+
+#[test]
+fn delete_of_other_layouts_keeps_the_open_one() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    send(&mut app, LayoutMsg::DeleteMany(names(&["B", "C"])));
+    assert_eq!(layouts(&app), ["Model", "A"]);
+    assert_eq!(open_layout(&app), "A");
+}
+
+#[test]
+fn delete_of_all_leaves_one_empty_layout() {
+    let mut app = with_layouts(&["Layout1", "B", "C"]);
+    for name in ["Layout1", "Model"] {
+        click(&mut app, name);
+    }
+    shift_click(&mut app, "C");
+    send(
+        &mut app,
+        LayoutMsg::DeleteMany(names(&["Layout1", "B", "C"])),
+    );
+    app.tabs[app.active_tab].history.end_command_run();
+    assert_eq!(layouts(&app), ["Model", "Layout2"]);
+    assert!(selected(&app).is_empty(), "that one is new");
+    app.undo_steps(1);
+    assert_eq!(layouts(&app), ["Model", "Layout1", "B", "C"]);
+    // As if never opened, a save would reset its page setup.
+    let scene = &app.tabs[app.active_tab].scene;
+    assert!(!scene.layout_setup.unopened_layouts.contains("Layout1"));
+}
+
+#[test]
+fn delete_of_nothing_there_is_no_change() {
+    let mut app = with_layouts(&["A", "B"]);
+    let i = app.active_tab;
+    app.tabs[i].dirty = false;
+    send(&mut app, LayoutMsg::DeleteMany(names(&["Model", "Gone"])));
+    assert_eq!(layouts(&app), ["Model", "A", "B"]);
+    assert!(!app.tabs[i].dirty);
+    assert!(app.tabs[i].history.pending.is_none());
+}
+
+#[test]
+fn escape_clears_the_selection_when_no_command_runs() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    add_line(&mut app);
+    let i = app.active_tab;
+    let line = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .last()
+        .unwrap()
+        .common()
+        .handle;
+    ctrl_click(&mut app, "C");
+    let _ = app.dispatch_command("LINE");
+    assert!(app.tabs[i].active_cmd.is_some());
+    let _ = app.on_command_escape();
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert_eq!(selected(&app), ["A", "C"], "that Escape was the command's");
+
+    app.tabs[i].scene.select_entity(line, true);
+    let _ = app.on_command_escape();
+    assert!(selected(&app).is_empty());
+    let objects = |app: &OpenCADStudio| app.tabs[i].scene.session.selection_set.selected.len();
+    assert_eq!(objects(&app), 1, "the objects wait for the next one");
+    let _ = app.on_command_escape();
+    assert_eq!(objects(&app), 0);
+}
+
+/// The selection window on the drawing is newer than the selected tabs.
+#[test]
+fn escape_leaves_the_tabs_while_a_selection_window_is_open() {
+    let mut app = with_layouts(&["A", "B"]);
+    click(&mut app, "A");
+    ctrl_click(&mut app, "B");
+    let i = app.active_tab;
+    let corner = iced::Point::new(10.0, 10.0);
+    app.tabs[i].scene.selection.borrow_mut().gesture.box_anchor = Some(corner);
+    let _ = app.on_command_escape();
+    let anchor = app.tabs[i].scene.selection.borrow().gesture.box_anchor;
+    assert_eq!(anchor, None);
+    assert_eq!(selected(&app), ["A", "B"]);
+    let _ = app.on_command_escape();
+    assert!(selected(&app).is_empty());
+}
+
+#[test]
+fn a_layout_renamed_or_deleted_elsewhere_leaves_the_selection() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    shift_click(&mut app, "C");
+    send(&mut app, LayoutMsg::RenameStart("B".into()));
+    send(&mut app, LayoutMsg::RenameEdit("B1".into()));
+    send(&mut app, LayoutMsg::RenameCommit);
+    assert_eq!(layouts(&app), ["Model", "A", "B1", "C"]);
+    assert_eq!(selected(&app), ["A", "C"]);
+
+    app.layout_ui.layout_manager_selected = "C".into();
+    let _ = app.update(Message::LayoutManager(LayoutManagerMsg::Delete));
+    app.drop_gone_layout_tabs();
+    assert_eq!(layouts(&app), ["Model", "A", "B1"]);
+    app.undo_steps(1);
+    assert_eq!(layouts(&app), ["Model", "A", "B1", "C"]);
+    assert_eq!(selected(&app), ["A"]);
+}
+
+#[test]
+fn each_drawing_has_its_own_selection() {
+    let mut app = with_layouts(&["A", "B"]);
+    ctrl_click(&mut app, "B");
+    let first = app.active_tab;
+    let _ = app.update(Message::Tab(crate::ui::messages::TabMsg::New));
+    add_layouts(&mut app, &["A", "B"]);
+    assert_ne!(app.active_tab, first);
+    assert!(selected(&app).is_empty());
+    ctrl_click(&mut app, "A");
+    app.active_tab = first;
+    assert_eq!(selected(&app), ["B"]);
+}

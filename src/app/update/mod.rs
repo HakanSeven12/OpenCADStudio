@@ -1467,6 +1467,8 @@ fn web_autosave_due(savetime_min: i32) -> bool {
 #[cfg(test)]
 mod layout_list_keys_tests;
 #[cfg(test)]
+mod layout_selection_tests;
+#[cfg(test)]
 mod point_style_dialog_tests;
 
 /// The MCP client config (`mcpServers` JSON) and the matching

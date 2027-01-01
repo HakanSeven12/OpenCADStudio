@@ -1941,3 +1941,16 @@ mod centering_tests {
         assert_eq!(b[1].x, 110.0);
     }
 }
+
+#[cfg(test)]
+mod modifier_tests {
+    use super::*;
+
+    #[test]
+    fn control_is_a_right_click_on_a_mac_only() {
+        assert!(is_mac_right_click(true, Modifiers::CTRL));
+        assert!(!is_mac_right_click(true, Modifiers::LOGO));
+        assert!(!is_mac_right_click(true, Modifiers::empty()));
+        assert!(!is_mac_right_click(false, Modifiers::CTRL));
+    }
+}

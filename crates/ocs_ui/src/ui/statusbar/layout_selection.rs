@@ -82,3 +82,104 @@ impl LayoutSelection {
         self.anchor.take_if(|name| !paper.contains(name));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::LayoutSelection;
+
+    fn paper() -> Vec<String> {
+        ["A", "B", "C", "D"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn the_first_toggle_takes_the_open_layout_too() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("C", &paper(), "A");
+        assert_eq!(selection.names(&paper()), ["A", "C"]);
+    }
+
+    #[test]
+    fn from_model_only_the_clicked_layout() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("C", &paper(), "Model");
+        assert_eq!(selection.names(&paper()), ["C"]);
+        selection.toggle("C", &paper(), "Model");
+        assert!(selection.is_empty());
+    }
+
+    /// The open layout's own tab is no other tab to take it along with.
+    #[test]
+    fn a_toggle_of_the_open_layout_selects_it() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("A", &paper(), "A");
+        assert_eq!(selection.names(&paper()), ["A"]);
+    }
+
+    #[test]
+    fn a_range_goes_both_ways_from_one_anchor() {
+        let mut selection = LayoutSelection::default();
+        selection.extend_to("D", &paper(), "B");
+        assert_eq!(selection.names(&paper()), ["B", "C", "D"]);
+        selection.extend_to("A", &paper(), "B");
+        assert_eq!(selection.names(&paper()), ["A", "B"]);
+    }
+
+    #[test]
+    fn a_range_from_model_starts_at_the_first() {
+        let mut selection = LayoutSelection::default();
+        selection.extend_to("C", &paper(), "Model");
+        assert_eq!(selection.names(&paper()), ["A", "B", "C"]);
+        // As after a click on the Model tab.
+        selection.reset_to("Model");
+        assert!(selection.is_empty());
+        selection.extend_to("B", &paper(), "Model");
+        assert_eq!(selection.names(&paper()), ["A", "B"]);
+    }
+
+    #[test]
+    fn the_last_toggled_on_is_the_anchor() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("C", &paper(), "A");
+        selection.extend_to("D", &paper(), "A");
+        assert_eq!(selection.names(&paper()), ["C", "D"]);
+    }
+
+    #[test]
+    fn a_plain_click_moves_the_anchor() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("D", &paper(), "A");
+        selection.reset_to("B");
+        assert!(selection.is_empty());
+        selection.extend_to("C", &paper(), "B");
+        assert_eq!(selection.names(&paper()), ["B", "C"]);
+    }
+
+    #[test]
+    fn names_follow_the_tab_order() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("D", &paper(), "Model");
+        selection.toggle("A", &paper(), "Model");
+        assert_eq!(selection.names(&paper()), ["A", "D"]);
+    }
+
+    #[test]
+    fn model_is_never_selected() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("C", &paper(), "A");
+        let before = selection.clone();
+        selection.toggle("Model", &paper(), "A");
+        selection.extend_to("Model", &paper(), "A");
+        assert_eq!(selection, before);
+    }
+
+    #[test]
+    fn an_anchor_that_is_gone_is_the_open_layout() {
+        let mut selection = LayoutSelection::default();
+        selection.toggle("D", &paper(), "Model");
+        let left = &paper()[..3];
+        selection.retain(left);
+        assert!(selection.is_empty());
+        selection.extend_to("B", left, "A");
+        assert_eq!(selection.names(left), ["A", "B"]);
+    }
+}

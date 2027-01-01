@@ -1447,6 +1447,17 @@ pub(crate) struct PlotUi {
     pub(super) plot_reconcile_printer_media: Option<String>,
     /// Full source settings behind the fields currently shown in Plot.
     pub(super) plot_setup_template: Option<document::objects::PlotSettings>,
+    /// The layouts the page setup window was opened for, when several tabs
+    /// were selected, and the id of their drawing.
+    pub(super) setup_layouts: Option<SetupLayouts>,
+}
+
+/// See [`PlotUi::setup_layouts`].
+pub(super) struct SetupLayouts {
+    pub(super) tab: u64,
+    pub(super) layouts: Vec<String>,
+    /// The window closed for its own Pick Window, which has yet to start.
+    pub(super) pick_starts: bool,
 }
 
 pub(crate) struct SelectionReport {

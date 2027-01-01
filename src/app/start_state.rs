@@ -938,6 +938,7 @@ impl PlotUi {
             plot_context_setup: None,
             plot_reconcile_printer_media: None,
             plot_setup_template: None,
+            setup_layouts: None,
         }
     }
 }

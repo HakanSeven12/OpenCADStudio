@@ -1262,6 +1262,8 @@ pub enum LayoutMsg {
     CopyMany(Vec<String>),
     /// Open the named layout's page setup.
     PageSetup(String),
+    /// Open the page setup of `clicked`, for all the layouts `all`.
+    PageSetupMany { clicked: String, all: Vec<String> },
     /// Plot the named layout.
     Plot(String),
     /// Open Print All with these layouts ticked.

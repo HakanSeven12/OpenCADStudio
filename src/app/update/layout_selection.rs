@@ -2,7 +2,8 @@
 
 use iced::Task;
 
-use crate::app::{Message, OpenCADStudio};
+use crate::app::state::SetupLayouts;
+use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::ui::messages::LayoutMsg;
 
 impl OpenCADStudio {
@@ -124,6 +125,91 @@ impl OpenCADStudio {
             *picked = ticked.contains(name);
         }
         task
+    }
+
+    /// Opens the page setup of the layout `clicked`; what is set there goes
+    /// to all the layouts `all`.
+    pub(super) fn open_page_setup_for(
+        &mut self,
+        clicked: String,
+        all: Vec<String>,
+    ) -> Task<Message> {
+        let switch_task = self.update(Message::Layout(LayoutMsg::Switch(clicked)));
+        let open_task = self.on_plot_dialog_open();
+        self.plot_ui.setup_layouts = Some(SetupLayouts {
+            tab: self.tabs[self.active_tab].id,
+            layouts: all,
+            pick_starts: false,
+        });
+        Task::batch([switch_task, open_task])
+    }
+
+    /// The layouts that the open page setup window is for, when they are
+    /// several. It stays open beside the drawing, so once a layout that is
+    /// not one of them is open, it is for that one alone.
+    pub(in crate::app) fn page_setup_layouts(&self) -> Vec<String> {
+        let tab = &self.tabs[self.active_tab];
+        match &self.plot_ui.setup_layouts {
+            Some(setup)
+                if setup.tab == tab.id
+                    && self.dialog_open(ModalKind::Plot)
+                    && !self.print_all.print_all_options
+                    && setup.layouts.contains(&tab.scene.session.current_layout) =>
+            {
+                let layouts = tab.scene.cached_layout_names();
+                layouts
+                    .iter()
+                    .filter(|name| setup.layouts.contains(name))
+                    .cloned()
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Forgets the layouts of a page setup window that was closed, however it
+    /// was. Its own Pick Window closes it too, but opens it again.
+    pub(in crate::app) fn forget_closed_page_setup(&mut self) {
+        let open = self.dialog_open(ModalKind::Plot);
+        let picks = self
+            .tabs
+            .get(self.active_tab)
+            .and_then(|tab| tab.active_cmd.as_ref())
+            .is_some_and(|cmd| cmd.name() == "PLOTWINDOW");
+        if let Some(setup) = &mut self.plot_ui.setup_layouts {
+            if open || picks {
+                setup.pick_starts = false;
+            } else if !setup.pick_starts {
+                self.plot_ui.setup_layouts = None;
+            }
+        }
+    }
+
+    /// Writes the page setup window into the open layout, and into the others
+    /// that the window is for. Several are one undo step.
+    pub(super) fn apply_page_setup_window(&mut self) {
+        let current = self.tabs[self.active_tab]
+            .scene
+            .session
+            .current_layout
+            .clone();
+        let mut others = self.page_setup_layouts();
+        others.retain(|name| *name != current);
+        if !others.is_empty() {
+            self.push_undo_snapshot(self.active_tab, "PAGESETUP");
+        }
+        self.apply_dialog_to_layout();
+        for name in &others {
+            self.apply_dialog_to_named_layout(name);
+            self.fit_layout_limits(name);
+        }
+        self.command_line
+            .push_info(crate::t!("Page setup applied to the layout.").as_ref());
+        if !others.is_empty() {
+            let all = self.page_setup_layouts().join(", ");
+            self.command_line
+                .push_info(crate::tf!("Applies to: {}", all).as_ref());
+        }
     }
 
     /// Takes out of the selection what the drawing no longer has, whoever

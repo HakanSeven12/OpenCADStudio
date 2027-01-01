@@ -887,6 +887,13 @@ fn layout_tab_context_menu(
                 Message::Layout(LayoutMsg::DeleteMany(all.clone())),
             ),
             Item::new(
+                crate::tf!("Page Setup for Selected Layouts ({count})..."),
+                Message::Layout(LayoutMsg::PageSetupMany {
+                    clicked: name,
+                    all: all.clone(),
+                }),
+            ),
+            Item::new(
                 crate::tf!("Plot Selected Layouts ({count})..."),
                 Message::Layout(LayoutMsg::PlotMany(all)),
             ),

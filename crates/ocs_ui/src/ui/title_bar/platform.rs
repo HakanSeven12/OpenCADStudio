@@ -372,7 +372,8 @@ fn ini_value(text: &str, section: &str, key: &str) -> Option<String> {
 mod tests {
     use super::{
         buttons_width_of, is_tiling, parse_gnome_double_click, parse_gnome_layout,
-        parse_kde_double_click, parse_kwinrc, Button::*, ButtonLayout, ButtonStyle, DoubleClick,
+        parse_kde_double_click, parse_kwinrc, parse_macos_double_click, Button::*, ButtonLayout,
+        ButtonStyle, DoubleClick,
     };
 
     #[test]
@@ -391,6 +392,25 @@ mod tests {
         assert_eq!(parse_kde_double_click(kwinrc), DoubleClick::Minimize);
         let kwinrc = "[Windows]\nTitlebarDoubleClickCommand=Shade\n";
         assert_eq!(parse_kde_double_click(kwinrc), DoubleClick::Nothing);
+    }
+
+    #[test]
+    fn the_mac_double_click_setting_is_followed() {
+        // Never chosen: the system's default.
+        assert_eq!(parse_macos_double_click(None), DoubleClick::Maximize);
+        assert_eq!(
+            parse_macos_double_click(Some("Fill")),
+            DoubleClick::Maximize
+        );
+        assert_eq!(
+            parse_macos_double_click(Some("Maximize")),
+            DoubleClick::Maximize
+        );
+        assert_eq!(
+            parse_macos_double_click(Some("Minimize")),
+            DoubleClick::Minimize
+        );
+        assert_eq!(parse_macos_double_click(Some("None")), DoubleClick::Nothing);
     }
 
     #[test]

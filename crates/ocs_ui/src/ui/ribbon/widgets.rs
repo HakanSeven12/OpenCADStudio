@@ -1028,7 +1028,7 @@ fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
             // Broken at word ends so a long summary stays a narrow tip.
             let mut wrapped = String::new();
             let mut line = 0;
-            let guide = super::preview::EllipseGuide::for_command(&id).is_some();
+            let guide = super::preview::illustrated(&id);
             for word in description.split(' ') {
                 let width = word.chars().count();
                 if line > 0 && line + width > (if guide { 43 } else { 56 }) {

@@ -18,8 +18,14 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
+mod arc_guide;
 mod ellipse_guide;
-pub(super) use ellipse_guide::EllipseGuide;
+use arc_guide::ArcGuide;
+use ellipse_guide::EllipseGuide;
+
+pub(super) fn illustrated(command: &str) -> bool {
+    ArcGuide::for_command(command).is_some() || EllipseGuide::for_command(command).is_some()
+}
 
 /// The picture's size inside the tooltip.
 const SIZE: Size = Size::new(200.0, 120.0);
@@ -69,6 +75,10 @@ pub(super) fn tooltip<'a>(
     // A numbered construction diagram has no clock. Respect the same
     // preference as moving previews, retaining the text when switched off.
     if ENABLED.load(Ordering::Relaxed) {
+        if let Some(guide) = ArcGuide::for_command(command) {
+            let picture = canvas::Canvas::new(guide).width(260.0).height(148.0);
+            return crate::ui::kit::tooltip_with(content, tip, Some(picture.into()), position, gap);
+        }
         if let Some(guide) = EllipseGuide::for_command(command) {
             let picture = canvas::Canvas::new(guide).width(230.0).height(126.0);
             return crate::ui::kit::tooltip_with(content, tip, Some(picture.into()), position, gap);

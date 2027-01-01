@@ -929,7 +929,7 @@ common =
     .cone = Конус
     .content = Содержимое
     .content-type = Тип контента:
-    .continue = Продолжить размер
+    .continue = Продолжить
     .contrast = Контраст
     .coordinates = Координаты
     .copied-path = Копирован путь: __ocs_fmt_0__
@@ -3455,7 +3455,7 @@ draw =
     .inverted = перевернутый
     .value-2-point = 2-точка
     .value-2d-solid = 2D-фигура
-    .value-3-point = 3-точечный
+    .value-3-point = 3 точки
     .value-3d-polyline = 3D-полилиния
     .threedmirror-specify-first-point = 3DMIRROR  Укажите первую точку плоскости зеркала или [Zaxis/XY/YZ/ZX/X/Y/Z]:
     .threedmirror-specify-second-point = 3DMIRROR  Укажите вторую точку плоскости зеркала:
@@ -3468,35 +3468,35 @@ draw =
     .value-3drotate-angle-in-degrees = 3DROTATE  угол в градусах:
     .value-3drotate-rotation-axis-x-y-z = 3DROTATE  Ось вращения [X / Y / Z]:
     .arc-specify-center = ARC  Укажите центр:
-    .arc-specify-end-point-c-cx-cy-r-r = ARC  Укажите конечную точку  [c=(__ocs_arg_cx__,__ocs_arg_cy__) r=__ocs_arg_r__]:
+    .arc-specify-end-point-c-cx-cy-r-r = ARC  Укажите конечную точку  [центр = (__ocs_arg_cx__,__ocs_arg_cy__) R=__ocs_arg_r__]:
     .arc-specify-start-point = ARC  Укажите начальную точку:
-    .arc-3p-specify-end-point = ARC 3P Укажите конечную точку:
-    .arc-3p-specify-second-point-on-arc = ARC 3P Укажите вторую точку на дуге:
-    .arc-3p-specify-start-point = ARC 3P Укажите начальную точку:
-    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Укажите конечное направление или введите угол дуги [start=__ocs_arg_sa__]:
+    .arc-3p-specify-end-point = ARC 3P  Укажите конечную точку:
+    .arc-3p-specify-second-point-on-arc = ARC 3P  Укажите вторую точку на дуге:
+    .arc-3p-specify-start-point = ARC 3P  Укажите начальную точку:
+    .arc-csa-click-end-direction-or-type-arc-span-i = ARC CSA  Укажите направление на конец дуги или введите центральный угол [начальный угол = __ocs_arg_sa__]:
     .arc-csa-specify-center = ARC CSA  Укажите центр:
     .arc-csa-specify-start-point = ARC CSA  Укажите начальную точку:
-    .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Укажите конец хорды или введите длину хорды [r=__ocs_arg_r__]:
+    .arc-csl-click-chord-end-or-type-chord-length-r = ARC CSL  Укажите конец хорды или введите её длину [R=__ocs_arg_r__]:
     .arc-csl-specify-center = ARC CSL  Укажите центр:
     .arc-csl-specify-start-point = ARC CSL  Укажите начальную точку:
-    .arc-continue-no-previous-line-or-arc-to-contin = ARC Не продолжать ни одну предыдущую линию или дугу.
-    .arc-continue-specify-end-point-ctrl-flip-direc = ARC Укажите конечную точку [Ctrl = направление перевертывания]:
-    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Укажите конечное направление или введите угол дуги [start=__ocs_arg_sa__]:
+    .arc-continue-no-previous-line-or-arc-to-contin = ARC  Нет отрезка или дуги для продолжения.
+    .arc-continue-specify-end-point-ctrl-flip-direc = ARC  Укажите конечную точку дуги [Ctrl — изменить направление]:
+    .arc-sca-click-end-direction-or-type-arc-span-i = ARC SCA  Укажите направление на конец дуги или введите центральный угол [начальный угол = __ocs_arg_sa__]:
     .arc-sca-specify-center = ARC SCA  Укажите центр:
     .arc-sca-specify-start-point = ARC SCA  Укажите начальную точку:
     .arc-sce-specify-center = ARC SCE  Укажите центр:
-    .arc-sce-specify-end-point-r-r = ARC SCE  Укажите конечную точку [r=__ocs_arg_r__]:
+    .arc-sce-specify-end-point-r-r = ARC SCE  Укажите конечную точку [R=__ocs_arg_r__]:
     .arc-sce-specify-start-point = ARC SCE  Укажите начальную точку:
-    .arc-scl-click-chord-end-or-type-chord-length-r = ARC SCL  Укажите конец хорды или введите длину хорды [r=__ocs_arg_r__]:
+    .arc-scl-click-chord-end-or-type-chord-length-r = ARC SCL  Укажите конец хорды или введите её длину [R=__ocs_arg_r__]:
     .arc-scl-specify-center = ARC SCL  Укажите центр:
     .arc-scl-specify-start-point = ARC SCL  Укажите начальную точку:
-    .arc-sea-specify-angle-move-cursor-perpendicula = ARC SEA  Укажите угол (перемещайте курсор перпендикулярно хорде):
+    .arc-sea-specify-angle-move-cursor-perpendicula = ARC SEA  Введите центральный угол или задайте изгиб дуги точкой:
     .arc-sea-specify-end-point = ARC SEA  Укажите конечную точку:
     .arc-sea-specify-start-point = ARC SEA  Укажите начальную точку:
     .arc-sed-specify-end-point = ARC SED  Укажите конечную точку:
     .arc-sed-specify-start-point = ARC SED  Укажите начальную точку:
-    .arc-sed-specify-tangent-direction-at-start = ARC SED  Укажите направление по касательной в начале:
-    .arc-ser-click-radius-point-or-type-radius-valu = ARC SER  Нажмите на точку радиуса или значение радиуса типа:
+    .arc-sed-specify-tangent-direction-at-start = ARC SED  Укажите направление касательной в начале дуги или введите угол [Ctrl — изменить направление]:
+    .arc-ser-click-radius-point-or-type-radius-valu = ARC SER  Укажите радиус точкой или введите его значение:
     .arc-ser-specify-end-point = ARC SER  Укажите конечную точку:
     .arc-ser-specify-start-point = ARC SER  Укажите начальную точку:
     .area-specify-first-corner-point-enter-to-cance = AREA  Укажите первую точку угла (введите для отмены):
@@ -3540,9 +3540,9 @@ draw =
     .center-axes = Центр
     .center-diameter = Центр, Диаметр
     .center-radius = Центр, Радиус
-    .center-start-angle = Центр, Старт, Угол
-    .center-start-end = Центр, Старт, Конец
-    .center-start-length = Центр, Старт, Длина
+    .center-start-angle = Центр, начало, угол
+    .center-start-end = Центр, начало, конец
+    .center-start-length = Центр, начало, длина
     .circumscribed = описываемый
     .current-settings-edit-mode = Текущие настройки: Режим редактирования = __ocs_fmt_0__
     .ddedit-selected-entity-is-not-text = DDEDIT: выбранный объект не является текстом.
@@ -3729,12 +3729,12 @@ draw =
     .spline-specify-first-control-point = SPLINE  Укажите первую управляющую точку:
     .spline-specify-next-point-n-pts = SPLINE  Укажите следующую точку [__ocs_arg_n__ pts]:
     .sketch = набросок
-    .start-center-angle = Старт, центр, угол
-    .start-center-end = Старт, центр, конец
-    .start-center-length = Старт, центр, длина
+    .start-center-angle = Начало, центр, угол
+    .start-center-end = Начало, центр, конец
+    .start-center-length = Начало, центр, длина
     .start-end-angle = Начало, конец, угол
     .start-end-direction = Начало, конец, направление
-    .start-end-radius = Начало, конец, Радиус
+    .start-end-radius = Начало, конец, радиус
     .suppress-1st-line-dimsd1 = Подавить 1-ю размерную линию (DIMSD1)
     .suppress-1st-line-dimse1 = Подавить 1-ю выносную линию (DIMSE1)
     .suppress-2nd-line-dimsd2 = Подавить 2-ю размерную линию (DIMSD2)
@@ -3867,13 +3867,13 @@ draw =
     .arc-specify-start-point-of-arc = ARC  Укажите начальную точку дуги:
     .arc-specify-second-point-of-arc = ARC  Укажите вторую точку дуги:
     .arc-specify-end-point-of-arc = ARC  Укажите конечную точку дуги:
-    .arc-specify-end-point-of-arc-ctrl = ARC  Укажите конец дуги (держите Ctrl, чтобы изменить направление):
+    .arc-specify-end-point-of-arc-ctrl = ARC  Укажите конец дуги (удерживайте Ctrl, чтобы изменить направление):
     .arc-specify-center-point-of-arc = ARC  Укажите центр дуги:
-    .arc-specify-center-point-of-arc-ctrl = ARC  Укажите центральную точку дуги (держите Ctrl, чтобы изменить направление):
-    .arc-specify-included-angle = ARC  Укажите центральный угол:
-    .arc-specify-length-of-chord = ARC  Укажите длину хорды:
-    .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Укажите направление касательной в начальной точке дуги:
-    .arc-specify-radius-of-arc = ARC  Укажите радиус дуги:
+    .arc-specify-center-point-of-arc-ctrl = ARC  Укажите центр дуги (удерживайте Ctrl, чтобы изменить направление):
+    .arc-specify-included-angle = ARC  Укажите центральный угол [Ctrl — изменить направление]:
+    .arc-specify-length-of-chord = ARC  Укажите длину хорды [Ctrl — изменить направление]:
+    .arc-specify-tangent-direction-for-the-start-point-of-arc = ARC  Укажите направление касательной в начальной точке дуги [Ctrl — изменить направление]:
+    .arc-specify-radius-of-arc = ARC  Укажите радиус дуги [Ctrl — изменить направление]:
     .chord-length = Длина хорды
     .ellipse-specify-rotation = ELLIPSE  Укажите угол поворота вокруг первой оси:
     .ellipse-axis-specify-rotation = ELLIPSE (ось)  Укажите угол поворота вокруг первой оси:

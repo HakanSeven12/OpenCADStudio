@@ -18419,6 +18419,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Eksportuj wybrane układy do modelu (__ocs_fmt_0__)...
+    .many-title = Eksport układów do modelu
+    .replace = Te pliki już istnieją. Zastąpić je?
+    .running = EXPORTLAYOUT nadal działa.
+    .many-written = EXPORTLAYOUT: zapisane układy: __ocs_fmt_0__ z __ocs_fmt_1__
+    .open = ten rysunek jest otwarty
 
 block-search =
     .no-copy = There is no such copy.

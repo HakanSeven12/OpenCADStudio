@@ -1270,6 +1270,16 @@ pub enum LayoutMsg {
     PlotMany(Vec<String>),
     /// Go to the layout and write it to a drawing of its own.
     Export(String),
+    /// Ask for a folder and write each of these layouts to a drawing in it.
+    ExportMany(Vec<String>),
+    /// The folder for the layouts of the drawing with the id `tab`.
+    ExportTo {
+        tab: u64,
+        layouts: Vec<String>,
+        folder: std::path::PathBuf,
+    },
+    /// One layout of an export is done; the next one starts.
+    ExportStep,
     /// Delete the named paper space layout (Model cannot be deleted).
     Delete(String),
     /// Delete these paper space layouts in one step.

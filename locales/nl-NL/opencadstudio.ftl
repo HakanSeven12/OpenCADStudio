@@ -18415,6 +18415,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Geselecteerde lay-outs naar model exporteren (__ocs_fmt_0__)...
+    .many-title = Lay-outs naar model exporteren
+    .replace = Deze bestanden bestaan al. Vervangen?
+    .running = EXPORTLAYOUT is nog bezig.
+    .many-written = EXPORTLAYOUT: __ocs_fmt_0__ van __ocs_fmt_1__ lay-outs geschreven
+    .open = die tekening is geopend
 
 block-search =
     .no-copy = There is no such copy.

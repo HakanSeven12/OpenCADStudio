@@ -241,6 +241,7 @@ impl DialogStates {
             measure_list: Default::default(),
             block_search: Default::default(),
             standards: Default::default(),
+            layout_export: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             dwg_convert: Default::default(),
             txt2mtxt_dialog: None,

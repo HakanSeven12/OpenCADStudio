@@ -143,6 +143,7 @@ impl DrawingMemos {
 
 /// How layouts made in this session are set up on first opening: which have
 /// not been opened yet, and the plot style table their page setup takes.
+#[derive(Clone)]
 pub struct LayoutSetup {
     /// Layouts created in this session and not opened yet: the first time
     /// one opens it gets the LAYOUTCREATEVIEWPORT viewport.

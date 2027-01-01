@@ -1426,14 +1426,20 @@ fn sanitize_pdf_stem(label: &str) -> String {
 
 /// Produce unique `.pdf` file names from sheet labels without overwriting collisions.
 pub fn unique_pdf_file_names(labels: &[String]) -> Vec<String> {
+    unique_file_names(labels, "pdf")
+}
+
+/// A file name for each label, with the extension `ext`. No two are the same
+/// file, also where the system takes `A` and `a` for one name.
+pub fn unique_file_names(labels: &[String], ext: &str) -> Vec<String> {
     let mut used = HashSet::<String>::new();
     let mut out = Vec::with_capacity(labels.len());
     for label in labels {
         let stem = sanitize_pdf_stem(label);
-        let mut candidate = format!("{stem}.pdf");
+        let mut candidate = format!("{stem}.{ext}");
         let mut suffix = 2usize;
-        while !used.insert(candidate.to_ascii_lowercase()) {
-            candidate = format!("{stem}-{suffix}.pdf");
+        while !used.insert(candidate.to_lowercase()) {
+            candidate = format!("{stem}-{suffix}.{ext}");
             suffix += 1;
         }
         out.push(candidate);

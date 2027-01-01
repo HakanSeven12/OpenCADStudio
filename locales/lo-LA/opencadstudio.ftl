@@ -18408,6 +18408,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = ສົ່ງອອກເລເອົາຕ໌ທີ່ເລືອກໄປໂມເດລ (__ocs_fmt_0__)...
+    .many-title = ສົ່ງອອກເລເອົາຕ໌ໄປໂມເດລ
+    .replace = ໄຟລ໌ເຫຼົ່ານີ້ມີຢູ່ແລ້ວ. ແທນທີ່ບໍ?
+    .running = EXPORTLAYOUT ຍັງເຮັດວຽກຢູ່.
+    .many-written = EXPORTLAYOUT: ຂຽນແລ້ວ __ocs_fmt_0__ ຈາກ __ocs_fmt_1__ ເລເອົາຕ໌
+    .open = ແບບແຕ້ມນັ້ນເປີດຢູ່
 
 block-search =
     .no-copy = There is no such copy.

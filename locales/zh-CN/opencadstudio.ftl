@@ -18382,6 +18382,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = 将所选布局导出到模型 (__ocs_fmt_0__)...
+    .many-title = 将布局导出到模型
+    .replace = 这些文件已存在。是否替换?
+    .running = EXPORTLAYOUT 仍在运行。
+    .many-written = EXPORTLAYOUT: 已写入 __ocs_fmt_0__ 个布局，共 __ocs_fmt_1__ 个
+    .open = 该图形已打开
 
 block-search =
     .no-copy = There is no such copy.

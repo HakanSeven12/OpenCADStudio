@@ -18424,6 +18424,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Exportovat vybraná rozvržení do modelu (__ocs_fmt_0__)…
+    .many-title = Export rozvržení do modelu
+    .replace = Tyto soubory již existují. Nahradit je?
+    .running = EXPORTLAYOUT stále běží.
+    .many-written = EXPORTLAYOUT: zapsaná rozvržení: __ocs_fmt_0__ z __ocs_fmt_1__
+    .open = tento výkres je otevřený
 
 block-search =
     .no-copy = There is no such copy.

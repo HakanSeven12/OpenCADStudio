@@ -18424,6 +18424,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = تصدير التخطيطات المحددة إلى النموذج (__ocs_fmt_0__)...
+    .many-title = تصدير التخطيطات إلى النموذج
+    .replace = هذه الملفات موجودة بالفعل. هل تريد استبدالها؟
+    .running = لا يزال EXPORTLAYOUT قيد التشغيل.
+    .many-written = EXPORTLAYOUT: تمت كتابة __ocs_fmt_0__ من __ocs_fmt_1__ من التخطيطات
+    .open = هذا الرسم مفتوح
 
 block-search =
     .no-copy = There is no such copy.

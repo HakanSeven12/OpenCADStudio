@@ -18402,6 +18402,12 @@ export-layout =
     .written = EXPORTLAYOUT: 已將配置 __ocs_fmt_0__ 寫入 __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: 未寫入 __ocs_fmt_0__: __ocs_fmt_1__
     .name = EXPORTLAYOUT  輸入輸出檔案名稱:
+    .many = 將所選配置匯出至模型 (__ocs_fmt_0__)...
+    .many-title = 將配置匯出至模型
+    .replace = 這些檔案已存在。是否取代?
+    .running = EXPORTLAYOUT 仍在執行中。
+    .many-written = EXPORTLAYOUT: 已寫入 __ocs_fmt_0__ 個配置，共 __ocs_fmt_1__ 個
+    .open = 該圖面已開啟
 
 block-search =
     .no-copy = 沒有這類複本。

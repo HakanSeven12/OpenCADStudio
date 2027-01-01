@@ -1723,6 +1723,13 @@ impl OpenCADStudio {
                 let switch_task = self.on_layout_switch(name);
                 Task::batch([switch_task, Task::done(Message::Command("EXPORTLAYOUT".into()))])
             }
+            LayoutMsg::ExportMany(names) => self.export_layouts(names),
+            LayoutMsg::ExportTo {
+                tab,
+                layouts,
+                folder,
+            } => self.export_layouts_to(tab, layouts, folder),
+            LayoutMsg::ExportStep => self.export_next_layout(),
             LayoutMsg::Delete(name) => self.delete_layouts(vec![name]),
             LayoutMsg::DeleteMany(names) => self.delete_layouts(names),
             LayoutMsg::RenameStart(name) => {

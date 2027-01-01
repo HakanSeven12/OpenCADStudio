@@ -18417,6 +18417,12 @@ export-layout =
     .written = EXPORTLAYOUT: layout __ocs_fmt_0__ written to __ocs_fmt_1__
     .not-written = EXPORTLAYOUT: __ocs_fmt_0__ was not written: __ocs_fmt_1__
     .name = EXPORTLAYOUT  Enter name of output file:
+    .many = Експортирай избраните оформления в модела (__ocs_fmt_0__)...
+    .many-title = Експортиране на оформления в модела
+    .replace = Тези файлове вече съществуват. Да бъдат ли заменени?
+    .running = EXPORTLAYOUT все още работи.
+    .many-written = EXPORTLAYOUT: записани са __ocs_fmt_0__ от __ocs_fmt_1__ оформления
+    .open = този чертеж е отворен
 
 block-search =
     .no-copy = There is no such copy.

@@ -1149,6 +1149,16 @@ pub(crate) fn arch_of(document: &document::Document, handle: u64, kind: CivilKin
 /// Plan component of a feature line style that draws the line.
 const FEATURE_LINE: usize = 0;
 
+/// The edge of `topology` that carries the edge id feature line `data`
+/// keeps: a site lists its members in an order of its own, not its edges'
+/// (measured: a site whose gradings added lines, the 25th line named by
+/// its id is the 9th edge). `None` when the line keeps no id the topology
+/// has.
+pub fn feature_line_edge_at(data: &ToolsetEntity, topology: &c3d::Topology) -> Option<usize> {
+    let id = data.feature_line_edge().filter(|id| *id != 0)?;
+    topology.edge_ids.iter().position(|e| *e == id)
+}
+
 /// The topology of the site of the feature line `data`, and which of its
 /// edges the line is.
 fn feature_line_edge(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<(c3d::Topology, usize)> {
@@ -1160,6 +1170,9 @@ fn feature_line_edge(data: &ToolsetEntity, handle: u64, document: &document::Doc
     };
     let members: Vec<u64> = container.site_members().into_iter().filter(|h| !grading(h)).collect();
     let topology = container.topology()?;
+    if let Some(index) = feature_line_edge_at(data, &topology) {
+        return Some((topology, index));
+    }
     // A siteless line has a container of its own that lists no members.
     let index = if members.is_empty() && topology.edges.len() == 1 {
         0

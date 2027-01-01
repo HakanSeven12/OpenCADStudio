@@ -221,6 +221,35 @@ fn record_link_of(entity: &EntityType) -> Option<Link> {
     link_in(kept(entity, GRADING)?)
 }
 
+/// What a change to a grading shown for a record kept as it is says: the
+/// record writer would not write its group back (see [`adopt_real_gradings`]).
+pub const KEPT_REFUSAL: &str = "This feature line's site keeps gradings that cannot be written again yet. The change was not made.";
+
+/// The grading record a grading of these tools is shown for while the
+/// record stays the drawing's (see [`adopt_real_gradings`]): the record its
+/// link keeps, still in the drawing.
+fn shown_record(document: &Document, link: &Link) -> Option<Handle> {
+    let record = link.kept.as_ref()?.grading;
+    document.get_entity(record).and_then(tie::arch).filter(|a| a.dxf_name == "AECC_GRADING").map(|_| record)
+}
+
+/// The entities of the record a grading is shown for (see [`shown_record`]):
+/// the record and its daylight's and projections' feature lines.
+fn record_entities(kept: &c3d::create::GradingHandles) -> impl Iterator<Item = Handle> + '_ {
+    std::iter::once(kept.grading).chain(kept.lines.iter().copied())
+}
+
+/// Whether grading `member` is shown for a record kept as it is: it cannot
+/// be changed, moved to another group or removed.
+pub fn kept_as_record(document: &Document, member: Handle) -> bool {
+    document.get_entity(member).and_then(link_of).is_some_and(|l| shown_record(document, &l).is_some())
+}
+
+/// Whether grading group `group` keeps a record shown as a grading.
+fn group_kept_as_record(document: &Document, group: Handle) -> bool {
+    members_of(document, group).into_iter().any(|m| kept_as_record(document, m))
+}
+
 fn link_in(mut r: Reader<'_>) -> Option<Link> {
     let (footprint, group, criteria) = (r.handle()?, r.handle()?, r.string()?);
     let (kind, surface, value) = (r.integer()?, r.handle()?, r.real()?);
@@ -1542,6 +1571,9 @@ fn make(document: &mut Document, link: Link, layer: &str) -> Result<Handle, Stri
 fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
     let entity = document.get_entity(insert).ok_or("the grading is gone")?;
     let link = link_of(entity).ok_or("not a grading")?;
+    if shown_record(document, &link).is_some() {
+        return Err(KEPT_REFUSAL.into());
+    }
     let layer = entity.common().layer.clone();
     let record = tie::record_of(document, insert).ok_or("the grading's block is gone")?;
     let graded = work_out(document, &link)?;
@@ -1798,6 +1830,9 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     // Graded or filled already: nothing to fill. A record's faces (an
     // infill record's among them) by their rings, so the hole a closed
     // footprint's grading leaves (an area it surrounds) stays free.
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     let spacing = infill_spacing(document, group);
     let in_record = group_record_rings(document, group).iter().filter(|r| in_polygon(&infill_points(r, spacing), pick)).count() % 2 == 1;
     if in_record || member_faces(document, group).iter().any(|t| in_triangle(pick, t)) {
@@ -1985,6 +2020,9 @@ fn remove_member(document: &mut Document, member: Handle) {
 /// changed, when the grading cannot be worked out so.
 pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(), String> {
     let old = document.get_entity(insert).and_then(link_of).ok_or("not a grading")?;
+    if shown_record(document, &old).is_some() || group_kept_as_record(document, link.group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     work_out(document, &link)?;
     let group = link.group;
     crate::entities::dispatch::set_entity_xdata(document, insert, GRADING_APP, Some(xdata_of(&link)));
@@ -1998,7 +2036,12 @@ pub fn set_link(document: &mut Document, insert: Handle, link: Link) -> Result<(
 
 /// Draws again every grading with style `name` (its components changed).
 pub fn restyle(document: &mut Document, name: &str) -> Result<(), String> {
-    let gradings: Vec<Handle> = document.entities().filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name))).map(|e| e.common().handle).collect();
+    // One shown for a record kept as it is stays as it was drawn.
+    let gradings: Vec<Handle> = document
+        .entities()
+        .filter(|e| link_of(e).is_some_and(|l| l.styles.iter().any(|s| s == name) && shown_record(document, &l).is_none()))
+        .map(|e| e.common().handle)
+        .collect();
     gradings.into_iter().try_for_each(|g| update(document, g))
 }
 
@@ -2009,6 +2052,9 @@ pub fn move_to_group(document: &mut Document, member: Handle, group: Handle) -> 
         return set_link(document, member, Link { group, ..link });
     }
     let infill = infill_of(entity).ok_or("not a grading or an infill")?;
+    if group_kept_as_record(document, group) || group_kept_as_record(document, infill.group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     crate::entities::dispatch::set_entity_xdata(document, member, GRADING_APP, Some(infill_values(&Infill { group, ..infill.clone() })));
     rebuild(document, group)?;
     rebuild(document, infill.group).map(|_| ())
@@ -2095,6 +2141,9 @@ pub fn split_at(document: &mut Document, footprint: Handle, side: Side, values: 
     let (total, _) = footprint_length(document, footprint).ok_or("the footprint cannot be read")?;
     let Some(grading) = grading_round(document, footprint, side, values[0]) else { return Ok(Vec::new()) };
     let link = document.get_entity(grading).and_then(link_of).ok_or("not a grading")?;
+    if shown_record(document, &link).is_some() {
+        return Err(KEPT_REFUSAL.into());
+    }
     let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
     let (first, last) = (values_at(document, &link, lo)?, values_at(document, &link, hi)?);
     let piece = |from: [f64; 3], to: [f64; 3]| Link { spec: Spec { target: Target::Ramp(from, to), range: Some((from[0], to[0])), ..link.spec }, ..link.clone() };
@@ -2139,6 +2188,9 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
         .get_entity(member)
         .and_then(group_of)
         .ok_or("not a grading or an infill")?;
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     remove_member(document, member);
     rebuild(document, group).map(|_| ())
 }
@@ -2388,6 +2440,21 @@ pub fn count_left_as_blocks<T>(save: impl FnOnce() -> T) -> (T, usize) {
 
 /// The gradings' part of [`write_real_gradings`].
 fn write_grading_records(document: &mut Document) {
+    // A grading shown for a record kept as it is goes; the record is
+    // written as it came.
+    let shown: Vec<(Handle, c3d::create::GradingHandles)> = document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(_)))
+        .filter_map(|e| link_of(e).filter(|l| shown_record(document, l).is_some()).and_then(|l| l.kept).map(|k| (e.common().handle, k)))
+        .collect();
+    for (insert, kept) in shown {
+        remove_member(document, insert);
+        for h in record_entities(&kept) {
+            if let Some(e) = document.get_entity_mut(h) {
+                e.common_mut().invisible = false;
+            }
+        }
+    }
     let mut gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
@@ -2502,6 +2569,9 @@ pub fn adopt_real_gradings(document: &mut Document) {
     // them.
     let original = document.clone();
     let mut kept_records: Vec<Handle> = Vec::new();
+    // Each such group's gradings as they were taken back (with the handles
+    // of their records), to be shown over the records.
+    let mut shown: Vec<(Link, String)> = Vec::new();
     loop {
         adopt_gradings_from(document, 0, &kept_records);
         // Taken back: the gradings that keep their record's handles; those
@@ -2512,16 +2582,51 @@ pub fn adopt_real_gradings(document: &mut Document) {
             .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l.group)))
             .collect();
         if taken.is_empty() {
+            show_records(document, shown);
             return;
         }
         let mut trial = document.clone();
         write_grading_records(&mut trial);
         let refused: Vec<Handle> = taken.into_iter().filter(|(insert, _)| trial.get_entity(*insert).is_some()).map(|(_, group)| group).collect();
         if refused.is_empty() {
+            show_records(document, shown);
             return;
         }
+        shown.extend(
+            document
+                .entities()
+                .filter(|e| matches!(e, EntityType::Insert(_)))
+                .filter_map(|e| link_of(e).filter(|l| l.kept.is_some() && refused.contains(&l.group)).map(|l| (l, e.common().layer.clone()))),
+        );
         kept_records.extend(refused);
         *document = original.clone();
+    }
+}
+
+/// Shows each grading of `gradings` (taken back from a record of a group
+/// the record writer would not write back) over its record, which stays
+/// the drawing's, unseen with its daylight's and projections' feature
+/// lines: a save writes them as they came and drops the grading (see
+/// [`write_grading_records`]). One that does not draw so (or whose record
+/// the drawing hides) leaves its record as it is.
+fn show_records(document: &mut Document, mut gradings: Vec<(Link, String)>) {
+    gradings.sort_by_key(|g| g.0.kept.as_ref().map_or(0, |k| k.grading.value()));
+    for (link, layer) in gradings {
+        let Some(kept) = link.kept.clone() else { continue };
+        if record_entities(&kept).any(|h| document.get_entity(h).is_none_or(|e| e.common().invisible)) {
+            continue;
+        }
+        let before = document.clone();
+        match make(document, link, &layer) {
+            Ok(_) => {
+                for h in record_entities(&kept) {
+                    if let Some(e) = document.get_entity_mut(h) {
+                        e.common_mut().invisible = true;
+                    }
+                }
+            }
+            Err(_) => *document = before,
+        }
     }
 }
 
@@ -2703,6 +2808,9 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
     if !dz.is_finite() {
         return Err("the height is not a number".into());
     }
+    if group_kept_as_record(document, group) {
+        return Err(KEPT_REFUSAL.into());
+    }
     let (mut gradings, mut footprints, mut infills) = (Vec::new(), Vec::new(), Vec::new());
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
@@ -2762,6 +2870,15 @@ pub fn raise(document: &mut Document, group: Handle, dz: f64) -> Result<usize, S
 /// before, on the gradings of these tools. One refused there too leaves the
 /// drawing as it was.
 pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c3d::FeatureLineVertex]) -> Result<(), String> {
+    // A line of a site that keeps records shown as gradings is not written:
+    // the records would no longer be the site's.
+    let site = |h: Handle| document.get_entity(h).and_then(tie::arch).and_then(|a| a.feature_line_container());
+    let kept: Vec<Link> = document.entities().filter_map(link_of).filter(|l| shown_record(document, l).is_some()).collect();
+    if site(feature).is_some_and(|s| kept.iter().any(|l| site(l.footprint) == Some(s))) {
+        return Err(KEPT_REFUSAL.into());
+    }
+    // A group kept as the drawing's records is not taken back here either.
+    let keep: Vec<Handle> = kept.into_iter().map(|l| l.group).collect();
     let mut real = document.clone();
     write_real_gradings(&mut real);
     let graded_from = |document: &Document| -> Vec<u64> {
@@ -2774,7 +2891,7 @@ pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c
             .collect()
     };
     if let Some(from) = graded_from(&real).into_iter().min() {
-        adopt_gradings_from(&mut real, from, &[]);
+        adopt_gradings_from(&mut real, from, &keep);
     }
     if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
         write_real_gradings(&mut real);

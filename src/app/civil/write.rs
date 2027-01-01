@@ -853,7 +853,10 @@ impl OpenCADStudio {
         vertices[0].elevation_point = false;
         vertices[n - 1].elevation_point = false;
         self.push_undo_snapshot(i, name);
-        c3d::set_feature_line_vertices(&mut self.tabs[i].scene.session.document, line, &vertices).map_err(refused)?;
+        // Through the gradings: those graded from the line follow it, or
+        // the edit is refused.
+        crate::scene::grading::set_line_vertices(&mut self.tabs[i].scene.session.document, line, &vertices)
+            .map_err(|e| crate::t!(&e).into_owned())?;
         // The site's container is written again: redraw everything.
         Ok(Some(crate::t!("Feature line edited.").into_owned()))
     }

@@ -83,7 +83,7 @@ impl OpenCADStudio {
         crate::plugin::bindings::refresh_declared_command_tools(self);
         self.ribbon.set_qat_lists(self.qat_app_lists());
         let main_ui = self.main_column(main_idx, tab, center_stack, &mark);
-        mark("statusbar");
+        mark("overlays");
 
         let composed = self.with_ribbon_layers(main_ui, is_paper);
         let modal_underlay = self.with_plot_parent(composed);
@@ -243,6 +243,7 @@ impl OpenCADStudio {
         // menu bar and status bar stay so commands remain reachable and
         // the mode can be toggled back off.
         let mut col = column![];
+        mark("ribbon");
         // The pull-down menus go in the title bar when the user put them
         // there and they fit; otherwise they keep a row of their own.
         let menus_in_title = self.prefs.show_menu_bar
@@ -301,10 +302,6 @@ impl OpenCADStudio {
                 ),
             );
         }
-        // Split the `chrome` bucket so live `view-detail` traces show
-        // ribbon vs status-bar construction separately (both gated on
-        // PERF; zero cost otherwise).
-        mark("ribbon");
         // The ribbon's own 1 px bottom line runs across the docks too.
         if self.panels_shown.show_file_tabs
             && self.doc_tabs_ui.file_tabs_above_docks
@@ -323,6 +320,7 @@ impl OpenCADStudio {
             ));
         }
         let col = col.push(center_stack);
+        mark("statusbar");
         // STATUSBAR 0 hides the status bar.
         let col = if self.prefs.status_bar_hidden {
             col

@@ -6,22 +6,15 @@ use super::*;
 impl Scene {
     /// First content viewport handle in the current layout, used as fallback target
     /// when no viewport is active or explicitly selected.
+    /// From the kept list of the layout's viewports: the status bar asks in
+    /// every frame, and a walk over all objects of a large drawing took
+    /// several milliseconds each time. (#6142)
     fn first_viewport_handle(&self) -> Option<Handle> {
         if self.session.current_layout == "Model" {
             return None;
         }
-        let layout_block = self.current_layout_block_handle();
-        if layout_block.is_null() {
-            return None;
-        }
-        self.session.document.entities().find_map(|e| {
-            if let EntityType::Viewport(vp) = e {
-                if self.is_content_viewport_in_layout(vp, layout_block) {
-                    return Some(vp.common.handle);
-                }
-            }
-            None
-        })
+        let (layout_block, _, content) = self.paper_viewport_handles();
+        (!layout_block.is_null()).then(|| content.first().copied()).flatten()
     }
 
     pub(super) fn target_viewport_handle(&self) -> Option<Handle> {

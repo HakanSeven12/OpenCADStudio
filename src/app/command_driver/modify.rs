@@ -1,6 +1,8 @@
 use super::*;
 use crate::command::result::DocumentEdit;
 
+const KEEPS_ONE_BOUNDARY: &str = "HATCHEDIT: a hatch keeps at least one boundary.";
+
 impl OpenCADStudio {
     pub(super) fn handle_lengthen_entity(
         &mut self,
@@ -836,7 +838,16 @@ impl OpenCADStudio {
         else {
             return;
         };
-        Self::edit_hatch(&mut hatch, &before, &after, added, &removed);
+        let gone = Self::edit_hatch(&mut hatch, &before, &after, added, &removed);
+        if gone < removed.len() {
+            // Said at the pick, and the pick is dropped: it must not take a
+            // boundary added after it (#6513).
+            self.command_line.push_error(KEEPS_ONE_BOUNDARY);
+            let command = self.tabs[i].active_cmd.as_mut();
+            if let Some(panel) = command.and_then(|command| command.hatch_panel_mut()) {
+                panel.keep_hatch_removals(gone);
+            }
+        }
         let models = self.tabs[i]
             .scene
             .edited_hatch_preview(handle, &document::EntityType::Hatch(hatch));
@@ -894,7 +905,7 @@ impl OpenCADStudio {
         let gone = Self::edit_hatch(&mut hatch, before, after, added, &removed);
         if gone == 0 && !removed.is_empty() {
             self.command_line
-                .push_error("HATCHEDIT: a hatch keeps at least one boundary.");
+                .push_error(KEEPS_ONE_BOUNDARY);
             if before == after && !adds {
                 finish(self);
                 return;

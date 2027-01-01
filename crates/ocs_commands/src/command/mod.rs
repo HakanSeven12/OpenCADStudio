@@ -2620,6 +2620,9 @@ pub trait HatchPanel {
     fn hatch_removed_at(&self) -> &[[f64; 3]] {
         &[]
     }
+    /// Keep the first `count` of them: the hatch had no boundary to give for
+    /// the picks after those.
+    fn keep_hatch_removals(&mut self, _count: usize) {}
     /// Whether HATCHEDIT has anything to write: settings of the panel, or
     /// loops added or removed.
     fn hatch_edit_changes(&self) -> bool {

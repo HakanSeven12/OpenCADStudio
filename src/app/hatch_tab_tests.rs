@@ -271,6 +271,25 @@ fn a_missed_pick_warns_and_removing_goes_with_adding() {
     assert_eq!(bounded_by(&hatches(&app)[0]), vec![squares[1]]);
 }
 
+/// The hatch keeps its last boundary, and the pick that asked for it says so
+/// at once (#6513); it takes no boundary added later either.
+#[test]
+fn a_pick_of_the_last_boundary_says_why_it_stays() {
+    let (mut app, squares) = two_squares();
+    first_square_hatched(&mut app);
+    let _ = app.dispatch_command("HATCHEDIT");
+    app.sync_hatch_ribbon(false);
+    tool(&mut app, "REMOVE");
+    app.command_line.last_error = None;
+    click(&mut app, 0.0, 5.0);
+    let error = app.command_line.last_error.clone().unwrap_or_default();
+    assert!(error.contains("keeps at least one boundary"), "{error}");
+    tool(&mut app, "METHOD 0");
+    click(&mut app, 25.0, 5.0);
+    tool(&mut app, "OK");
+    assert_eq!(bounded_by(&hatches(&app)[0]), squares);
+}
+
 /// A hatch in the first square, selected.
 fn first_square_hatched(app: &mut OpenCADStudio) -> document::Handle {
     let _ = app.dispatch_command("HATCH");

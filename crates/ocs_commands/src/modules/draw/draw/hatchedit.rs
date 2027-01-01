@@ -1187,6 +1187,9 @@ impl crate::command::HatchPanel for HatcheditCommand {
     fn hatch_removed_at(&self) -> &[[f64; 3]] {
         &self.remove_points
     }
+    fn keep_hatch_removals(&mut self, count: usize) {
+        self.remove_points.truncate(count);
+    }
     fn hatch_panel_edit(
         &self,
     ) -> Option<(

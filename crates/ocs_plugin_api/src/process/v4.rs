@@ -2303,6 +2303,15 @@ mod tests {
         restore_test_env();
     }
 
+    /// Waits for what another thread is about to do; a fixed sleep is too
+    /// short on a busy machine. The caller's own check reports a miss.
+    fn wait_until(done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
     #[test]
     fn v4_connection_notification_invokes_handler() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2332,8 +2341,7 @@ mod tests {
             .unwrap();
         });
 
-        // Wait a bit for the notification to be delivered.
-        std::thread::sleep(Duration::from_millis(100));
+        wait_until(|| !received.lock().unwrap().is_empty());
         let got = received.lock().unwrap().clone();
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, Some(42));
@@ -2377,7 +2385,7 @@ mod tests {
             }
         });
 
-        std::thread::sleep(Duration::from_millis(200));
+        wait_until(|| !received.lock().unwrap().is_empty());
         let got = received.lock().unwrap().clone();
         assert_eq!(
             got.len(),

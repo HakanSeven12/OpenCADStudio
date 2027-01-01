@@ -43,6 +43,8 @@ Some tabs appear only when they apply: **Block Editor** while you edit a block, 
 
 The program opens maximized. To have it open as you left it, with the same size and place or maximized, turn on **Options › Display › Window Elements › Remember the size of the main window**. On Wayland only the size comes back: the desktop places the window.
 
+Double-click the empty part of the title bar to maximize the window, and again to restore it. On macOS, GNOME and KDE the double-click does what the system's own setting says; on macOS that is **System Settings › Desktop & Dock › Double-click a window's title bar to**. A window in full screen on macOS ignores it.
+
 To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (**Ctrl+0**) hides the ribbon and the palettes together.
 
 ## Toolbars and workspaces

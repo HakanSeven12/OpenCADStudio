@@ -363,7 +363,7 @@ fn the_drawing_opens_with_the_sheet_in_view() {
     let read = crate::io::load_file(&folder.path().join("Plan_A.dwg")).unwrap();
     let view = read.vports.iter().find(|view| view.name.eq_ignore_ascii_case("*Active")).unwrap();
     // From the line of the sheet at the origin to the far one.
-    assert!((view.view_center.x - 2100.0).abs() < 1.0, "{:?}", view.view_center);
-    assert!((view.view_center.y - 1550.0).abs() < 1.0, "{:?}", view.view_center);
+    let at = (view.view_target.x + view.view_center.x, view.view_target.y + view.view_center.y);
+    assert!((at.0 - 2100.0).abs() < 1.0 && (at.1 - 1550.0).abs() < 1.0, "{at:?}");
     assert!(view.view_height > 3100.0, "{}", view.view_height);
 }

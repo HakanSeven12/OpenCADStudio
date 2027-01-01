@@ -2492,12 +2492,34 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
-    adopt_gradings_from(document, 0);
+    // A group the record writer would not write back as it took it stays
+    // the drawing's records: a drawing opened and saved unchanged keeps
+    // them.
+    let original = document.clone();
+    let mut kept_records: Vec<Handle> = Vec::new();
+    loop {
+        adopt_gradings_from(document, 0, &kept_records);
+        // Taken back: the gradings that keep their record's handles; those
+        // still standing after the trial were refused.
+        let taken: Vec<(Handle, Handle)> = document
+            .entities()
+            .filter(|e| matches!(e, EntityType::Insert(_)))
+            .filter_map(|e| link_of(e).filter(|l| l.kept.is_some()).map(|l| (e.common().handle, l.group)))
+            .collect();
+        let mut trial = document.clone();
+        write_grading_records(&mut trial);
+        let refused: Vec<Handle> = taken.into_iter().filter(|(insert, _)| trial.get_entity(*insert).is_some()).map(|(_, group)| group).collect();
+        if refused.is_empty() {
+            return;
+        }
+        kept_records.extend(refused);
+        *document = original.clone();
+    }
 }
 
 /// [`adopt_real_gradings`] for the grading records from handle `from` on
-/// (the infills only from the first).
-fn adopt_gradings_from(document: &mut Document, from: u64) {
+/// (the infills only from the first), but those of the groups in `keep`.
+fn adopt_gradings_from(document: &mut Document, from: u64, keep: &[Handle]) {
     // The infill records first (their elements stand among the gradings'):
     // each taken back and drawn as the infill it keeps, on its layer; the
     // record stays its face's. One that does not take back stays a record.
@@ -2519,7 +2541,7 @@ fn adopt_gradings_from(document: &mut Document, from: u64) {
         },
         _ => usize::MAX,
     };
-    infills.retain(|_| from == 0);
+    infills.retain(|i| from == 0 && !keep.contains(&i.1.group));
     infills.sort_by_cached_key(|i| member_at(document, i));
     let (start, mut back) = (document.clone(), Vec::new());
     for (real, infill, layer) in infills.into_iter().rev() {
@@ -2550,7 +2572,7 @@ fn adopt_gradings_from(document: &mut Document, from: u64) {
         .collect();
     let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
     records.extend(made);
-    records.retain(|r| r.0.value() >= from);
+    records.retain(|r| r.0.value() >= from && !keep.contains(&r.1.group));
     if records.is_empty() {
         return;
     }
@@ -2744,7 +2766,7 @@ pub fn set_line_vertices(document: &mut Document, feature: Handle, vertices: &[c
             .collect()
     };
     if let Some(from) = graded_from(&real).into_iter().min() {
-        adopt_gradings_from(&mut real, from);
+        adopt_gradings_from(&mut real, from, &[]);
     }
     if graded_from(&real).is_empty() && c3d::set_feature_line_vertices(&mut real, feature, vertices).is_ok() && footprint_changed(&mut real, feature).is_ok() {
         write_real_gradings(&mut real);

@@ -873,8 +873,46 @@ impl Scene {
         }
     }
 
+    /// Change the scale of `viewport` with `change`, and give its new annotation
+    /// scale to the objects that have the old one when `auto_scale` (the value
+    /// of ANNOAUTOSCALE) is on. Without the new scale they no longer show in
+    /// the viewport. Returns what `change` returns: whether it set a scale.
+    pub fn change_viewport_scale(
+        &mut self,
+        viewport: Handle,
+        auto_scale: i8,
+        change: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        // Not `displayed_annotation_scale_handle`: that is the scale of the
+        // sheet when the viewport is neither entered nor picked.
+        let previous = self.viewport_scale_handle(viewport);
+        if !change(self) {
+            return false;
+        }
+        if auto_scale > 0 {
+            if let Some(scale) = self.viewport_scale_handle(viewport) {
+                // With several viewports selected, each one has frozen layers
+                // of its own.
+                self.add_annotation_scale_in(Some(viewport), scale, previous, auto_scale as u8);
+            }
+        }
+        true
+    }
+
     pub fn add_annotation_scale_to_objects(
         &mut self,
+        scale: Handle,
+        previous_scale: Option<Handle>,
+        mode: u8,
+    ) -> usize {
+        self.add_annotation_scale_in(self.target_viewport_handle(), scale, previous_scale, mode)
+    }
+
+    /// [`Self::add_annotation_scale_to_objects`] with the frozen layers of
+    /// `viewport`.
+    fn add_annotation_scale_in(
+        &mut self,
+        viewport: Option<Handle>,
         scale: Handle,
         previous_scale: Option<Handle>,
         mode: u8,
@@ -882,8 +920,7 @@ impl Scene {
         if previous_scale == Some(scale) || !(1..=4).contains(&mode) {
             return 0;
         }
-        let viewport_frozen: HashSet<Handle> = self
-            .target_viewport_handle()
+        let viewport_frozen: HashSet<Handle> = viewport
             .and_then(|handle| match self.session.document.get_entity(handle) {
                 Some(EntityType::Viewport(viewport)) => {
                     Some(viewport.frozen_layers.iter().copied().collect())

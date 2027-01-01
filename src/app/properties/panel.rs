@@ -369,13 +369,10 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
         panel.shown_layers = shown_layers.into_iter().collect();
         panel.property_links = self.property_links(i, property_handles, &panel.sections);
-        // A grading shown for a grading record kept as it is reads as a
-        // locked one: a row written would change the grading, not the record.
         let locked_only = !property_handles.is_empty()
-            && property_handles.iter().all(|handle| {
-                self.tabs[i].scene.is_layer_locked(*handle)
-                    || crate::scene::grading::kept_as_record(&self.tabs[i].scene.session.document, *handle)
-            });
+            && property_handles
+                .iter()
+                .all(|handle| self.tabs[i].scene.is_layer_locked(*handle));
         if property_handles.iter().any(|handle| {
             self.tabs[i]
                 .scene

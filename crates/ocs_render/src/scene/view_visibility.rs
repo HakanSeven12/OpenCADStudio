@@ -424,6 +424,8 @@ impl Scene {
             return false;
         };
         is_locked_point_cloud(entity)
+            // Shown for a grading record that stays as it is.
+            || super::grading::kept_as_record(&self.session.document, handle)
             || (self
                 .session.document
                 .layers

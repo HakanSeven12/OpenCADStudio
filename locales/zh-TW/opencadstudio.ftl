@@ -12902,7 +12902,7 @@ civil-cmd =
     .pcclass-point-cloud-in-s = __ocs_fmt_0__: 點雲 "__ocs_fmt_1__": __ocs_fmt_2__ (耗時 __ocs_fmt_3__ 秒)。
     .pcclass-pointcloudstylize-classification-colours = POINTCLOUDSTYLIZE › 分類會依類別著色；SURFACEFROMPOINTCLOUD › 僅地面點僅會建立地面曲面。
     .pcclass-unable-to-save-the-report = __ocs_fmt_0__: 無法儲存報表 __ocs_fmt_1__: __ocs_fmt_2__
-    .pcclass-raised-out = __ocs_fmt_0__: 有 __ocs_fmt_1__ 個四周為陡峭側邊的凸起區塊被誤判為建築物。有牆且無通道可上的地面看起來一樣：請檢查這些區塊，SET=GROUND 可將其還原。
+    .pcclass-raised-out = __ocs_fmt_0__: 有 __ocs_fmt_1__ 個四周為陡峭側邊的凸起區塊已視為建築物。有牆且無通道可上的地面看起來一樣：請檢查這些區塊，SET=GROUND 可將其還原。
     .pcclass-raised-kept = __ocs_fmt_0__: 有 __ocs_fmt_1__ 個具陡峭側邊的凸起區塊仍保留為地面，因為它們延伸至點雲邊緣。請檢查這些區塊，SET=BUILDING 可將其設為建築物。
     .pcclass-raised-patch = __ocs_fmt_0__ x __ocs_fmt_1__，高度 __ocs_fmt_2__，位於 __ocs_fmt_3__、__ocs_fmt_4__
     .pcclass-raised-more = 另有 __ocs_fmt_0__ 個：REPORT=<file.txt> 會列出全部項目。
@@ -16323,7 +16323,7 @@ ui-text =
     .x-breakline-specify-extension-past-the-points-v = BREAKLINE  指定超過各點的延伸長度 <__ocs_arg_v__>:
     .x-breakline-specify-second-point-for-breakline = BREAKLINE  指定折斷線的第二點:
     .x-breakline-specify-location-for-break-symbol-mi = BREAKLINE  指定折斷符號的位置 <Midpoint>:
-    .x-dist-specify-second-point-or-multiple-points = DIST  指定第二點或 [多重磅/多個點(Multiple points)]:
+    .x-dist-specify-second-point-or-multiple-points = DIST  指定第二點或 [多個點(Multiple points)]:
     .x-laydel-layer-layer-belongs-to-an-external-refe = LAYDEL: 圖層 "__ocs_fmt_0__" 屬於外部參考，無法刪除。
     .x-laydel-select-object-on-layer-to-delete-or-nam = LAYDEL  選取要刪除圖層上的物件或 [名稱(Name)]:
     .x-laydel-select-object-on-layer-to-delete-or-nam-2 = LAYDEL  選取要刪除圖層上的物件或 [名稱/復原(Name/Undo)]:
@@ -16332,10 +16332,10 @@ ui-text =
     .x-layvpi-select-an-object-on-the-layer-to-be-iso = LAYVPI  選取要在視埠中隔離的圖層上的物件或 [復原(Undo)]:
     .x-copytolayer-select-an-object-on-the-destinatio = COPYTOLAYER  選取目標圖層上的物件或 [名稱(Name)]:
     .x-laymatch-select-source-object-to-match-layer-f = LAYMATCH  選取要比對圖層的來源物件或 [名稱(Name)]:
-    .x-arrayrect-enter-level-count = ARRAYRECT  輸入樓層數 <__ocs_fmt_0__>:
-    .x-arrayrect-level-spacing = ARRAYRECT  樓層間距 <__ocs_fmt_0__>:
-    .x-arrayedit-enter-an-option-source-replace-move = ARRAYEDIT  輸入選項 [來源/取代/移動品項/刪除品項/欄/列/樓層/重設/結束(Source/REPlace/Move item/Erase item/Columns/ROws/Levels/Reset/eXit)] <eXit>:
-    .x-arrayedit-enter-an-option-source-replace-move-2 = ARRAYEDIT  輸入選項 [來源/取代/移動品項/刪除品項/品項/欄/列/樓層/重設/結束(Source/REPlace/Move item/Erase item/Items/ROws/Levels/Reset/eXit)] <eXit>:
+    .x-arrayrect-enter-level-count = ARRAYRECT  輸入層數 <__ocs_fmt_0__>:
+    .x-arrayrect-level-spacing = ARRAYRECT  層間距 <__ocs_fmt_0__>:
+    .x-arrayedit-enter-an-option-source-replace-move = ARRAYEDIT  輸入選項 [來源/取代/移動品項/刪除品項/欄/列/層/重設/結束(Source/REPlace/Move item/Erase item/Columns/ROws/Levels/Reset/eXit)] <eXit>:
+    .x-arrayedit-enter-an-option-source-replace-move-2 = ARRAYEDIT  輸入選項 [來源/取代/移動品項/刪除品項/品項/列/層/重設/結束(Source/REPlace/Move item/Erase item/Items/ROws/Levels/Reset/eXit)] <eXit>:
     .x-arrayedit-enter-the-number-of-name-now = ARRAYEDIT  輸入 __ocs_fmt_0__ 的數量 <__ocs_fmt_1__>:
     .x-arrayedit-specify-the-distance-between-them-no = ARRAYEDIT  指定彼此之間的距離 <__ocs_fmt_0__>:
     .x-arrayedit-select-replacement-objects = ARRAYEDIT  選取取代物件:
@@ -18378,7 +18378,7 @@ plot-stamp =
 
 action-recorder =
     .already = 已在錄製動作。ACTSTOP 可結束錄製。
-    .started = ACTRECORD: 正在錄製。ACTSTOP 可結束錄製並寫入指令碼；ACTUSERINPUT 可在執行指令碼時詢問下一個答案。
+    .started = ACTRECORD: 正在錄製。ACTSTOP 可結束錄製並寫入指令碼；'ACTUSERINPUT 可在執行指令碼時詢問下一個答案。
     .not-recording = 未錄製任何動作。
     .nothing = ACTSTOP: 未錄製任何內容。
     .dropped = ACTSTOP: 已捨棄動作。

@@ -648,6 +648,35 @@ fn block_import_overwrite_refuses_a_block_inside_itself() {
     );
 }
 
+/// A block that is being edited, and the space of a layout, are not replaced.
+#[test]
+fn block_import_overwrite_refuses_an_open_block_and_a_layout() {
+    let library = BlockLibrary::new("open", |_| {});
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let line = r#"{"type":"Line","start":[0,0],"end":[9,0]}"#;
+    block_of(&mut app, "old", line, "DOOR");
+    let door = drawing(&app).block_records.get("DOOR").unwrap().handle;
+    let i = app.active_tab;
+    app.tabs[i].scene.block_edit.block_edit_block = Some(door);
+
+    let refused = library.overwrite_door(&mut app);
+
+    assert_eq!(refused["code"], "block_in_edit", "{refused}");
+    assert_eq!(contents(&app, "DOOR"), ["Line"]);
+    app.tabs[i].scene.block_edit.block_edit_block = None;
+
+    let path = serde_json::to_string(&library.0).unwrap();
+    let refused = mutate(
+        &mut app,
+        &format!(
+            r#"{{"protocol":1,"op":"block_import","request_id":"layout","document_id":{{doc}},"source_path":{path},"source_block":"DOOR","target_block":"*Model_Space","overwrite":true}}"#
+        ),
+    );
+    assert_eq!(refused["code"], "invalid_block", "{refused}");
+    assert_eq!(contents(&app, "*Model_Space"), ["Insert"]);
+}
+
 fn drawing(app: &OpenCADStudio) -> &document::Document {
     &app.tabs[app.active_tab].scene.session.document
 }

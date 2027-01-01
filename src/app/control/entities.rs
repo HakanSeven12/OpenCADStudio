@@ -1241,6 +1241,13 @@ impl OpenCADStudio {
         }
 
         let target_name = target_block_opt.unwrap_or_else(|| canonical_source.clone());
+        let target_lower = target_name.to_ascii_lowercase();
+        if target_lower == "*model_space" || target_lower.starts_with("*paper_space") {
+            return Err(failure(
+                "invalid_block",
+                format!("Cannot import over layout space block '{target_name}'"),
+            ));
+        }
         let i = self.active_tab;
         let existing_name = self.tabs[i]
             .scene
@@ -1349,7 +1356,9 @@ impl OpenCADStudio {
         let scene = &self.tabs[self.active_tab].scene;
         let document = &scene.session.document;
         let record = document.block_records.get(name).map(|record| record.handle);
-        if record.is_some() && scene.block_edit.block_edit_block == record {
+        // An editor opened from another one leaves that one's block open too.
+        let edits = self.tabs[self.active_tab].block_edits.iter().map(|edit| edit.br_handle);
+        if record.is_some() && edits.chain(scene.block_edit.block_edit_block).any(|open| Some(open) == record) {
             return Err(failure(
                 "block_in_edit",
                 format!("Block '{name}' is open in the Block Editor; close it first"),

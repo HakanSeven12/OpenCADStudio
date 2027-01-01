@@ -18487,3 +18487,13 @@ layout-tab-selection =
     .plot = 選択したレイアウトを印刷 (__ocs_fmt_0__)...
     .page-setup = 選択したレイアウトのページ設定 (__ocs_fmt_0__)...
     .applies-to = 適用先: __ocs_fmt_0__
+
+hatch-merge =
+    .title = ハッチングを結合
+    .prompt = 結合するハッチングを選択:
+    .too-few = ハッチングを2つ以上選択してください。
+    .merged = 結合したハッチング: __ocs_fmt_0__
+    .plane = ハッチングが同一平面上にありません。
+    .outline = これらのハッチングの輪郭は結合できません。
+    .separated = 作成した個別のハッチング: __ocs_fmt_0__
+    .one-area = ハッチングの領域は1つだけなので、分割するものがありません。

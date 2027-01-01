@@ -18477,3 +18477,13 @@ layout-tab-selection =
     .plot = 打印所选布局 (__ocs_fmt_0__)...
     .page-setup = 所选布局的页面设置 (__ocs_fmt_0__)...
     .applies-to = 应用于：__ocs_fmt_0__
+
+hatch-merge =
+    .title = 合并图案填充
+    .prompt = 选择要合并的图案填充:
+    .too-few = 请至少选择两个图案填充。
+    .merged = 已合并的图案填充: __ocs_fmt_0__
+    .plane = 这些图案填充不在同一平面上。
+    .outline = 无法合并这些图案填充的轮廓。
+    .separated = 已创建的独立图案填充: __ocs_fmt_0__
+    .one-area = 该图案填充只有一个区域，没有可分离的内容。

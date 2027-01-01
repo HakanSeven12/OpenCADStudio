@@ -18511,3 +18511,13 @@ layout-tab-selection =
     .plot = Plot Selected Layouts (__ocs_fmt_0__)...
     .page-setup = Page Setup for Selected Layouts (__ocs_fmt_0__)...
     .applies-to = Applies to: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Merge Hatches
+    .prompt = Select hatches to merge:
+    .too-few = Select at least two hatches.
+    .merged = Hatches merged: __ocs_fmt_0__
+    .plane = The hatches do not lie in one plane.
+    .outline = The outline of these hatches cannot be merged.
+    .separated = Separate hatches created: __ocs_fmt_0__
+    .one-area = The hatch has only one area, so there is nothing to separate.

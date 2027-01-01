@@ -18510,3 +18510,13 @@ layout-tab-selection =
     .plot = Ausgewählte Layouts plotten (__ocs_fmt_0__)...
     .page-setup = Seiteneinrichtung der ausgewählten Layouts (__ocs_fmt_0__)...
     .applies-to = Gilt für: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Schraffuren zusammenführen
+    .prompt = Zusammenzuführende Schraffuren wählen:
+    .too-few = Wählen Sie mindestens zwei Schraffuren.
+    .merged = Zusammengeführte Schraffuren: __ocs_fmt_0__
+    .plane = Die Schraffuren liegen nicht in einer Ebene.
+    .outline = Der Umriss dieser Schraffuren lässt sich nicht zusammenführen.
+    .separated = Einzelne Schraffuren erstellt: __ocs_fmt_0__
+    .one-area = Die Schraffur hat nur eine Fläche, es gibt nichts zu trennen.

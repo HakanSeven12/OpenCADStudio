@@ -18514,3 +18514,13 @@ layout-tab-selection =
     .plot = Drukuj wybrane układy (__ocs_fmt_0__)...
     .page-setup = Ustawienia strony wybranych układów (__ocs_fmt_0__)...
     .applies-to = Dotyczy: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Scal kreskowania
+    .prompt = Wybierz kreskowania do scalenia:
+    .too-few = Wybierz co najmniej dwa kreskowania.
+    .merged = Scalone kreskowania: __ocs_fmt_0__
+    .plane = Kreskowania nie leżą w jednej płaszczyźnie.
+    .outline = Nie można scalić obrysu tych kreskowań.
+    .separated = Utworzone osobne kreskowania: __ocs_fmt_0__
+    .one-area = Kreskowanie ma tylko jeden obszar, więc nie ma czego rozdzielać.

@@ -18509,3 +18509,13 @@ layout-tab-selection =
     .plot = Tulosta valitut asettelut (__ocs_fmt_0__)...
     .page-setup = Valittujen asettelujen sivuasetus (__ocs_fmt_0__)...
     .applies-to = Koskee: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Yhdistä viivoitukset
+    .prompt = Valitse yhdistettävät viivoitukset:
+    .too-few = Valitse vähintään kaksi viivoitusta.
+    .merged = Yhdistetyt viivoitukset: __ocs_fmt_0__
+    .plane = Viivoitukset eivät ole samassa tasossa.
+    .outline = Näiden viivoitusten ääriviivaa ei voi yhdistää.
+    .separated = Luodut erilliset viivoitukset: __ocs_fmt_0__
+    .one-area = Viivoituksessa on vain yksi alue, joten erotettavaa ei ole.

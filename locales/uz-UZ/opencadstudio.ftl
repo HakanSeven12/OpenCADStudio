@@ -18512,3 +18512,13 @@ layout-tab-selection =
     .plot = Tanlangan maketlarni çop etiş (__ocs_fmt_0__)...
     .page-setup = Tanlangan maketlarning sahifa sozlamasi (__ocs_fmt_0__)...
     .applies-to = Qöllaniladi: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Ştrixovkalarni birlaştiriş
+    .prompt = Birlaştiriladigan ştrixovkalarni tanlang:
+    .too-few = Kamida ikkita ştrixovka tanlang.
+    .merged = Birlaştirilgan ştrixovkalar: __ocs_fmt_0__
+    .plane = Ştrixovkalar bitta tekislikda emas.
+    .outline = Bu ştrixovkalarning konturini birlaştirib bölmaydi.
+    .separated = Yaratilgan alohida ştrixovkalar: __ocs_fmt_0__
+    .one-area = Ştrixovkada faqat bitta soha bor, ajratadigan narsa yöq.

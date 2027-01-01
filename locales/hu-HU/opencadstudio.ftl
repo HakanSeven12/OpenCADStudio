@@ -18490,3 +18490,13 @@ layout-tab-selection =
     .plot = Kijelölt elrendezések nyomtatása (__ocs_fmt_0__)...
     .page-setup = A kijelölt elrendezések oldalbeállítása (__ocs_fmt_0__)...
     .applies-to = Erre vonatkozik: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Sraffozások egyesítése
+    .prompt = Válassza ki az egyesítendő sraffozásokat:
+    .too-few = Válasszon ki legalább két sraffozást.
+    .merged = Egyesített sraffozások: __ocs_fmt_0__
+    .plane = A sraffozások nem egy síkban vannak.
+    .outline = E sraffozások körvonala nem egyesíthető.
+    .separated = Létrehozott külön sraffozások: __ocs_fmt_0__
+    .one-area = A sraffozásnak csak egy területe van, nincs mit szétválasztani.

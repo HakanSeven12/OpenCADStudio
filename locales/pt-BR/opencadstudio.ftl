@@ -18512,3 +18512,13 @@ layout-tab-selection =
     .plot = Plotar layouts selecionados (__ocs_fmt_0__)...
     .page-setup = Configuração de página dos layouts selecionados (__ocs_fmt_0__)...
     .applies-to = Aplica-se a: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Mesclar hachuras
+    .prompt = Selecione as hachuras a mesclar:
+    .too-few = Selecione pelo menos duas hachuras.
+    .merged = Hachuras mescladas: __ocs_fmt_0__
+    .plane = As hachuras não estão em um mesmo plano.
+    .outline = O contorno destas hachuras não pode ser mesclado.
+    .separated = Hachuras separadas criadas: __ocs_fmt_0__
+    .one-area = A hachura tem apenas uma área, portanto não há nada para separar.

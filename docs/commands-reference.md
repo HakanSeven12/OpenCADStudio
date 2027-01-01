@@ -469,6 +469,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `FLATTEN` | — | Converts 3D geometry and rogue non-zero Z elevations into 2D flat projections on the current UCS plane. *Tip:* Essential when working with survey or Revit DWG exports where lines sit at varying elevations and refuse to fillet or hatch. |
 | `FOLLOWLINE` | — | Draws a line that follows another line at a fixed distance, also a line inside an external reference. It moves along when the reference is reloaded or moved. *Tip:* **Detach** ends the relation, **Rebind** gives the line another source. |
 | `HATCHEDIT` | `HE` | Modifies an existing hatch pattern, angle, scale, origin point, or boundary associativity. *Tip:* Double-clicking any hatch pattern in the drawing automatically launches this command or the Hatch Editor contextual ribbon. |
+| `HATCHMERGE` | — | Joins the selected hatches into one, with the properties of the first one selected. |
 | `HATCHTOBACK` | `HB` | Sends all hatch objects behind all other drawing geometry automatically. *Tip:* The counterpart to TEXTTOFRONT. Instantly fixes drawings where hatching covers walls, lines, or notes. |
 | `JOIN` | `J` | Combines collinear lines, arcs, polylines, and splines into a single unified object. *Tip:* Objects must have touching endpoints or be collinear. Quickly turns fragmented lines into a single continuous polyline. |
 | `JUSTIFYTEXT` | — | Menu: Text Justify. |

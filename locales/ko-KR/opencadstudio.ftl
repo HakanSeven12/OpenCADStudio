@@ -18501,3 +18501,13 @@ layout-tab-selection =
     .plot = 선택한 배치 플롯 (__ocs_fmt_0__)...
     .page-setup = 선택한 배치의 페이지 설정 (__ocs_fmt_0__)...
     .applies-to = 적용 대상: __ocs_fmt_0__
+
+hatch-merge =
+    .title = 해치 병합
+    .prompt = 병합할 해치 선택:
+    .too-few = 해치를 두 개 이상 선택하십시오.
+    .merged = 병합된 해치: __ocs_fmt_0__
+    .plane = 해치가 한 평면에 있지 않습니다.
+    .outline = 이 해치들의 윤곽선을 병합할 수 없습니다.
+    .separated = 작성된 별도 해치: __ocs_fmt_0__
+    .one-area = 해치에 영역이 하나뿐이므로 분리할 것이 없습니다.

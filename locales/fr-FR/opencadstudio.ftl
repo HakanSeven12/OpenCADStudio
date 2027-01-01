@@ -18513,3 +18513,13 @@ layout-tab-selection =
     .plot = Tracer les présentations sélectionnées (__ocs_fmt_0__)...
     .page-setup = Mise en page des présentations sélectionnées (__ocs_fmt_0__)...
     .applies-to = S'applique à : __ocs_fmt_0__
+
+hatch-merge =
+    .title = Fusionner les hachures
+    .prompt = Sélectionnez les hachures à fusionner :
+    .too-few = Sélectionnez au moins deux hachures.
+    .merged = Hachures fusionnées : __ocs_fmt_0__
+    .plane = Les hachures ne sont pas dans un même plan.
+    .outline = Le contour de ces hachures ne peut pas être fusionné.
+    .separated = Hachures séparées créées : __ocs_fmt_0__
+    .one-area = La hachure n'a qu'une seule zone : il n'y a rien à séparer.

@@ -408,3 +408,111 @@ fn the_middle_grip_of_a_hatch_sets_origin_angle_and_scale_with_the_cursor() {
         assert_eq!(hatches(&app)[0].pattern, before.pattern, "{action:?}: one undo");
     }
 }
+
+/// The second square hatched on its own, with lines no catalogue has, on
+/// layer 0 in red.
+fn second_square_hatched(app: &mut OpenCADStudio) -> document::Handle {
+    let i = app.active_tab;
+    let first = hatches(app)[0].common.handle;
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.dispatch_command("HATCH");
+    app.sync_hatch_ribbon(false);
+    tool(app, "METHOD 0");
+    click(app, 25.0, 5.0);
+    tool(app, "OK");
+    let mut second = hatches(app).into_iter().find(|hatch| hatch.common.handle != first).unwrap();
+    let handle = second.common.handle;
+    second.is_solid = false;
+    second.pattern = document::entities::HatchPattern::new("SITE_ONLY");
+    second.pattern.add_line(document::entities::HatchPatternLine {
+        angle: 0.0,
+        // A pattern is picked on its lines: one runs through (25, 5).
+        base_point: document::types::Vector2::new(0.0, 5.0),
+        offset: document::types::Vector2::new(0.0, 1.5),
+        dash_lengths: Vec::new(),
+    });
+    second.common.color = document::types::Color::Index(1);
+    app.tabs[i].scene.update_entity(document::EntityType::Hatch(Box::new(second)));
+    handle
+}
+
+fn select(app: &mut OpenCADStudio, handles: &[document::Handle]) {
+    let i = app.active_tab;
+    app.tabs[i].scene.session.deselect_all();
+    for handle in handles {
+        app.tabs[i].scene.select_entity(*handle, false);
+    }
+    app.sync_hatch_ribbon(false);
+}
+
+/// Match Properties works on an existing hatch too, also with a pattern only
+/// the other hatch knows; the boundary stays (#6522).
+#[test]
+fn match_properties_takes_the_look_of_another_hatch() {
+    let (mut app, squares) = two_squares();
+    let first = first_square_hatched(&mut app);
+    let second = second_square_hatched(&mut app);
+    select(&mut app, &[first]);
+    assert!(crate::ui::ribbon::widgets::tool_enabled("_HATCHTAB INHERIT"));
+    tool(&mut app, "INHERIT");
+    click(&mut app, 25.0, 5.0);
+    let picked_by_click = app.running_hatch_settings();
+    tool(&mut app, "CANCEL");
+    select(&mut app, &[first]);
+    tool(&mut app, "INHERIT");
+    let _ = app.feed_command(crate::command::StepInput::EntityPick(second, glam::DVec3::ZERO));
+    app.sync_hatch_ribbon(false);
+    assert_eq!(app.running_hatch_settings(), picked_by_click);
+    assert!(shown(&app), "the edit goes on");
+    tool(&mut app, "OK");
+    let hatch = hatches(&app).into_iter().find(|hatch| hatch.common.handle == first).unwrap();
+    assert_eq!(hatch.pattern.name, "SITE_ONLY");
+    assert_eq!(hatch.pattern.lines.len(), 1);
+    assert!(!hatch.is_solid);
+    assert_eq!(hatch.common.color, document::types::Color::Index(1));
+    assert_eq!(bounded_by(&hatch), vec![squares[0]], "it follows its own square");
+}
+
+/// Separate on an existing hatch splits it at once, and says so when there is
+/// nothing to split; no command stays open (#6523).
+#[test]
+fn separate_splits_a_selected_hatch_at_once() {
+    let (mut app, _) = two_squares();
+    let first = first_square_hatched(&mut app);
+    let i = app.active_tab;
+    select(&mut app, &[first]);
+    tool(&mut app, "SEPARATE");
+    assert!(app.tabs[i].active_cmd.is_none(), "one area: nothing runs on");
+    assert_eq!(hatches(&app).len(), 1);
+
+    let second = second_square_hatched(&mut app);
+    select(&mut app, &[first, second]);
+    let _ = app.dispatch_command("HATCHMERGE");
+    assert_eq!(hatches(&app).len(), 1);
+    select(&mut app, &[first]);
+    tool(&mut app, "SEPARATE");
+    assert!(app.tabs[i].active_cmd.is_none());
+    assert_eq!(hatches(&app).len(), 2);
+}
+
+/// The first hatch selected gives the properties, and one undo brings the
+/// others back (#6524).
+#[test]
+fn hatchmerge_keeps_the_first_hatch_selected() {
+    let (mut app, squares) = two_squares();
+    let first = first_square_hatched(&mut app);
+    let second = second_square_hatched(&mut app);
+    let i = app.active_tab;
+    select(&mut app, &[second, first]);
+    let _ = app.dispatch_command("HATCHMERGE");
+    let merged = hatches(&app);
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].common.handle, second);
+    assert_eq!(merged[0].pattern.name, "SITE_ONLY");
+    let mut followed = bounded_by(&merged[0]);
+    followed.sort();
+    assert_eq!(followed, squares);
+    assert!(app.tabs[i].active_cmd.is_none());
+    app.undo_steps(1);
+    assert_eq!(hatches(&app).len(), 2);
+}

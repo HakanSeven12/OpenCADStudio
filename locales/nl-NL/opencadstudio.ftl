@@ -18510,3 +18510,13 @@ layout-tab-selection =
     .plot = Geselecteerde lay-outs afdrukken (__ocs_fmt_0__)...
     .page-setup = Pagina-instelling van de geselecteerde lay-outs (__ocs_fmt_0__)...
     .applies-to = Geldt voor: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Arceringen samenvoegen
+    .prompt = Selecteer de arceringen om samen te voegen:
+    .too-few = Selecteer ten minste twee arceringen.
+    .merged = Samengevoegde arceringen: __ocs_fmt_0__
+    .plane = De arceringen liggen niet in één vlak.
+    .outline = De omtrek van deze arceringen kan niet worden samengevoegd.
+    .separated = Afzonderlijke arceringen gemaakt: __ocs_fmt_0__
+    .one-area = De arcering heeft maar één gebied, dus er is niets te scheiden.

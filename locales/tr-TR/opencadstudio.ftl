@@ -18424,3 +18424,13 @@ layout-tab-selection =
     .plot = Seçili yerleşimleri yazdır (__ocs_fmt_0__)...
     .page-setup = Seçili yerleşimlerin sayfa ayarı (__ocs_fmt_0__)...
     .applies-to = Şunlar için geçerli: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Taramaları Birleştir
+    .prompt = Birleştirilecek taramaları seçin:
+    .too-few = En az iki tarama seçin.
+    .merged = Birleştirilen taramalar: __ocs_fmt_0__
+    .plane = Taramalar aynı düzlemde değil.
+    .outline = Bu taramaların dış hattı birleştirilemiyor.
+    .separated = Oluşturulan ayrı taramalar: __ocs_fmt_0__
+    .one-area = Taramanın tek bir alanı var, ayrılacak bir şey yok.

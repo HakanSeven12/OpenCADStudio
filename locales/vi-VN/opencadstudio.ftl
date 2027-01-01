@@ -18510,3 +18510,13 @@ layout-tab-selection =
     .plot = In các bố cục đã chọn (__ocs_fmt_0__)...
     .page-setup = Thiết lập trang cho các bố cục đã chọn (__ocs_fmt_0__)...
     .applies-to = Áp dụng cho: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Gộp mặt cắt
+    .prompt = Chọn các mặt cắt cần gộp:
+    .too-few = Chọn ít nhất hai mặt cắt.
+    .merged = Số mặt cắt đã gộp: __ocs_fmt_0__
+    .plane = Các mặt cắt không nằm trên cùng một mặt phẳng.
+    .outline = Không thể gộp đường bao của các mặt cắt này.
+    .separated = Số mặt cắt riêng đã tạo: __ocs_fmt_0__
+    .one-area = Mặt cắt chỉ có một vùng nên không có gì để tách.

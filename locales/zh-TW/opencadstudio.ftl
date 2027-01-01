@@ -18497,3 +18497,13 @@ layout-tab-selection =
     .plot = 出圖所選配置 (__ocs_fmt_0__)...
     .page-setup = 所選配置的頁面設定 (__ocs_fmt_0__)...
     .applies-to = 套用至：__ocs_fmt_0__
+
+hatch-merge =
+    .title = 合併填充線
+    .prompt = 選取要合併的填充線:
+    .too-few = 請至少選取兩個填充線。
+    .merged = 已合併的填充線: __ocs_fmt_0__
+    .plane = 這些填充線不在同一平面上。
+    .outline = 無法合併這些填充線的輪廓。
+    .separated = 已建立的個別填充線: __ocs_fmt_0__
+    .one-area = 該填充線只有一個區域，沒有可分離的內容。

@@ -68,6 +68,8 @@ pub struct HatcheditCommand {
         crate::modules::draw::draw::hatch::HatchSettings,
         crate::modules::draw::draw::hatch::HatchSettings,
     )>,
+    /// The hatch that Match Properties took the settings from (#6522).
+    inherited: Option<Box<document::entities::Hatch>>,
 }
 
 impl Default for HatcheditCommand {
@@ -106,6 +108,7 @@ impl HatcheditCommand {
             remove_points: Vec::new(),
             adding: false,
             panel: None,
+            inherited: None,
         }
     }
 
@@ -149,6 +152,7 @@ impl HatcheditCommand {
             remove_points: Vec::new(),
             adding: false,
             panel: None,
+            inherited: None,
         }
     }
 
@@ -183,6 +187,12 @@ impl HatcheditCommand {
         command.input = Some("associate-point");
         command.association_sources = Some((plane, sources));
         command
+    }
+
+    /// Whether the next pick is a hatch: the one to edit, or the one whose
+    /// settings it takes.
+    fn picks_hatch(&self) -> bool {
+        matches!(self.step, HatcheditStep::PickHatch) || self.input == Some("inherit")
     }
 
     /// Whether the prompt asks for boundaries, by points or by objects.
@@ -745,6 +755,7 @@ impl CadCommand for HatcheditCommand {
                 "associate-select"=>"Select boundary objects:",
                 "associate-point"=>"Specify internal point or [Select objects]:",
                 "add-type"=>"Enter type of boundary [Select objects/Internal point] <Internal point>:",
+                "inherit"=>return t!("Select hatch object:").into_owned(),
                 "remove-point"=>"Pick a boundary to remove <Enter to finish>:",
                 _=>"Specify value:",
             }.into();
@@ -768,12 +779,16 @@ impl CadCommand for HatcheditCommand {
     }
 
     fn needs_entity_pick(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
+        self.picks_hatch()
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if self.input == Some("inherit") {
+            self.input = None;
+            return CmdResult::Request(HostRequest::HatchInherit(handle));
         }
         // Actual hatch model retrieval happens in commands.rs dispatch.
         // Store handle; name/scale/angle filled in by dispatch.
@@ -969,6 +984,10 @@ impl CadCommand for HatcheditCommand {
                 CmdResult::NeedPoint
             }
             Some("origin-point") => CmdResult::NeedPoint,
+            Some("inherit") => {
+                self.input = None;
+                CmdResult::NeedPoint
+            }
             Some("origin-store") => self
                 .apply_result(self.update_operation())
                 .unwrap_or(CmdResult::Cancel),
@@ -1125,11 +1144,11 @@ impl crate::command::PreviewExtras for HatcheditCommand {
 
 impl crate::command::EntityPickOptions for HatcheditCommand {
     fn entity_pick_accepts_last(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
+        self.picks_hatch()
     }
     /// A hatch has no boundary wire, so picking one must hit-test fills.
     fn entity_pick_includes_fills(&self) -> bool {
-        matches!(self.step, HatcheditStep::PickHatch)
+        self.picks_hatch()
     }
 }
 
@@ -1139,7 +1158,7 @@ impl crate::command::HatchPanel for HatcheditCommand {
     /// prompt.
     fn hatch_settings(&self) -> Option<crate::modules::draw::draw::hatch::HatchSettings> {
         let shown = match self.input {
-            None | Some("remove-point") => true,
+            None | Some("remove-point" | "inherit") => true,
             Some(_) => self.picks_hatch_boundaries(),
         };
         if !shown || !matches!(self.step, HatcheditStep::EditOptions { .. }) {
@@ -1180,6 +1199,18 @@ impl crate::command::HatchPanel for HatcheditCommand {
         self.selected_paths.clear();
         self.input = Some("remove-point");
         true
+    }
+    fn begin_hatch_inherit(&mut self) -> bool {
+        self.association_paths = self.picked_paths();
+        self.selected_paths.clear();
+        self.input = Some("inherit");
+        true
+    }
+    fn set_hatch_inherited(&mut self, source: document::entities::Hatch) {
+        self.inherited = Some(Box::new(source));
+    }
+    fn hatch_inherited(&self) -> Option<&document::entities::Hatch> {
+        self.inherited.as_deref()
     }
     fn hatch_added_paths(&self) -> Vec<document::entities::BoundaryPath> {
         if self.adding { self.picked_paths() } else { Vec::new() }

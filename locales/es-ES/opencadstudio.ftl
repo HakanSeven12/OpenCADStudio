@@ -18513,3 +18513,13 @@ layout-tab-selection =
     .plot = Trazar presentaciones seleccionadas (__ocs_fmt_0__)...
     .page-setup = Configuración de página de las presentaciones seleccionadas (__ocs_fmt_0__)...
     .applies-to = Se aplica a: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Combinar sombreados
+    .prompt = Designe los sombreados que desea combinar:
+    .too-few = Designe al menos dos sombreados.
+    .merged = Sombreados combinados: __ocs_fmt_0__
+    .plane = Los sombreados no están en un mismo plano.
+    .outline = El contorno de estos sombreados no se puede combinar.
+    .separated = Sombreados independientes creados: __ocs_fmt_0__
+    .one-area = El sombreado tiene una sola área, así que no hay nada que separar.

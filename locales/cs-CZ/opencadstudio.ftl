@@ -18519,3 +18519,13 @@ layout-tab-selection =
     .plot = Vykreslit vybraná rozvržení (__ocs_fmt_0__)…
     .page-setup = Nastavení stránky vybraných rozvržení (__ocs_fmt_0__)…
     .applies-to = Platí pro: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Sloučit šrafy
+    .prompt = Vyberte šrafy ke sloučení:
+    .too-few = Vyberte alespoň dvě šrafy.
+    .merged = Sloučené šrafy: __ocs_fmt_0__
+    .plane = Šrafy neleží v jedné rovině.
+    .outline = Obrys těchto šraf nelze sloučit.
+    .separated = Vytvořené samostatné šrafy: __ocs_fmt_0__
+    .one-area = Šrafa má jen jednu oblast, není co oddělit.

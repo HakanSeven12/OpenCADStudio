@@ -7495,6 +7495,14 @@
           <CLICommand>CLIP</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="hatchmerge">
+        <Macro>
+          <Name>Merge Hatches</Name>
+          <Command>^C^C_HATCHMERGE</Command>
+          <Image ID="modify_hatchedit"/>
+          <CLICommand>HATCHMERGE</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="hatchgenerateboundary">
         <Macro>
           <Name>Generate Hatch Boundary</Name>
@@ -13813,6 +13821,11 @@
           <PopMenuItem>
             <MenuItem>
               <MacroRef MenuMacroID="hatchgenerateboundary"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="hatchmerge"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuRef pUID="cmObjectHatchScale"/>

@@ -18511,3 +18511,13 @@ layout-tab-selection =
     .plot = Stampa layout selezionati (__ocs_fmt_0__)...
     .page-setup = Impostazione pagina dei layout selezionati (__ocs_fmt_0__)...
     .applies-to = Si applica a: __ocs_fmt_0__
+
+hatch-merge =
+    .title = Unisci tratteggi
+    .prompt = Selezionare i tratteggi da unire:
+    .too-few = Selezionare almeno due tratteggi.
+    .merged = Tratteggi uniti: __ocs_fmt_0__
+    .plane = I tratteggi non sono sullo stesso piano.
+    .outline = Il contorno di questi tratteggi non può essere unito.
+    .separated = Tratteggi separati creati: __ocs_fmt_0__
+    .one-area = Il tratteggio ha una sola area, quindi non c'è nulla da separare.

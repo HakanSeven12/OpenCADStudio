@@ -219,8 +219,7 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
 
 /// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
-    !super::hatch_tab::unavailable(id)
-        && !super::text_editor::unavailable(id)
+    !super::text_editor::unavailable(id)
         && DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
         && (!WATCHED_TOOLS.with_borrow(|tools| tools.contains(id)) || crate::ui::runnable::runs(id))
 }

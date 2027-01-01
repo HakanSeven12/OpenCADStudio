@@ -2589,9 +2589,15 @@ pub trait HatchPanel {
         false
     }
     /// The panel's Inherit Properties: ask for a hatch to take the settings
-    /// from. `false` when the command has no such pick (HATCHEDIT).
+    /// from. `false` when the command has no such pick.
     fn begin_hatch_inherit(&mut self) -> bool {
         false
+    }
+    /// HATCHEDIT: the hatch the settings were taken from. Its pattern may be
+    /// one that only its own drawing knows.
+    fn set_hatch_inherited(&mut self, _source: document::entities::Hatch) {}
+    fn hatch_inherited(&self) -> Option<&document::entities::Hatch> {
+        None
     }
     /// HATCHEDIT asks for boundaries to add to the hatch.
     fn picks_hatch_boundaries(&self) -> bool {

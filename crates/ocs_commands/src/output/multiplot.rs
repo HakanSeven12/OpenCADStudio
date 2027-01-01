@@ -1923,6 +1923,21 @@ mod tests {
     }
 
     #[test]
+    fn unique_file_names_are_valid_and_different() {
+        let labels = ["Plan_A/B", "Plan_A:B", "plan_a_b", "Plan_End.", "É", "é"].map(String::from);
+        let names = unique_file_names(&labels, "dwg");
+        let expected = [
+            "Plan_A_B.dwg",
+            "Plan_A_B-2.dwg",
+            "plan_a_b-3.dwg",
+            "Plan_End.dwg",
+            "É.dwg",
+            "é-2.dwg",
+        ];
+        assert_eq!(names, expected);
+    }
+
+    #[test]
     fn block_with_nonzero_base_point_places_origin_correctly() {
         let mut doc = Document::new();
         let mut record = BlockRecord::new("OFFSET_FRAME");

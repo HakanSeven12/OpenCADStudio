@@ -2,6 +2,7 @@
 //! and the menu of one of several selected tabs.
 
 use super::*;
+use crate::app::ModalKind;
 use iced_test::core::{mouse, shell, widget, window};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
 use iced_test::Selector;
@@ -189,7 +190,11 @@ fn the_menu_of_a_selected_tab_acts_on_all_of_them() {
         app.keys.ctrl_down = false;
         assert_eq!(selected(&app), ["North", "South"]);
 
-        let all = ["Copy Selected Layouts (2)", "Delete Selected Layouts (2)"];
+        let all = [
+            "Copy Selected Layouts (2)",
+            "Delete Selected Layouts (2)",
+            "Plot Selected Layouts (2)...",
+        ];
         let rows = [&["Rename", "Delete"], &all[..]].concat();
         assert_eq!(menu_rows(&mut app, "South", &rows), all);
         assert_eq!(selected(&app), ["North", "South"]);
@@ -208,6 +213,12 @@ fn each_row_does_what_it_says() {
         let app = choose("Copy Selected Layouts (2)");
         let copied = ["North", "East", "South", "North (2)", "South (2)"];
         assert_eq!(sheets(&app), copied);
+
+        let app = choose("Plot Selected Layouts (2)...");
+        assert!(app.dialog_open(ModalKind::PrintAll));
+        let list = app.print_all.print_all_layouts.iter();
+        let ticked: Vec<_> = list.filter(|(_, on)| *on).map(|(name, _)| name).collect();
+        assert_eq!(ticked, ["North", "South"]);
     });
 }
 

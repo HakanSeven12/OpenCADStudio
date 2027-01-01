@@ -299,6 +299,35 @@ fn copies_take_the_next_free_names() {
     assert_eq!(layouts(&app), ["Model", "A", "A (2)", "A (3)", "A (2) (2)"]);
 }
 
+// ── Plot ──
+
+/// Print All opens with the selected layouts ticked, an empty one too; opened
+/// by its own command it ticks what it always did.
+#[test]
+fn plot_of_several_ticks_only_those() {
+    let mut app = with_layouts(&["A", "B"]);
+    // Never opened, so it has no viewport yet.
+    let _ = app.tabs[app.active_tab].scene.add_layout("C");
+    for name in ["A", "B"] {
+        send(&mut app, LayoutMsg::Switch(name.into()));
+        add_line(&mut app);
+    }
+    send(&mut app, LayoutMsg::PlotMany(names(&["B", "C"])));
+    assert!(app.dialog_open(ModalKind::PrintAll));
+    assert_eq!(open_layout(&app), "B");
+    let ticked = |app: &OpenCADStudio| -> Vec<String> {
+        let list = app.print_all.print_all_layouts.iter();
+        list.filter(|(_, on)| *on)
+            .map(|(name, _)| name.clone())
+            .collect()
+    };
+    assert_eq!(app.print_all.print_all_layouts.len(), 3);
+    assert_eq!(ticked(&app), ["B", "C"]);
+
+    let _ = app.on_print_all_open();
+    assert_eq!(ticked(&app), ["A", "B"]);
+}
+
 // ── Page setup ──
 
 const A3: &str = "ISO_A3_(297.00_x_420.00_MM)";

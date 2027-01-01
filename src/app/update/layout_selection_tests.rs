@@ -1,9 +1,10 @@
 //! Layout tabs selected with Ctrl+click and Shift+click, and the actions on
 //! all of them.
 
-use crate::app::{Message, OpenCADStudio};
+use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
+use crate::ui::window::plot::{PlotDlgMsg, PlotMsg};
 use document::{entities::Line, EntityType};
 
 /// A drawing with the layouts `names` and no other, Model open.
@@ -30,6 +31,11 @@ fn add_layouts(app: &mut OpenCADStudio, names: &[&str]) {
 /// As the window does it: the message, then what follows each one.
 fn send(app: &mut OpenCADStudio, msg: LayoutMsg) {
     let _ = app.update_root(Message::Layout(msg));
+}
+
+fn dialog(app: &mut OpenCADStudio, msg: PlotDlgMsg) {
+    let msg = Message::Plot(PlotMsg::Dlg(msg));
+    let _ = app.update_root(Message::ToolWindow(ModalKind::Plot, Box::new(msg)));
 }
 
 fn click(app: &mut OpenCADStudio, name: &str) {
@@ -258,4 +264,74 @@ fn each_drawing_has_its_own_selection() {
     ctrl_click(&mut app, "A");
     app.active_tab = first;
     assert_eq!(selected(&app), ["B"]);
+}
+
+// ── Copy ──
+
+#[test]
+fn copy_of_several_is_one_undo_step() {
+    let mut app = with_layouts(&["A", "B", "C"]);
+    click(&mut app, "A");
+    add_line(&mut app);
+    set_sheet(&mut app, A3);
+    let a3 = sheet(&app, "A");
+    assert_eq!(a3.0, (297.0, 420.0));
+    ctrl_click(&mut app, "C");
+    app.tabs[app.active_tab].history.end_command_run();
+
+    send(&mut app, LayoutMsg::CopyMany(names(&["A", "C"])));
+    app.tabs[app.active_tab].history.end_command_run();
+    assert_eq!(layouts(&app), ["Model", "A", "B", "C", "A (2)", "C (2)"]);
+    assert_eq!(lines(&app), 2);
+    assert_eq!(sheet(&app, "A (2)"), a3);
+    assert_eq!(open_layout(&app), "A (2)");
+    assert!(selected(&app).is_empty());
+
+    app.undo_steps(1);
+    assert_eq!(layouts(&app), ["Model", "A", "B", "C"]);
+    assert_eq!(lines(&app), 1);
+}
+
+#[test]
+fn copies_take_the_next_free_names() {
+    let mut app = with_layouts(&["A", "A (2)"]);
+    send(&mut app, LayoutMsg::CopyMany(names(&["A", "A (2)"])));
+    assert_eq!(layouts(&app), ["Model", "A", "A (2)", "A (3)", "A (2) (2)"]);
+}
+
+// ── Page setup ──
+
+const A3: &str = "ISO_A3_(297.00_x_420.00_MM)";
+
+/// Sets the paper in the page setup window of the open layout.
+fn set_sheet(app: &mut OpenCADStudio, paper: &str) {
+    let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
+    set_sheet_in_window(app, paper);
+    dialog(app, PlotDlgMsg::Close);
+}
+
+fn set_sheet_in_window(app: &mut OpenCADStudio, paper: &str) {
+    dialog(app, PlotDlgMsg::Paper(paper.into()));
+    dialog(app, PlotDlgMsg::Orientation("Landscape".into()));
+    dialog(app, PlotDlgMsg::SetCurrent);
+}
+
+/// The paper's width and height as stored, and the sheet's limits.
+type Sheet = ((f64, f64), ((f64, f64), (f64, f64)));
+
+fn sheet(app: &OpenCADStudio, name: &str) -> Sheet {
+    let scene = &app.tabs[app.active_tab].scene;
+    let setup = scene.session.plot_settings_for(name).unwrap();
+    let limits = scene
+        .session
+        .document
+        .objects
+        .values()
+        .find_map(|object| match object {
+            document::objects::ObjectType::Layout(layout) if layout.name == name => {
+                Some((layout.min_limits, layout.max_limits))
+            }
+            _ => None,
+        });
+    ((setup.paper_width, setup.paper_height), limits.unwrap())
 }

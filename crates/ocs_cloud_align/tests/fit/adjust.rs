@@ -68,6 +68,16 @@ impl Site {
     /// Scans of `scene` from `spots`, each put off its place by `offs`. The
     /// plan of the world is scaled by `scale`; the scans are at true size.
     fn new(scene: &Scene, spots: &[Vec3], offs: &[Off], scale: f64, change: impl Fn(usize, Vec3) -> Vec3) -> Site {
+        Site::every(0.75, scene, spots, offs, scale, change)
+    }
+
+    /// The same from thinner scans, with a ray every 1.1 degrees: half the
+    /// points, and enough where the answer does not hang on a fine margin.
+    fn thin(scene: &Scene, spots: &[Vec3], offs: &[Off], scale: f64) -> Site {
+        Site::every(1.1, scene, spots, offs, scale, same)
+    }
+
+    fn every(step: f64, scene: &Scene, spots: &[Vec3], offs: &[Off], scale: f64, change: impl Fn(usize, Vec3) -> Vec3) -> Site {
         let mut site = Site { clouds: Vec::new(), index: Vec::new(), truth: Vec::new(), bodies: Vec::new() };
         for (k, (spot, (shift, turn))) in spots.iter().zip(offs).enumerate() {
             let heading = 0.7 * k as f64;
@@ -76,7 +86,7 @@ impl Site {
                 heading,
                 horizontal_fov: 360f64.to_radians(),
                 vertical_fov: 100f64.to_radians(),
-                step: 0.75f64.to_radians(),
+                step: step.to_radians(),
                 max_range: 32.0,
                 noise: 0.002,
                 seed: 40 + k as u64,
@@ -182,7 +192,7 @@ fn a_loop_of_scans_closes_and_every_scan_comes_to_its_place() {
 /// heights are never scaled.
 #[test]
 fn a_loop_closes_with_a_plan_scale() {
-    let site = Site::new(&block(), &ROUND, &drift(), 0.9996, same);
+    let site = Site::thin(&block(), &ROUND, &drift(), 0.9996);
     let done = site.run(&[], &[], &options(), &mut Vec::new());
     assert!(done.agrees());
     for k in 0..6 {
@@ -197,7 +207,7 @@ fn a_free_level_takes_the_lean_out() {
     let mut offs = drift();
     offs[2].1.x = 0.002;
     offs[4].1.y = -0.0015;
-    let site = Site::new(&block(), &ROUND, &offs, 1.0, same);
+    let site = Site::thin(&block(), &ROUND, &offs, 1.0);
     let mut free = options();
     free.fit.level = FitLevel::Free;
     let done = site.run(&[], &[], &free, &mut Vec::new());
@@ -251,7 +261,7 @@ fn a_wrong_link_in_a_group_is_shown_and_the_station_can_be_taken_out() {
 fn a_wrong_link_in_a_group_does_not_blame_an_honest_pair() {
     let mut offs = vec![off(0.0, 0.0, 0.0, 0.0); 6];
     offs[5].0.x += 0.045;
-    let mut site = Site::new(&block(), &ROUND, &offs, 1.0, same);
+    let mut site = Site::thin(&block(), &ROUND, &offs, 1.0);
     site.bodies = vec![None, Some(0), Some(0), Some(0), Some(0), Some(0)];
     let done = site.run(&[], &[], &options(), &mut Vec::new());
     assert!(done.pairs.iter().any(|p| p.role == PairUse::Adjusted && p.disagrees), "{:?}", done.pairs);
@@ -331,7 +341,7 @@ fn targets_hold_and_check_an_open_chain() {
 /// Targets alone hold a network with no fixed scan.
 #[test]
 fn targets_alone_are_enough() {
-    let mut site = Site::new(&block(), &ROUND, &drift(), 1.0, same);
+    let mut site = Site::thin(&block(), &ROUND, &drift(), 1.0);
     site.bodies = (0..6).map(Some).collect();
     let mark = |k: usize, p: Vec3| {
         let mut truth = site.clouds[k].clone();
@@ -398,7 +408,7 @@ fn a_pair_that_fits_at_several_places_says_so() {
 
 #[test]
 fn a_stopped_adjustment_ends_without_an_answer() {
-    let site = Site::new(&block(), &ROUND[..3], &drift()[..3], 1.0, same);
+    let site = Site::thin(&block(), &ROUND[..3], &drift()[..3], 1.0);
     for stop_at in [0u16, 200, 960] {
         let (stop, done, working) = (AtomicBool::new(stop_at == 0), AtomicU16::new(0), AtomicBool::new(true));
         let out = std::thread::scope(|scope| {

@@ -375,7 +375,8 @@ impl Scene {
             line_weight_px: 1.0,
             angle_offset: 0.0,
             scale: 1.0,
-            draw_depth: 0.0,
+            // Over the fills of the drawing: a solid one would hide it.
+            draw_depth: 1.0,
         };
         Self::style_area_preview_hatch(&mut model, subtract);
         Some(model)
@@ -432,7 +433,7 @@ impl Scene {
         model.line_weight_px = 1.0;
         model.angle_offset = 0.0;
         model.scale = 1.0;
-        model.draw_depth = 0.0;
+        model.draw_depth = 1.0;
     }
 
     fn append_preview_hatch(&self, handle: Handle, models: &mut Vec<HatchModel>) {

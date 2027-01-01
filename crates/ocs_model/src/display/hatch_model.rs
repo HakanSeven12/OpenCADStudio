@@ -325,7 +325,8 @@ pub struct HatchModel {
     pub scale: f32,
     /// Normalized draw-order depth in (0,1); higher draws on top. Fed to the
     /// hatch pipeline as a small clip-z bias so this fill orders correctly
-    /// against other entity types. 0.0 for transient/preview hatches.
+    /// against other entity types. 0.0 for transient hatches,
+    /// 1.0 for the fill of a measured area.
     pub draw_depth: f32,
 }
 

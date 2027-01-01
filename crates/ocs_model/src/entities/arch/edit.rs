@@ -2,6 +2,7 @@
 //! mirrored, scaled, copied and resized, with the anchors that hold openings
 //! in walls and the pictures other programs show kept in step.
 
+use super::kinds;
 use super::openings::Opening;
 use super::walls::{keep_plans, modifiers_follow, wall_shift, walls_redrawn, Path};
 use super::{arch_entity, arch_object, extents, lines, object_record, on_wall, Frame, Line};
@@ -214,6 +215,77 @@ fn seat_of(opening: &Opening, host: &Host) -> DVec3 {
     host.place(opening.frame.at(middle).into()) - DVec3::Y * host.centre
 }
 
+/// A place for an opening in a wall.
+pub struct Seat {
+    pub origin: DVec3,
+    pub x: DVec3,
+    pub y: DVec3,
+    pub z: DVec3,
+    /// From the start of the wall to the nearer edge of the opening.
+    pub along: f64,
+    /// Whether it faces the right side of the wall.
+    pub flipped: bool,
+}
+
+/// Where an opening `size` wide and high of the style `style` lies in the
+/// wall `wall`, its middle beside `at` and its front on that side: `at_end`
+/// has it reach the nearer end of the wall instead. `None` when the wall is
+/// too short or too low for it.
+pub fn seat_at(
+    document: &Document,
+    wall: Handle,
+    at: DVec3,
+    size: DVec2,
+    sill: f64,
+    style: Option<Handle>,
+    at_end: bool,
+) -> Option<Seat> {
+    let data = arch_entity(document, wall).filter(|data| data.dxf_name == "AEC_WALL")?;
+    let record = data.native_record().ok()?;
+    let host = Host::read(record.body()?)?;
+    let (place, half) = (host.place(at), size.x / 2.0);
+    let length = host.path.length;
+    let fits = length >= size.x && sill >= 0.0 && sill + size.y <= record.body()?.real("height")? * (1.0 + 1e-9);
+    if !fits {
+        return None;
+    }
+    let middle = match (at_end, place.x < length / 2.0) {
+        (true, true) => half,
+        (true, false) => length - half,
+        _ => place.x.clamp(half, length - half),
+    };
+    let style = style.and_then(|style| object_record(document, style));
+    let depth = style.as_ref().and_then(|style| {
+        let style = style.body()?;
+        if style.integer("follows_wall")? == 1 { Some(host.width) } else { style.real("frame_depth") }
+    });
+    let z = host.frame.z;
+    let along = host.along(middle);
+    let flipped = place.y < host.centre;
+    let (x, y) = if flipped { (along, -z.cross(along)) } else { (along, z.cross(along)) };
+    let centre = host.at(DVec3::new(middle, host.centre, sill));
+    let origin = centre - x * half - y * (depth.unwrap_or(0.0) / 2.0);
+    Some(Seat { origin, x, y, z, along: middle - half, flipped })
+}
+
+/// The outline of a wall on the ground, as if it had no openings; `None` for
+/// another object.
+pub fn wall_outline(entity: &EntityType) -> Option<Vec<DVec3>> {
+    let data = super::arch_data(entity).filter(|data| data.dxf_name == "AEC_WALL")?;
+    let host = Host::read(data.native_record().ok()?.body()?)?;
+    // Points enough for an arc; a straight wall needs only its ends.
+    const CHORDS: usize = 32;
+    let chords = if host.along(0.0) == host.along(host.path.length) { 1 } else { CHORDS };
+    let side = |across: f64| {
+        let at = move |k: usize| DVec3::new(host.path.length * k as f64 / chords as f64, across, 0.0);
+        (0..=chords).map(|k| host.at(at(k))).collect::<Vec<_>>()
+    };
+    let half = host.width / 2.0;
+    let mut outline = side(host.centre - half);
+    outline.extend(side(host.centre + half).into_iter().rev());
+    Some(outline)
+}
+
 /// Moves the opening `body` along the wall that holds it, as far as `map`
 /// takes it that way. `None` when it would no longer lie in the wall.
 fn slide(class: &str, body: &mut AecRecord, document: &Document, host: &Host, map: &Map) -> Option<()> {
@@ -372,7 +444,7 @@ fn walls_of(document: &Document, handles: &[Handle]) -> FxHashSet<Handle> {
 }
 
 fn is_opening(class: &str) -> bool {
-    matches!(class, "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING")
+    matches!(class, "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING" | "AEC_WINDOW_ASSEMBLY")
 }
 
 /// Whether the object `handle` can follow `t`: its record says where it
@@ -395,7 +467,9 @@ pub fn follows(document: &Document, handle: Handle, t: &EntityTransform) -> bool
                         _ => true,
                     })
             }
+            // Sizes that only its style gives would stay as they were.
             "AEC_STAIR" | "AEC_MASKBLOCK_REF" => map.is_rigid(),
+            class if kinds::is_known(class) => map.is_rigid() || (map.scale == 1.0 && class != "AECS_MEMBER"),
             _ => false,
         })
     };

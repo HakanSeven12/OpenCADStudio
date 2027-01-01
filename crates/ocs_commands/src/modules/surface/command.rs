@@ -12,6 +12,7 @@ use glam::DVec3;
 use crate::command::{CadCommand, CmdOption, CmdResult, SelectionEntity};
 pub use crate::command::requests::SurfaceRequest;
 pub use crate::entities::civil::civil_class;
+use crate::entities::arch::class as arch_class;
 use crate::command::result::DocumentEdit;
 
 /// What a gathering step keeps.
@@ -80,6 +81,10 @@ pub enum Filter {
     PressureParts,
     /// Network parts drawn in a profile view.
     ProfileNetworkParts,
+    /// Stairs of a building.
+    Stairs,
+    /// Spaces of a building.
+    Spaces,
 }
 
 impl Filter {
@@ -123,6 +128,8 @@ impl Filter {
             Filter::NetworkPipes => |e| civil_class(e) == Some("AECC_PIPE"),
             Filter::PressureParts => |e| matches!(civil_class(e), Some("AECC_PRESSUREPIPE" | "AECC_FITTING" | "AECC_APPURTENANCE")),
             Filter::ProfileNetworkParts => |e| civil_class(e) == Some("AECC_GRAPH_PROFILE_NETWORK_PART"),
+            Filter::Stairs => |e| arch_class(e) == Some("AEC_STAIR"),
+            Filter::Spaces => |e| arch_class(e) == Some("AEC_SPACE"),
             Filter::LotLineSources => |e| {
                 matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
             },
@@ -250,7 +257,9 @@ fn choose(choices: &[&'static str], typed: &str) -> Option<&'static str> {
 
 /// What the commands took last, by command and key: offered next time.
 struct Remembered {
-    values: BTreeMap<(&'static str, &'static str), f64>,
+    /// Each with the drawing unit it was given in: 200 mm is no default for
+    /// a drawing in metres.
+    values: BTreeMap<(&'static str, &'static str), (Option<f64>, f64)>,
     texts: BTreeMap<(&'static str, &'static str), String>,
 }
 
@@ -269,6 +278,9 @@ pub struct SurfaceCommand {
     at: usize,
     /// An option chosen at the closing prompt, waiting for its value.
     asking: Option<Opt>,
+    /// For a command that builds parts of a building, the drawing units to
+    /// the metre.
+    building: Option<f64>,
 }
 
 impl SurfaceCommand {
@@ -283,6 +295,7 @@ impl SurfaceCommand {
             steps,
             at: 0,
             asking: None,
+            building: None,
         };
         if let Some(Step::Objects { filter, slot, .. }) = command.steps.first().copied() {
             let keeps = filter.keeps();
@@ -315,6 +328,13 @@ impl SurfaceCommand {
             steps.extend(super::curve_rebuild_steps());
         }
         self.steps = steps;
+    }
+
+    /// A command that draws parts of a building, in a drawing of `metre`
+    /// units to the metre: it shows its points as they are picked.
+    pub fn building(mut self, metre: f64) -> Self {
+        self.building = Some(metre);
+        self
     }
 
     /// A value set before the first step (a mode the command was started with).
@@ -351,8 +371,18 @@ impl SurfaceCommand {
         CmdResult::NeedPoint
     }
 
+    /// Whether its points run from one to the next and may end at the first.
+    fn closes(&self) -> bool {
+        self.building.is_some() && self.request.points.len() > 2 && !self.places()
+    }
+
+    /// Whether each of its points is the place of an object of its own.
+    fn places(&self) -> bool {
+        matches!(self.request.command, "COLUMNADD" | "CUSTOMCOLUMNADD" | "SPACEAUTOGENERATE")
+    }
+
     fn set(&mut self, key: &'static str, value: f64) {
-        remembered().values.insert((self.request.command, key), value);
+        remembered().values.insert((self.request.command, key), (self.building, value));
         self.request.values.insert(key, value);
     }
 
@@ -380,7 +410,10 @@ impl SurfaceCommand {
             .values
             .get(key)
             .copied()
-            .or_else(|| remembered().values.get(&(self.request.command, key)).copied())
+            .or_else(|| {
+                let known = remembered().values.get(&(self.request.command, key)).copied();
+                known.filter(|(unit, _)| *unit == self.building).map(|(_, value)| value)
+            })
             .unwrap_or(default)
     }
 }
@@ -431,7 +464,8 @@ impl CadCommand for SurfaceCommand {
                     crate::t!("Always").into_owned()
                 } else if matches!(
                     key,
-                    "start" | "angle" | "level" | "crease" | "u_count" | "v_count" | "u_degree" | "v_degree" | "cv_count" | "degree"
+                    "start" | "angle" | "level" | "crease" | "u_count" | "v_count" | "u_degree" | "v_degree" | "cv_count" | "degree" | "slope" | "floors"
+                        | "x_count" | "y_count"
                 ) {
                     // Counts and angles, not lengths.
                     format!("{current}")
@@ -449,8 +483,20 @@ impl CadCommand for SurfaceCommand {
             (None, Some(Step::Accept { options, .. })) => {
                 options.iter().map(|o| CmdOption::new(o.label, o.keyword)).collect()
             }
+            (None, Some(Step::Points { .. })) if self.closes() => vec![CmdOption::new("Close", "C")],
             _ => Vec::new(),
         }
+    }
+
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<crate::scene::model::wire_model::WireModel> {
+        self.building?;
+        let chained = matches!(self.step(), Some(Step::Points { .. } | Step::Point { .. })) && !self.places();
+        let mut points: Vec<[f64; 3]> = self.request.points.iter().map(|p| p.to_array()).collect();
+        (chained && !points.is_empty()).then(|| {
+            points.push(pt.to_array());
+            let color = crate::scene::model::wire_model::WireModel::CYAN;
+            crate::scene::model::wire_model::WireModel::solid_f64("building_preview".into(), points, color, false)
+        })
     }
 
     fn wants_text_input(&self) -> bool {
@@ -505,6 +551,10 @@ impl CadCommand for SurfaceCommand {
                     }
                     None => Some(CmdResult::ReportError(crate::t!("Invalid option keyword.").into_owned())),
                 }
+            }
+            Step::Points { .. } if self.closes() && "CLOSE".starts_with(&text.to_ascii_uppercase()) => {
+                self.request.points.push(*self.request.points.first()?);
+                Some(self.advance())
             }
             // Create Parcel from Objects' Xref: the objects come from
             // inside attached references, picked one by one.
@@ -710,6 +760,7 @@ fn pick_refusal(prompt: &str, entity: &EntityType) -> Option<String> {
         | "Select object 2 for surface edge:"
         | "Select object 3 for surface edge:"
         | "Select object 4 for surface edge:" => (open(), crate::t!("Each edge must be an open curve.")),
+        "Select the place in a wall:" => (arch_class(entity) == Some("AEC_WALL"), crate::t!("Select a wall.")),
         _ => return None,
     };
     (!fits).then(|| reason.into_owned())

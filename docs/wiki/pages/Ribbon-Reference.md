@@ -98,6 +98,22 @@ The panels these tabs have beside their usual ones:
 | Output | Plan Production | [`PLANSHEETS`](PLANSHEETS-Command) · [`SECTIONSHEETS`](SECTIONSHEETS-Command) |
 | Output | Machine Control | [`MCEXPORT`](MCEXPORT-Command) |
 
+## Architecture
+
+In All Tools. The panel **Building** has one large button for each kind of building part, with its variants in the list under it. The sizes come first, then the points; what you type is offered the next time.
+
+| Button | List |
+| --- | --- |
+| Wall | Wall `WALLADD`, Curtain Wall `CURTAINWALLADD`, Curtain Wall Unit `CWUNITADD` |
+| Door | Door `DOORADD`, Door/Window Assembly `DOORWINASSEMBLYADD`, Opening `OPENINGADD` |
+| Window | Window `WINDOWADD`, Corner Window `CORNERWINDOWADD` |
+| Roof Slab | Roof Slab `ROOFSLABADD`, Roof `ROOFADD`, Slab `SLABADD` |
+| Stair | Stair `STAIRADD`, Stair Tower `STAIRTOWERGENERATE`, Railing `RAILINGADD` |
+| Space (Room) | Space `SPACEADD`, Generate Space `SPACEAUTOGENERATE`, Zone `ZONEADD` |
+| Column Grid | Column Grid `COLUMNGRIDADD`, Enhanced Custom Grid `CUSTOMGRIDADD`, Custom Grid Convert `CUSTOMGRIDCONVERT`, Structural Column `COLUMNADD`, Custom Column `CUSTOMCOLUMNADD`, Beam `BEAMADD`, Brace `BRACEADD` |
+| Ceiling Grid | `CEILINGGRIDADD` |
+| Box | The mass elements of `MASSELEMENTADD`, and Drape `DRAPEADD`, a mesh over contours |
+
 ## Civil
 
 In All Tools, beside the Modify and Analyze tabs of the Civil workspace. It holds the panels that workspace has on its other tabs: Palettes, Create Ground Data, Create Design and Profile & Section Views from Home, Ground Data from Insert, Labels & Tables from Annotate, and Plan Production and Machine Control from Output.

@@ -10,6 +10,7 @@ mod body;
 mod carry;
 mod edit;
 mod hatch;
+mod kinds;
 mod look;
 mod openings;
 mod shape;
@@ -18,7 +19,8 @@ mod walls;
 
 pub use body::{bodies, block_body, body, body_edges, has_body, model_block, Body};
 pub use carry::{settle_copies, Carried, Copy, Table};
-pub use edit::{adopt_copies, follows, held_by, redraw_neighbours, tags_held_by, transform, Written};
+pub use edit::{adopt_copies, follows, held_by, redraw_neighbours, seat_at, tags_held_by, transform, wall_outline, Seat, Written};
+pub use kinds::draped;
 pub use look::{Look, Paint};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 
@@ -51,6 +53,11 @@ fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
     }
 }
 
+/// The DXF name of an architectural object.
+pub fn class(entity: &EntityType) -> Option<&str> {
+    arch_data(entity).map(|data| data.dxf_name.as_str())
+}
+
 /// The lines of an architectural object in world coordinates, in its own
 /// colour, linetype and lineweight.
 pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
@@ -68,6 +75,11 @@ pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
             let lines = openings::Opening::read(data, document)?.part_lines()?;
             lines.into_iter().filter_map(|(part, line)| Some((styles.of(part)?, line))).collect()
         }
+        class if kinds::is_known(class) => {
+            let (lines, texts) = kinds::plan(data, document)?;
+            drawn.texts = texts;
+            lines.into_iter().map(|line| (ProxyStyle::default(), line)).collect()
+        }
         _ => lines(entity, document)?.into_iter().map(|line| (ProxyStyle::default(), line)).collect(),
     };
     let polyline = |(style, points)| ProxyPolyline { points: Arc::new(points), style };
@@ -83,6 +95,7 @@ fn lines(entity: &EntityType, document: &Document) -> Option<Vec<Line>> {
         "AEC_WALL" => walls::wall_lines(data, entity.common().handle, document),
         "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING" => openings::Opening::read(data, document)?.lines(),
         "AEC_POLYGON" => polygon_lines(data),
+        class if class == "AEC_STAIR" || kinds::is_known(class) => Some(kinds::plan(data, document)?.0),
         _ => None,
     }
 }
@@ -153,7 +166,7 @@ fn arch_entity(document: &Document, handle: Handle) -> Option<&ToolsetEntity> {
 /// The wall an opening is in, and the anchor that holds it there.
 fn on_wall(body: &AecRecord, document: &Document) -> Option<(Handle, Handle)> {
     let anchor = arch_object(document, body.reference("anchor")?)?;
-    if anchor.dxf_name != "AEC_ANCHOR_OPENINGBASE_TO_WALL" {
+    if !matches!(anchor.dxf_name.as_str(), "AEC_ANCHOR_OPENINGBASE_TO_WALL" | "AEC_ANCHOR_WINASSEMBLY_TO_WALL") {
         return None;
     }
     Some((anchor.native_record().ok()?.body()?.reference("target")?, anchor.handle))
@@ -285,9 +298,12 @@ struct Size {
     allowed: fn(f64) -> bool,
 }
 
-const SIZES: [Size; 8] = [
+const SIZES: [Size; 11] = [
     Size { row: "arch_width", field: "width", allowed: |v| v > 0.0 },
     Size { row: "arch_height", field: "height", allowed: |v| v > 0.0 },
+    Size { row: "arch_depth", field: "depth", allowed: |v| v > 0.0 },
+    Size { row: "arch_rise", field: "rise", allowed: |v| v >= 0.0 },
+    Size { row: "arch_thickness", field: "thickness", allowed: |v| v > 0.0 },
     Size { row: "arch_length", field: "length", allowed: |v| v > 0.0 },
     Size { row: "arch_radius", field: "radius", allowed: |v| v > 0.0 },
     Size { row: "arch_open", field: "open_percent", allowed: |v| (0.0..=100.0).contains(&v) },
@@ -341,6 +357,9 @@ pub fn properties(entity: &EntityType, document: &Document) -> Vec<crate::entiti
         props.push(match size.field {
             "width" => edit_prop(crate::t!("Width").as_ref(), size.row, value),
             "height" => edit_prop(crate::t!("Height").as_ref(), size.row, value),
+            "depth" => edit_prop(crate::t!("Depth").as_ref(), size.row, value),
+            "rise" => edit_prop(crate::t!("Rise").as_ref(), size.row, value),
+            "thickness" => edit_prop(crate::t!("Thickness").as_ref(), size.row, value),
             "length" => edit_prop(crate::t!("Length").as_ref(), size.row, value),
             "radius" => edit_prop(crate::t!("Radius").as_ref(), size.row, value),
             "open_percent" => edit_scalar_prop(&format!("{} %", crate::t!("Open")), size.row, value),
@@ -363,7 +382,7 @@ pub fn set_size(document: &mut Document, handles: &[Handle], row: &str, typed: &
     let Some(size) = SIZES.iter().find(|size| size.row == row) else {
         return Default::default();
     };
-    let kind = if matches!(size.field, "width" | "height" | "length" | "radius") { PropKind::Length } else { PropKind::Factor };
+    let kind = if matches!(size.field, "width" | "height" | "length" | "radius" | "depth" | "rise" | "thickness") { PropKind::Length } else { PropKind::Factor };
     let Some(value) = parse_prop(typed, kind).filter(|value| value.is_finite() && (size.allowed)(*value)) else {
         return Default::default();
     };

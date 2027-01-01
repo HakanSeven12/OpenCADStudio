@@ -260,7 +260,7 @@ fn own_line(row: &str) -> Option<String> {
     has_command(own.split(' ').next()?).then(|| format!("{quote}{own}"))
 }
 
-/// Whether OCS has command `name`, one of its Civil commands included.
+/// Whether OCS has command `name`, its Civil and Architecture commands included.
 pub fn has_command(name: &str) -> bool {
     static NAMES: std::sync::OnceLock<rustc_hash::FxHashSet<&'static str>> =
         std::sync::OnceLock::new();
@@ -270,6 +270,7 @@ pub fn has_command(name: &str) -> bool {
                 .into_iter()
                 .chain(crate::command::command_start_names())
                 .chain(crate::modules::civil::COMMANDS.iter().copied())
+                .chain(crate::modules::arch::COMMANDS.iter().copied())
                 .collect()
         })
         .contains(name)

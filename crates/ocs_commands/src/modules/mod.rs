@@ -40,6 +40,7 @@ pub mod manage;
 pub mod mesh;
 pub mod model;
 pub mod node_graph;
+pub mod arch;
 pub mod civil;
 pub mod surface;
 pub mod parametric;

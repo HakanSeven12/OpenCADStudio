@@ -185,7 +185,7 @@ impl Opening {
     /// `wall_width` wide.
     pub(super) fn of(class: &str, body: &AecRecord, document: &Document, wall_width: Option<f64>) -> Option<Self> {
         let frame = Frame::read(body)?;
-        if class == "AEC_OPENING" {
+        if matches!(class, "AEC_OPENING" | "AEC_WINDOW_ASSEMBLY") {
             // Its own middle runs along the middle of the wall.
             let wall = wall_width?;
             return Some(Self {

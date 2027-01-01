@@ -383,6 +383,17 @@ impl ChooseCommand {
         }
     }
 
+    /// MASSELEMENTADD: which mass element to make.
+    pub fn mass() -> Self {
+        Self {
+            name: "MASSELEMENTADD",
+            prompt: "Select shape",
+            choices: crate::modules::arch::MASS_SHAPES.to_vec(),
+            default: "BOX",
+            then: |k| format!("MASSELEMENTADD {k}"),
+        }
+    }
+
     fn label_of(&self, keyword: &str) -> &'static str {
         self.choices.iter().find(|(_, k)| *k == keyword).map(|(l, _)| *l).unwrap_or("Box")
     }

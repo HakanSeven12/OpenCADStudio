@@ -1,6 +1,7 @@
 //! The bodies of architectural objects: what they show in a view that does
 //! not look straight down, where a plan has no height.
 
+use super::kinds;
 use super::look::{Look, Paint};
 use super::openings::{parts, Opening};
 use super::shape::area;
@@ -23,7 +24,7 @@ pub struct Body {
 impl Body {
     /// A face with its corners in order; the edge after a corner is drawn
     /// where `shown` says so.
-    fn face(&mut self, corners: &[DVec3], shown: impl Fn(usize) -> bool) {
+    pub(super) fn face(&mut self, corners: &[DVec3], shown: impl Fn(usize) -> bool) {
         for k in 2..corners.len() {
             self.triangles.push([corners[0], corners[k - 1], corners[k]]);
         }
@@ -34,7 +35,7 @@ impl Body {
 
     /// The space between two lines of as many points, `low` and `high`, over
     /// the heights `z`.
-    fn prism(&mut self, frame: &Frame, low: &[DVec2], high: &[DVec2], z: [f64; 2]) {
+    pub(super) fn prism(&mut self, frame: &Frame, low: &[DVec2], high: &[DVec2], z: [f64; 2]) {
         let n = low.len();
         let ring: Vec<DVec2> = low.iter().chain(high.iter().rev()).copied().collect();
         let at = |i: usize, z: f64| DVec3::from(frame.at(ring[i % ring.len()])) + frame.z * z;
@@ -65,7 +66,7 @@ impl Body {
 
     /// The space `rings` sweep on their way along `by`: the first is the
     /// outline, the others are holes in it.
-    fn extrude(&mut self, rings: &[Vec<DVec3>], by: DVec3) {
+    pub(super) fn extrude(&mut self, rings: &[Vec<DVec3>], by: DVec3) {
         let far: Vec<Vec<DVec3>> = rings.iter().map(|ring| ring.iter().map(|p| *p + by).collect()).collect();
         self.loft(rings, &far);
     }
@@ -136,7 +137,7 @@ impl Body {
         self.edges = left;
     }
 
-    fn add(&mut self, other: Self) {
+    pub(super) fn add(&mut self, other: Self) {
         self.triangles.extend(other.triangles);
         self.edges.extend(other.edges);
     }
@@ -154,10 +155,12 @@ pub fn body(entity: &EntityType, document: &Document, look: &Look) -> Option<Bod
     })
 }
 
-/// Whether `entity` may have a body: a wall, a door, a window, a stair, or a
-/// multi-view block with a block for the model.
+/// Whether `entity` may have a body: a wall, a door, a window, a stair, one of
+/// the kinds built in `kinds`, or a multi-view block with a block for the model.
 pub fn has_body(entity: &EntityType, document: &Document) -> bool {
-    arch_data(entity).is_some_and(|data| matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR"))
+    arch_data(entity).is_some_and(|data| {
+        matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR") || kinds::is_solid(&data.dxf_name)
+    })
         || model_block(entity, document).is_some()
 }
 
@@ -193,6 +196,10 @@ pub fn bodies(entity: &EntityType, document: &Document, look: &Look) -> Vec<(Pai
 fn build(entity: &EntityType, document: &Document, look: &Look, mut add: impl FnMut(Paint, Body)) -> Option<()> {
     let data = arch_data(entity)?;
     let class = data.dxf_name.as_str();
+    if kinds::is_solid(class) {
+        add(Paint::default(), kinds::body(class, data.native_record().ok()?.body()?, document)?);
+        return Some(());
+    }
     if !matches!(class, "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR") {
         return None;
     }

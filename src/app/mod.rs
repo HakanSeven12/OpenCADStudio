@@ -173,6 +173,7 @@ mod linetype_manager_tests;
 mod measurement;
 mod measurement_labels;
 mod model_ops;
+mod building;
 mod civil;
 #[cfg(test)]
 mod civil_tests;

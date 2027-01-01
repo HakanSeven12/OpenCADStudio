@@ -228,6 +228,8 @@ impl OpenCADStudio {
         let name = request.command;
         let outcome = if crate::modules::civil::COMMANDS.contains(&name) {
             self.civil(i, &request)
+        } else if crate::modules::arch::COMMANDS.contains(&name) {
+            self.building(i, &request)
         } else if super::meshing::is_mesh_command(name) {
             self.meshing(i, &request)
         } else {
@@ -736,9 +738,21 @@ impl OpenCADStudio {
         let name: &'static str = crate::modules::surface::COMMANDS
             .iter()
             .chain(crate::modules::civil::COMMANDS)
+            .chain(crate::modules::arch::COMMANDS)
             .copied()
             .find(|c| *c == verb)?;
-        let mut steps = crate::modules::surface::steps(name).or_else(|| crate::modules::civil::steps(name))?;
+        let metre = 1.0 / crate::entities::civil::metres_per_unit(&self.tabs[i].scene.session.document);
+        let building = crate::modules::arch::COMMANDS.contains(&name);
+        if name == "MASSELEMENTADD" && crate::modules::arch::mass_shape(rest).is_none() {
+            use crate::command::CadCommand;
+            let command = crate::modules::mesh::ChooseCommand::mass();
+            self.command_line.push_info(&command.prompt());
+            self.tabs[i].active_cmd = Some(Box::new(command));
+            return Some(Task::none());
+        }
+        let mut steps = crate::modules::surface::steps(name)
+            .or_else(|| crate::modules::civil::steps(name))
+            .or_else(|| crate::modules::arch::steps(name, rest, metre))?;
         // PROJECTGEOMETRY projects along the UCS z axis, the view direction, or two points.
         let project = match rest.to_ascii_uppercase().as_str() {
             "V" | "VIEW" => 1.0,
@@ -761,6 +775,12 @@ impl OpenCADStudio {
                 .with_value("cv_count", f64::from(self.prefs.rebuild_2d_cv))
                 .with_value("degree", f64::from(self.prefs.rebuild_2d_degree))
                 .with_value("delete", f64::from(self.prefs.rebuild_2d_option));
+        }
+        if building {
+            command = command.building(metre);
+            if let Some(shape) = crate::modules::arch::mass_shape(rest) {
+                command = command.with_value("shape", shape as f64);
+            }
         }
         if command.ready() {
             return Some(self.handle_surfacing(command.take_request()));

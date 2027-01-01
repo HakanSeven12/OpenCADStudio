@@ -882,7 +882,7 @@ fn wall_looks(
 }
 
 pub(super) fn is_member(data: &ToolsetEntity) -> bool {
-    matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING")
+    matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING" | "AEC_WINDOW_ASSEMBLY")
 }
 
 /// Where an opening stands in the drawing: the two ends of its foot, and the
@@ -911,7 +911,7 @@ fn wall_cut(data: &ToolsetEntity, document: &Document) -> Option<(Handle, Span)>
     let body = record.body()?;
     let (wall, _) = on_wall(body, document)?;
     let frame = Frame::read(body)?;
-    let style = if data.dxf_name == "AEC_OPENING" { None } else { Some(style_body(body, document)?) };
+    let style = if matches!(data.dxf_name.as_str(), "AEC_OPENING" | "AEC_WINDOW_ASSEMBLY") { None } else { Some(style_body(body, document)?) };
     let total = total_width(body, style.as_ref())?;
     let height = total_height(&data.dxf_name, body, style.as_ref())?;
     let shape = shape_of(body, style.as_ref(), document, DVec2::new(total, height));

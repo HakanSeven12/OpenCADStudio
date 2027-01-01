@@ -78,6 +78,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModel"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtSurface"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMesh"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtArchitecture"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModifyCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnalyzeCivil"/>
@@ -1360,6 +1361,304 @@
           <Command>^C^C_ANNOUPDATE</Command>
           <Image ID="scale_list"/>
           <CLICommand>ANNOUPDATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+    </MacroGroup>
+    <MacroGroup Name="Architecture">
+      <MenuMacro UID="arch_wall">
+        <Macro>
+          <Name>Wall</Name>
+          <Command>^C^C_WALLADD</Command>
+          <Image ID="arch/arch_wall"/>
+          <CLICommand>WALLADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_curtain_wall">
+        <Macro>
+          <Name>Curtain Wall</Name>
+          <Command>^C^C_CURTAINWALLADD</Command>
+          <Image ID="arch/arch_curtain_wall"/>
+          <CLICommand>CURTAINWALLADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_curtain_wall_unit">
+        <Macro>
+          <Name>Curtain Wall Unit</Name>
+          <Command>^C^C_CWUNITADD</Command>
+          <Image ID="arch/arch_curtain_wall_unit"/>
+          <CLICommand>CWUNITADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_door">
+        <Macro>
+          <Name>Door</Name>
+          <Command>^C^C_DOORADD</Command>
+          <Image ID="arch/arch_door"/>
+          <CLICommand>DOORADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_window_assembly">
+        <Macro>
+          <Name>Door/Window Assembly</Name>
+          <Command>^C^C_DOORWINASSEMBLYADD</Command>
+          <Image ID="arch/arch_window_assembly"/>
+          <CLICommand>DOORWINASSEMBLYADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_opening">
+        <Macro>
+          <Name>Opening</Name>
+          <Command>^C^C_OPENINGADD</Command>
+          <Image ID="arch/arch_opening"/>
+          <CLICommand>OPENINGADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_window">
+        <Macro>
+          <Name>Window</Name>
+          <Command>^C^C_WINDOWADD</Command>
+          <Image ID="arch/arch_window"/>
+          <CLICommand>WINDOWADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_corner_window">
+        <Macro>
+          <Name>Corner Window</Name>
+          <Command>^C^C_CORNERWINDOWADD</Command>
+          <Image ID="arch/arch_corner_window"/>
+          <CLICommand>CORNERWINDOWADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_roof_slab">
+        <Macro>
+          <Name>Roof Slab</Name>
+          <Command>^C^C_ROOFSLABADD</Command>
+          <Image ID="arch/arch_roof_slab"/>
+          <CLICommand>ROOFSLABADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_roof">
+        <Macro>
+          <Name>Roof</Name>
+          <Command>^C^C_ROOFADD</Command>
+          <Image ID="arch/arch_roof"/>
+          <CLICommand>ROOFADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_slab">
+        <Macro>
+          <Name>Slab</Name>
+          <Command>^C^C_SLABADD</Command>
+          <Image ID="arch/arch_slab"/>
+          <CLICommand>SLABADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_stair">
+        <Macro>
+          <Name>Stair</Name>
+          <Command>^C^C_STAIRADD</Command>
+          <Image ID="arch/arch_stair"/>
+          <CLICommand>STAIRADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_stair_tower">
+        <Macro>
+          <Name>Stair Tower</Name>
+          <Command>^C^C_STAIRTOWERGENERATE</Command>
+          <Image ID="arch/arch_stair_tower"/>
+          <CLICommand>STAIRTOWERGENERATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_railing">
+        <Macro>
+          <Name>Railing</Name>
+          <Command>^C^C_RAILINGADD</Command>
+          <Image ID="arch/arch_railing"/>
+          <CLICommand>RAILINGADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_space">
+        <Macro>
+          <Name>Space (Room)</Name>
+          <Command>^C^C_SPACEADD</Command>
+          <Image ID="arch/arch_space"/>
+          <CLICommand>SPACEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_space_generate">
+        <Macro>
+          <Name>Generate Space</Name>
+          <Command>^C^C_SPACEAUTOGENERATE</Command>
+          <Image ID="arch/arch_space_generate"/>
+          <CLICommand>SPACEAUTOGENERATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_zone">
+        <Macro>
+          <Name>Zone (Spaces)</Name>
+          <Command>^C^C_ZONEADD</Command>
+          <Image ID="arch/arch_zone"/>
+          <CLICommand>ZONEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_column_grid">
+        <Macro>
+          <Name>Column Grid</Name>
+          <Command>^C^C_COLUMNGRIDADD</Command>
+          <Image ID="arch/arch_column_grid"/>
+          <CLICommand>COLUMNGRIDADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_custom_grid">
+        <Macro>
+          <Name>Enhanced Custom Grid</Name>
+          <Command>^C^C_CUSTOMGRIDADD</Command>
+          <Image ID="arch/arch_custom_grid"/>
+          <CLICommand>CUSTOMGRIDADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_grid_convert">
+        <Macro>
+          <Name>Custom Grid Convert</Name>
+          <Command>^C^C_CUSTOMGRIDCONVERT</Command>
+          <Image ID="arch/arch_grid_convert"/>
+          <CLICommand>CUSTOMGRIDCONVERT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_column">
+        <Macro>
+          <Name>Structural Column</Name>
+          <Command>^C^C_COLUMNADD</Command>
+          <Image ID="arch/arch_column"/>
+          <CLICommand>COLUMNADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_custom_column">
+        <Macro>
+          <Name>Custom Column</Name>
+          <Command>^C^C_CUSTOMCOLUMNADD</Command>
+          <Image ID="arch/arch_custom_column"/>
+          <CLICommand>CUSTOMCOLUMNADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_beam">
+        <Macro>
+          <Name>Beam</Name>
+          <Command>^C^C_BEAMADD</Command>
+          <Image ID="arch/arch_beam"/>
+          <CLICommand>BEAMADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_brace">
+        <Macro>
+          <Name>Brace</Name>
+          <Command>^C^C_BRACEADD</Command>
+          <Image ID="arch/arch_brace"/>
+          <CLICommand>BRACEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_ceiling_grid">
+        <Macro>
+          <Name>Ceiling Grid</Name>
+          <Command>^C^C_CEILINGGRIDADD</Command>
+          <Image ID="arch/arch_ceiling_grid"/>
+          <CLICommand>CEILINGGRIDADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_box">
+        <Macro>
+          <Name>Box</Name>
+          <Command>^C^C_MASSELEMENTADD BOX</Command>
+          <Image ID="arch/arch_mass_box"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_pyramid">
+        <Macro>
+          <Name>Pyramid</Name>
+          <Command>^C^C_MASSELEMENTADD PYRAMID</Command>
+          <Image ID="arch/arch_mass_pyramid"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_cylinder">
+        <Macro>
+          <Name>Cylinder</Name>
+          <Command>^C^C_MASSELEMENTADD CYLINDER</Command>
+          <Image ID="arch/arch_mass_cylinder"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_right_triangle">
+        <Macro>
+          <Name>Right Triangle</Name>
+          <Command>^C^C_MASSELEMENTADD RIGHTTRIANGLE</Command>
+          <Image ID="arch/arch_mass_right_triangle"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_isosceles_triangle">
+        <Macro>
+          <Name>Isosceles Triangle</Name>
+          <Command>^C^C_MASSELEMENTADD ISOSCELESTRIANGLE</Command>
+          <Image ID="arch/arch_mass_isosceles_triangle"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_cone">
+        <Macro>
+          <Name>Cone</Name>
+          <Command>^C^C_MASSELEMENTADD CONE</Command>
+          <Image ID="arch/arch_mass_cone"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_dome">
+        <Macro>
+          <Name>Dome</Name>
+          <Command>^C^C_MASSELEMENTADD DOME</Command>
+          <Image ID="arch/arch_mass_dome"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_sphere">
+        <Macro>
+          <Name>Sphere</Name>
+          <Command>^C^C_MASSELEMENTADD SPHERE</Command>
+          <Image ID="arch/arch_mass_sphere"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_gable">
+        <Macro>
+          <Name>Gable</Name>
+          <Command>^C^C_MASSELEMENTADD GABLE</Command>
+          <Image ID="arch/arch_mass_gable"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_arch">
+        <Macro>
+          <Name>Arch Mass</Name>
+          <Command>^C^C_MASSELEMENTADD ARCH</Command>
+          <Image ID="arch/arch_mass_arch"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_mass_barrel_vault">
+        <Macro>
+          <Name>Barrel Vault</Name>
+          <Command>^C^C_MASSELEMENTADD BARRELVAULT</Command>
+          <Image ID="arch/arch_mass_barrel_vault"/>
+          <CLICommand>MASSELEMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_drape">
+        <Macro>
+          <Name>Drape</Name>
+          <Command>^C^C_DRAPEADD</Command>
+          <Image ID="arch/arch_drape"/>
+          <CLICommand>DRAPEADD</CLICommand>
         </Macro>
       </MenuMacro>
     </MacroGroup>
@@ -22155,6 +22454,64 @@
               <RibbonCommandButton MenuMacroID="topogrid" ButtonStyle="LargeWithText" KeyTip="CG"/>
             </RibbonRow>
           </RibbonPanelSource>
+          <RibbonPanelSource UID="rpArchitectureBuild" Text="Building" KeyTip="BU">
+            <Name>Architecture - Building</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Wall" OcsId="ARCH_WALL" OcsImage="arch/arch_wall" OcsDefault="WALLADD" KeyTip="WA">
+                <RibbonCommandButton MenuMacroID="arch_wall"/>
+                <RibbonCommandButton MenuMacroID="arch_curtain_wall"/>
+                <RibbonCommandButton MenuMacroID="arch_curtain_wall_unit"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Door" OcsId="ARCH_DOOR" OcsImage="arch/arch_door" OcsDefault="DOORADD" KeyTip="DO">
+                <RibbonCommandButton MenuMacroID="arch_door"/>
+                <RibbonCommandButton MenuMacroID="arch_window_assembly"/>
+                <RibbonCommandButton MenuMacroID="arch_opening"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Window" OcsId="ARCH_WINDOW" OcsImage="arch/arch_window" OcsDefault="WINDOWADD" KeyTip="WI">
+                <RibbonCommandButton MenuMacroID="arch_window"/>
+                <RibbonCommandButton MenuMacroID="arch_corner_window"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Roof Slab" OcsId="ARCH_ROOF_SLAB" OcsImage="arch/arch_roof_slab" OcsDefault="ROOFSLABADD" KeyTip="RS">
+                <RibbonCommandButton MenuMacroID="arch_roof_slab"/>
+                <RibbonCommandButton MenuMacroID="arch_roof"/>
+                <RibbonCommandButton MenuMacroID="arch_slab"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Stair" OcsId="ARCH_STAIR" OcsImage="arch/arch_stair" OcsDefault="STAIRADD" KeyTip="ST">
+                <RibbonCommandButton MenuMacroID="arch_stair"/>
+                <RibbonCommandButton MenuMacroID="arch_stair_tower"/>
+                <RibbonCommandButton MenuMacroID="arch_railing"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Space (Room)" OcsId="ARCH_SPACE" OcsImage="arch/arch_space" OcsDefault="SPACEADD" KeyTip="SP">
+                <RibbonCommandButton MenuMacroID="arch_space"/>
+                <RibbonCommandButton MenuMacroID="arch_space_generate"/>
+                <RibbonCommandButton MenuMacroID="arch_zone"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Column Grid" OcsId="ARCH_COLUMN_GRID" OcsImage="arch/arch_column_grid" OcsDefault="COLUMNGRIDADD" KeyTip="CO">
+                <RibbonCommandButton MenuMacroID="arch_column_grid"/>
+                <RibbonCommandButton MenuMacroID="arch_custom_grid"/>
+                <RibbonCommandButton MenuMacroID="arch_grid_convert"/>
+                <RibbonCommandButton MenuMacroID="arch_column"/>
+                <RibbonCommandButton MenuMacroID="arch_custom_column"/>
+                <RibbonCommandButton MenuMacroID="arch_beam"/>
+                <RibbonCommandButton MenuMacroID="arch_brace"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="arch_ceiling_grid" ButtonStyle="LargeWithText" KeyTip="CE"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Box" OcsId="ARCH_MASS_BOX" OcsImage="arch/arch_mass_box" OcsDefault="MASSELEMENTADD BOX" KeyTip="BX">
+                <RibbonCommandButton MenuMacroID="arch_mass_box"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_pyramid"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_cylinder"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_right_triangle"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_isosceles_triangle"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_cone"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_dome"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_sphere"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_gable"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_arch"/>
+                <RibbonCommandButton MenuMacroID="arch_mass_barrel_vault"/>
+                <RibbonCommandButton MenuMacroID="arch_drape"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+          </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertCivilGroundData" Text="Ground Data" KeyTip="GD">
             <Name>Insert Civil - Ground Data</Name>
             <RibbonRow>
@@ -25115,6 +25472,10 @@
             <RibbonPanelSourceReference PanelId="rpOutputPlot"/>
             <RibbonPanelSourceReference PanelId="rpOutputExport"/>
             <RibbonPanelSourceReference PanelId="rpOutputCivilMachineControl"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtArchitecture" Text="Architecture" KeyTip="AR">
+            <Name>Architecture</Name>
+            <RibbonPanelSourceReference PanelId="rpArchitectureBuild"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="CI">
             <Name>Civil</Name>

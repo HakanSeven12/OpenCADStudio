@@ -8,6 +8,7 @@ fn every_tool_command_is_registered() {
     registered.extend(crate::modules::surface::COMMANDS);
     registered.extend(crate::modules::mesh::COMMANDS);
     registered.extend(crate::modules::civil::COMMANDS);
+    registered.extend(crate::modules::arch::COMMANDS);
     registered.push("MESH");
     // The Sheet Set Manager's button, matched by its name.
     registered.push("_SSMTOGGLE");

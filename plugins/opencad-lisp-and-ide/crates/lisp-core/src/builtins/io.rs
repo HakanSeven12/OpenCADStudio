@@ -82,6 +82,13 @@ fn decode_cp1252_or_utf8(bytes: &[u8]) -> String {
     ansi_encoding().decode_without_bom_handling(bytes).0.into_owned()
 }
 
+/// Text in the character set named `label` ("iso-8859-1", "shift_jis"), or in
+/// Windows-1252 when the name is not known.
+pub fn decode_labelled(bytes: &[u8], label: &str) -> String {
+    let encoding = encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::WINDOWS_1252);
+    encoding.decode_without_bom_handling(bytes).0.into_owned()
+}
+
 /// The system's ANSI code page, which a file saved as "ANSI" (Notepad and
 /// similar editors) is written in: Windows-1253 on a Greek system,
 /// Windows-1251 on a Russian one. Windows-1252 when it is not known.

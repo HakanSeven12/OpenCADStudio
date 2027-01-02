@@ -28,6 +28,7 @@ pub mod variants;
 mod activex_attdef;
 mod activex_block;
 mod activex_color;
+mod activex_http;
 mod activex_dynamic;
 mod activex_geom;
 mod activex_prefs;

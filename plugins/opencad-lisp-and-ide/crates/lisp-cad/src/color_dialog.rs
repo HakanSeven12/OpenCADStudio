@@ -89,14 +89,16 @@ pub fn register(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         }
     });
 
-    // No COM here: an object that cannot be made or found is nil, as when a ProgID
+    // No COM here: an object that is not one of our own is nil, as when a ProgID
     // is not registered.
     for name in [
         "VLAX-CREATE-OBJECT",
         "VLAX-GET-OBJECT",
         "VLAX-GET-OR-CREATE-OBJECT",
     ] {
-        env.def_subr(name, |args, _| {
+        let b = bridge.clone();
+        env.def_subr(name, move |args, _| {
+            let _scope = crate::activex::ScopeGuard::for_bridge(&b);
             if args.len() != 1 {
                 return Err(LispError::WrongArgCount {
                     expected: "1 (prog-id)",
@@ -104,7 +106,11 @@ pub fn register(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
                 });
             }
             match &args[0] {
-                Value::Str(_) => Ok(Value::Nil),
+                // vlax-get-object finds a running one, and none of ours runs.
+                Value::Str(_) if name == "VLAX-GET-OBJECT" => Ok(Value::Nil),
+                Value::Str(progid) => Ok(crate::activex_http::create_from_progid(progid)
+                    .or_else(|| crate::activex_color::create_from_progid(progid).ok())
+                    .map_or(Value::Nil, Value::VlaObject)),
                 other => Err(LispError::TypeError {
                     expected: "string",
                     actual: other.to_string(),

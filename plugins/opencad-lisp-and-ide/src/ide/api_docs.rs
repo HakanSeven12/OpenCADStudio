@@ -1653,6 +1653,14 @@ pub const API_DOCS: &[ApiDoc] = &[
         dxf_summary: None,
     },
     ApiDoc {
+        name: "vlax-create-object",
+        signature: "(vlax-create-object prog-id) -> vla-object | nil",
+        description: "Creates an object of its own by ProgID, nil for any other: \"WinHttp.WinHttpRequest.5.1\" (also MSXML2.XMLHTTP, MSXML2.ServerXMLHTTP) sends HTTP requests on every system through the installed curl, with Open, SetRequestHeader, SetCredentials, SetTimeouts, Send, Status, StatusText, ResponseText, GetResponseHeader and GetAllResponseHeaders; \"AutoCAD.AcCmColor\" is a true color.",
+        snippet: "(setq http (vlax-create-object \"WinHttp.WinHttpRequest.5.1\"))\n(vlax-invoke-method http 'Open \"GET\" \"https://example.com/\" :vlax-false)\n(vlax-invoke-method http 'Send)\n(if (= 200 (vlax-get-property http 'Status)) (princ (vlax-get-property http 'ResponseText)))\n(vlax-release-object http)\n",
+        category: "Object Model",
+        dxf_summary: None,
+    },
+    ApiDoc {
         name: "vla-get-ActiveDocument",
         signature: "(vla-get-ActiveDocument app) -> vla-object",
         description: "Returns the active drawing document VLA object for app.",

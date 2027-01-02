@@ -8,6 +8,7 @@ use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex_block;
 use crate::activex_color;
+use crate::activex_http;
 use crate::activex_dim;
 use crate::activex_dynamic;
 use crate::activex_geom;
@@ -83,6 +84,10 @@ pub fn mark_vla_released(handle: u64) {
         activex_color::remove(handle);
         return;
     }
+    if activex_http::is_request(handle) {
+        activex_http::remove(handle);
+        return;
+    }
     let scope = current_scope();
     released_vla_map()
         .lock()
@@ -95,6 +100,9 @@ pub fn mark_vla_released(handle: u64) {
 pub fn is_vla_released(handle: u64) -> bool {
     if activex_color::is_color(handle) {
         return !activex_color::exists(handle);
+    }
+    if activex_http::is_request(handle) {
+        return !activex_http::exists(handle);
     }
     let scope = current_scope();
     released_vla_map()
@@ -203,6 +211,7 @@ pub fn drop_scope(scope: u64) {
     crate::activex_prefs::drop_scope(scope);
     crate::activex_dynamic::drop_scope(scope);
     crate::activex_color::drop_scope(scope);
+    crate::activex_http::drop_scope(scope);
 }
 
 pub fn intern_table_item(kind: TableItemKind, name: &str) -> u64 {
@@ -633,6 +642,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         _ if activex_dynamic::is_property(handle) => activex_dynamic::LABEL.to_string(),
         _ if activex_prefs::is_prefs(handle) => activex_prefs::label(handle).to_string(),
         _ if activex_color::is_color(handle) => activex_color::LABEL.to_string(),
+        _ if activex_http::is_request(handle) => activex_http::LABEL.to_string(),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 match item.kind {
@@ -817,6 +827,9 @@ fn vlax_get_property_inner(
             }
             if activex_color::is_color(handle) {
                 return activex_color::get_property(handle, prop_upper);
+            }
+            if activex_http::is_request(handle) {
+                return activex_http::get_property(handle, prop_upper);
             }
             if let Some(item) = lookup_table_item(handle) {
                 return get_table_item_property(br, &item, prop_upper);
@@ -1285,6 +1298,12 @@ pub fn vlax_put_property(
     }
     if activex_color::is_color(handle) {
         return activex_color::put_property(br, handle, prop_upper, val);
+    }
+    if activex_http::is_request(handle) {
+        return Err(LispError::Cad(format!(
+            "ActiveX property '{prop_upper}' cannot be set on {}",
+            activex_http::LABEL
+        )));
     }
     if let Some(item) = lookup_table_item(handle) {
         if activex_items::has_property(&item.kind, prop_upper, true) {
@@ -1823,6 +1842,9 @@ fn vlax_invoke_method_inner(
                         })
                     }
                 };
+                if let Some(request) = activex_http::create_from_progid(progid) {
+                    return Ok(Value::VlaObject(request));
+                }
                 let h = activex_color::create_from_progid(progid)?;
                 Ok(Value::VlaObject(h))
             }
@@ -2159,6 +2181,9 @@ fn vlax_invoke_method_inner(
         _ => {
             if activex_color::is_color(handle) {
                 return activex_color::invoke(br, handle, method_upper, extra);
+            }
+            if activex_http::is_request(handle) {
+                return activex_http::invoke(handle, method_upper, extra);
             }
             if let Some(item) = lookup_table_item(handle) {
                 if matches!(item.kind, TableItemKind::Block) {
@@ -3364,6 +3389,9 @@ pub fn vlax_property_available_p(
             if activex_color::is_color(handle) {
                 return activex_color::has_property(prop_upper, check_writable);
             }
+            if activex_http::is_request(handle) {
+                return activex_http::has_property(prop_upper, check_writable);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 if activex_items::has_property(&item.kind, prop_upper, check_writable) {
                     return true;
@@ -3562,6 +3590,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             }
             if activex_color::is_color(handle) {
                 return activex_color::has_method(method_upper);
+            }
+            if activex_http::is_request(handle) {
+                return activex_http::has_method(method_upper);
             }
             if is_synthetic_vla_handle(handle) {
                 return false;

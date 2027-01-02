@@ -2934,3 +2934,73 @@ fn a_block_made_by_a_plugin_lies_where_its_objects_were() {
     // An insert at (10, 0) draws a member at insert + member - base point.
     assert_eq!(10.0 + member.start.x - record.base_point.x, 10.0);
 }
+
+#[test]
+fn cmdactive_lastpoint_and_arc_pause_loop() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+
+    let mut host = HostSession::new(&mut app, 0);
+    assert_eq!(host.system_variable("CMDACTIVE"), Some(HostSettingValue::Number(0.0)));
+    assert_eq!(host.system_variable("LASTPOINT"), Some(HostSettingValue::Text("0,0,0".into())));
+    assert_eq!(host.system_variable("WORLDUCS"), Some(HostSettingValue::Number(1.0)));
+    assert_eq!(host.system_variable("UCSORG"), Some(HostSettingValue::Text("0,0,0".into())));
+    assert_eq!(host.system_variable("UCSXDIR"), Some(HostSettingValue::Text("1,0,0".into())));
+    assert_eq!(host.system_variable("UCSYDIR"), Some(HostSettingValue::Text("0,1,0".into())));
+
+    // Classic LISP interactive pattern:
+    // (command "_.arc") (while (= 1 (logand 1 (getvar 'cmdactive))) (command "\\"))
+    assert!(host.execute_command("_.arc"));
+    assert_eq!(host.system_variable("CMDACTIVE"), Some(HostSettingValue::Number(1.0)));
+
+    for (idx, pt) in [(1, "0,0"), (2, "5,5"), (3, "10,0")] {
+        {
+            let mut host = HostSession::new(&mut app, 0);
+            assert_eq!(host.system_variable("CMDACTIVE"), Some(HostSettingValue::Number(1.0)));
+            assert!(host.execute_command("\\"));
+            assert!(host.execute_command(&format!("_AFTERPAUSE _LSPRESUME {idx}")));
+        }
+        assert!(app.tabs[0].after_pause.is_some());
+        let task = app.feed_active_cmd(pt);
+        let _ = app.drive_headless_task(task);
+        assert!(app.tabs[0].after_pause.is_none());
+    }
+
+    let host = HostSession::new(&mut app, 0);
+    assert_eq!(host.system_variable("CMDACTIVE"), Some(HostSettingValue::Number(0.0)));
+    assert_eq!(host.system_variable("LASTPOINT"), Some(HostSettingValue::Text("10,0,0".into())));
+    assert!(
+        host.document()
+            .entities()
+            .any(|e| matches!(e, EntityType::Arc(_))),
+        "ARC command should have committed an Arc entity"
+    );
+}
+
+#[test]
+fn lastpoint_and_ucs_sysvars_follow_active_ucs() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+
+    // Set a shifted and 90-degree Z-rotated UCS: origin (10, 20, 0), X = (0, 1, 0), Y = (-1, 0, 0).
+    let mut ucs = document::tables::Ucs::new("CUSTOM");
+    ucs.origin = document::types::Vector3::new(10.0, 20.0, 0.0);
+    ucs.x_axis = document::types::Vector3::new(0.0, 1.0, 0.0);
+    ucs.y_axis = document::types::Vector3::new(-1.0, 0.0, 0.0);
+    app.tabs[0].active_ucs = Some(ucs);
+
+    let mut host = HostSession::new(&mut app, 0);
+    assert_eq!(host.system_variable("WORLDUCS"), Some(HostSettingValue::Number(0.0)));
+    assert_eq!(host.system_variable("UCSORG"), Some(HostSettingValue::Text("10,20,0".into())));
+    assert_eq!(host.system_variable("UCSXDIR"), Some(HostSettingValue::Text("0,1,0".into())));
+    assert_eq!(host.system_variable("UCSYDIR"), Some(HostSettingValue::Text("-1,0,0".into())));
+
+    // Setting LASTPOINT in UCS stores WCS internally and reads back in UCS.
+    assert_eq!(
+        host.set_system_variable("LASTPOINT", HostSettingValue::Text("3,4,0".into())),
+        Ok(HostSettingValue::Text("3,4,0".into()))
+    );
+    assert_eq!(host.system_variable("LASTPOINT"), Some(HostSettingValue::Text("3,4,0".into())));
+    let wcs = host.app.last_entered_point(0).expect("last_entered_point stored");
+    assert!((wcs - glam::DVec3::new(6.0, 23.0, 0.0)).length() < 1e-9, "got {wcs:?}");
+}

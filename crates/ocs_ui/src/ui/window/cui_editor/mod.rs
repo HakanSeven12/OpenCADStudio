@@ -1012,6 +1012,8 @@ pub enum Msg {
     LargeImage(String),
     /// Pick row `n` of the Keyboard Shortcuts.
     SelectKey(usize),
+    /// Pick a key of a plugin there: the plugin's id, and the key.
+    SelectPluginKey(String, String),
     /// A change to those rows, or to what they show.
     Key(super::shortcuts::ShortcutMsg),
     /// The picture file picked for command `id` (its bytes), or why it

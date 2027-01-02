@@ -18,7 +18,7 @@ use crate::ui::window::cui_editor::{tools, Dialog, Drag, KeyList, Msg, Node, Tre
 use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// The window's own message in what a row sends.
-fn editor_msg(press: &Message) -> Option<&Msg> {
+pub(super) fn editor_msg(press: &Message) -> Option<&Msg> {
     match press {
         Message::Cui(crate::ui::cui::Msg::Editor(msg)) => Some(msg),
         _ => None,

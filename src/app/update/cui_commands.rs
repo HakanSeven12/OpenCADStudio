@@ -93,6 +93,7 @@ impl OpenCADStudio {
             | Msg::SelectMenu(_)
             | Msg::SelectQat(_)
             | Msg::SelectKey(_)
+            | Msg::SelectPluginKey(..)
             | Msg::Node(_)
             | Msg::Tab(_)
             | Msg::Mouse(crate::ui::window::cui_editor::mouse::MouseEdit::Select(_))

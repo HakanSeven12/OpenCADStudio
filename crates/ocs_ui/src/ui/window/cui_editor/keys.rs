@@ -16,7 +16,7 @@ use crate::ui::style::kit_metrics as km;
 use crate::ui::style::panel_look as pl;
 use crate::ui::style::panel_look::art;
 use crate::ui::style::settings::{self as ss, Setting};
-use crate::ui::window::shortcuts::{KeyRow, ShortcutMsg};
+use crate::ui::window::shortcuts::{KeyRow, KeysView, PluginKey, PluginKeys, ShortcutMsg};
 
 fn key(m: ShortcutMsg) -> Message {
     msg(Msg::Key(m))
@@ -25,6 +25,14 @@ fn key(m: ShortcutMsg) -> Message {
 /// The key under which the built-in keys' group is folded *open* in
 /// `State::folded`: it starts shut.
 pub const BUILT_IN_FOLD: &str = "keys:built-in";
+
+/// Likewise for the group of the plugins' keys.
+pub const PLUGINS_FOLD: &str = "keys:plugins";
+
+/// The key under which plugin `id` in that group is folded *shut*.
+fn plugin_fold(id: &str) -> String {
+    format!("keys:plugin:{id}")
+}
 
 // ── The tree ───────────────────────────────────────────────────────────────
 
@@ -59,12 +67,12 @@ pub(super) fn finds(ctx: &Ctx<'_>, group: Option<&str>) -> bool {
         shown.any(|row| match row.built_in {
             true => group.is_none(),
             false => row.file.as_deref() == group,
-        })
+        }) || (group.is_none() && view.finds_plugin_key())
     })
 }
 
 /// The keys of the main file (`None`) or partial file `group`; under the
-/// main file's the built-in ones.
+/// main file's the built-in ones and those of the plugins.
 pub(super) fn tree_rows<'a>(
     ctx: &Ctx<'a>,
     group: Option<&str>,
@@ -81,9 +89,24 @@ pub(super) fn tree_rows<'a>(
             rows.push(key_row(ctx, idx, &view.rows[idx], 2));
         }
     }
-    if group.is_some() || built_in.is_empty() {
+    if group.is_some() {
         return;
     }
+    if !built_in.is_empty() {
+        built_in_rows(ctx, view, built_in, rows);
+    }
+    if view.finds_plugin_key() {
+        plugin_rows(ctx, view, rows);
+    }
+}
+
+/// The group of OCS's built-in keys.
+fn built_in_rows<'a>(
+    ctx: &Ctx<'a>,
+    view: &KeysView<'_>,
+    built_in: Vec<usize>,
+    rows: &mut Vec<Element<'a, Message>>,
+) {
     let open = view.searching() || ctx.state.folded.contains(BUILT_IN_FOLD);
     let fold = msg(Msg::FoldTree(BUILT_IN_FOLD.to_string()));
     rows.push(
@@ -102,11 +125,75 @@ pub(super) fn tree_rows<'a>(
     }
 }
 
+/// The group of the keys plugins bring, each plugin's on a fold of its own.
+fn plugin_rows<'a>(ctx: &Ctx<'a>, view: &KeysView<'_>, rows: &mut Vec<Element<'a, Message>>) {
+    let open = view.searching() || ctx.state.folded.contains(PLUGINS_FOLD);
+    let fold = msg(Msg::FoldTree(PLUGINS_FOLD.to_string()));
+    rows.push(
+        ctx.row(crate::t!("Plugins").into_owned())
+            .depth(ctx.indent(2))
+            .fold(open, fold.clone())
+            .active(ctx.active)
+            .on_press(fold)
+            .view(),
+    );
+    if !open {
+        return;
+    }
+    let picked = view.plugin_key_picked();
+    for plugin in &view.plugins {
+        let keys = view.plugin_keys_shown(plugin);
+        if keys.is_empty() {
+            continue;
+        }
+        let key = plugin_fold(&plugin.id);
+        let open = view.searching() || !ctx.state.folded.contains(&key);
+        let fold = msg(Msg::FoldTree(key));
+        rows.push(
+            ctx.row(plugin.name.clone())
+                .depth(ctx.indent(3))
+                .fold(open, fold.clone())
+                .active(ctx.active)
+                .on_press(fold)
+                .view(),
+        );
+        for its in keys.into_iter().filter(|_| open) {
+            let lit = picked.is_some_and(|(of, key)| of.id == plugin.id && key.key == its.key);
+            let press = Msg::SelectPluginKey(plugin.id.clone(), its.key.clone());
+            rows.push(
+                ctx.row(its.name.clone())
+                    .depth(ctx.indent(4))
+                    .caret_room()
+                    .icon(key_and_picture(pl::keycaps(&its.key), its.picture))
+                    .muted(its.taken_by.is_some())
+                    .selected(lit)
+                    .active(ctx.active)
+                    .on_press(msg(press))
+                    .view(),
+            );
+        }
+    }
+}
+
+/// What stands before a key's name: its caps and its command's picture.
+fn key_and_picture<'a>(
+    caps: Element<'a, Message>,
+    picture: Option<&'static [u8]>,
+) -> iced::widget::Row<'a, Message> {
+    let picture: Element<'a, Message> = match picture {
+        Some(picture) => crate::ui::icons::tool(picture, km::ROW_ICON),
+        None => pl::ui_icon(art::KEYBOARD, km::ROW_ICON, pl::MUTED()),
+    };
+    row![container(caps).width(Length::Fixed(km::CUI_KEY_W)), picture]
+        .spacing(km::TOOL_GAP)
+        .align_y(iced::Center)
+}
+
 /// Whether the search keeps nothing.
 pub(super) fn none_found(ctx: &Ctx<'_>) -> Option<String> {
     let view = ctx.keys.as_ref()?;
     let query = &view.editor.shortcut_filter;
-    (view.searching() && view.shown().is_empty())
+    (view.searching() && view.shown().is_empty() && !view.finds_plugin_key())
         .then(|| crate::tf!("No shortcut matches \"{}\"", query).into_owned())
 }
 
@@ -125,18 +212,10 @@ fn key_row<'a>(ctx: &Ctx<'a>, idx: usize, shown: &KeyRow, depth: u16) -> Element
         }
         key => pl::keycaps(key),
     };
-    let picture: Element<'a, Message> = match shown.picture {
-        Some(picture) => crate::ui::icons::tool(picture, km::ROW_ICON),
-        None => pl::ui_icon(art::KEYBOARD, km::ROW_ICON, pl::MUTED()),
-    };
     ctx.row(label)
         .depth(ctx.indent(depth))
         .caret_room()
-        .icon(
-            row![container(caps).width(Length::Fixed(km::CUI_KEY_W)), picture]
-                .spacing(km::TOOL_GAP)
-                .align_y(iced::Center),
-        )
+        .icon(key_and_picture(caps, shown.picture))
         .muted(shown.key.is_empty() && !armed)
         .selected(editor.is_some_and(|e| e.shortcut_selected == Some(idx)))
         .active(ctx.active)
@@ -223,6 +302,9 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
     let Some(view) = ctx.keys.as_ref() else {
         return none();
     };
+    if let Some((plugin, its)) = view.plugin_key_picked() {
+        return plugin_key_props(plugin, its);
+    }
     let Some(idx) = view.editor.shortcut_selected else {
         return none();
     };
@@ -252,6 +334,14 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
             .spacing(8);
         out.push(Prop::Row(Setting::block(words, ask)));
     }
+    let plugins = match shown.key.as_str() {
+        "" => Vec::new(),
+        key => view.plugins_with(key),
+    };
+    if !plugins.is_empty() {
+        let plugins = plugins.join(", ");
+        out.push(prop_note(crate::tr!("cui", "key-plugin-too", plugins = plugins), false));
+    }
     if let Some(id) = &shown.command {
         out.extend(command_props(ctx, id, &|which, value, hint| {
             instant_field(ctx, which, value, hint)
@@ -278,6 +368,25 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
             true,
         ));
     }
+    out
+}
+
+/// A plugin's key: what it runs, to read only.
+fn plugin_key_props<'a>(plugin: &PluginKeys, its: &PluginKey) -> Vec<Prop<'a>> {
+    let mut out = vec![
+        prop_head_edited(crate::tr!("cui", "shortcut-props"), None),
+        prop_row(crate::tr!("cui", "prop-keys"), pl::keycaps(&its.key)),
+        read_only(crate::tr!("cui", "prop-name"), &its.name),
+    ];
+    if !its.action.eq_ignore_ascii_case(&its.name) {
+        out.push(read_only(crate::tr!("cui", "prop-command"), &its.action));
+    }
+    if let Some(name) = &its.taken_by {
+        let words = crate::tr!("cui", "key-plugin-taken", name = name.clone());
+        out.push(prop_note(words, true));
+    }
+    let words = crate::tr!("cui", "keys-plugin-hint", plugin = plugin.name.clone());
+    out.push(prop_note(words, false));
     out
 }
 

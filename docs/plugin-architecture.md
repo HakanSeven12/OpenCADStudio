@@ -316,8 +316,9 @@ xdata_apps = []
 A key that is already in the key table (the `SHORTCUTS` command) keeps what it does
 there. That covers plain F1 to F12 and Shift+F12, which OCS uses itself, and every
 key the user has assigned. Two plugins can therefore use the same key, and the tab
-that is shown decides which of them gets it. Hosts that do not know the section
-ignore it.
+that is shown decides which of them gets it. The **Keyboard shortcuts** page lists
+them under **Plugins**, by the names of their ribbon buttons. Hosts that do not know
+the section ignore it.
 
 (API v4 to v13 plugins also declare `rustc_version` and `acadrust_source`,
 filled at release-build time.)

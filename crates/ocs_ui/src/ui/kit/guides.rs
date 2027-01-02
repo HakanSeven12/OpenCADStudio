@@ -118,12 +118,16 @@ impl Guides {
     }
 
     /// Up or Down in a keyed tree: the row after the picked one (`forward`)
-    /// or before it that can be pressed, with its place and the number of
+    /// or before it that a press `picks`, with its place and the number of
     /// rows; with none picked, the first. `None` past either end.
-    pub fn step(&self, forward: bool) -> Option<(Message, usize, usize)> {
+    pub fn step(
+        &self,
+        forward: bool,
+        picks: impl Fn(&Message) -> bool,
+    ) -> Option<(Message, usize, usize)> {
         let lines = self.0.borrow();
         let count = lines.presses.len();
-        let pressable = |i: &usize| lines.presses[*i].is_some();
+        let pressable = |i: &usize| lines.presses[*i].as_ref().is_some_and(&picks);
         let to = match lines.picked {
             None => (0..count).find(pressable),
             Some(at) if forward => (at + 1..count).find(pressable),
@@ -245,14 +249,16 @@ mod tests {
         guides.skip(1, false, || None);
         guides.skip(2, false, || Some(press(3)));
         let name = |step: Option<(Message, usize, usize)>| step.map(|(_, at, count)| (at, count));
-        assert_eq!(name(guides.step(true)), Some((3, 4)));
-        assert_eq!(name(guides.step(false)), Some((0, 4)));
+        let any = |_: &Message| true;
+        assert_eq!(name(guides.step(true, any)), Some((3, 4)));
+        assert_eq!(name(guides.step(false, any)), Some((0, 4)));
+        assert_eq!(name(guides.step(true, |_| false)), None, "one that picks nothing");
         let fresh = Guides::keyed(|m| m);
         fresh.add(0, false, None.as_ref());
         fresh.add(0, false, Some(&press(1)));
-        assert_eq!(name(fresh.step(true)), Some((1, 2)));
+        assert_eq!(name(fresh.step(true, any)), Some((1, 2)));
         let last = Guides::keyed(|m| m);
         last.add(0, true, Some(&press(0)));
-        assert!(last.step(true).is_none() && last.step(false).is_none());
+        assert!(last.step(true, any).is_none() && last.step(false, any).is_none());
     }
 }

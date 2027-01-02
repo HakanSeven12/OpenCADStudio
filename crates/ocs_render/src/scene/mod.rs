@@ -122,6 +122,8 @@ mod layer_visibility_block_cache_tests;
 #[cfg(test)]
 mod layer_visibility_block_editor_tests;
 #[cfg(test)]
+mod layer_walk_display_tests;
+#[cfg(test)]
 mod layout_plot_settings_cache_tests;
 #[cfg(test)]
 mod ole_frame_plot_tests;
@@ -578,6 +580,8 @@ struct PaperViewportCache {
 
 struct PaperSheetRenderCache {
     epoch: u64,
+    /// Signature of the layer walk the sheet is shown through.
+    layer_walk: u64,
     layout: String,
     selected: u64,
     paper_bg: [f32; 4],

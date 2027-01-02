@@ -322,7 +322,7 @@ impl Scene {
     /// own solid or a section changed), and the caller rebuilds.
     fn patch_mesh_models(
         &self,
-        key: &(Handle, String),
+        key: &super::state::FillKey,
         target_block: Handle,
         scale: Option<Handle>,
     ) -> Option<Arc<MeshList>> {
@@ -407,6 +407,7 @@ impl Scene {
             } else {
                 self.session.current_layout.clone()
             },
+            self.view_walk_sig(target_block),
         );
         {
             let reuse = {

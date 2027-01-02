@@ -35,7 +35,7 @@ fn a_reseed_patches_an_idle_model_list_but_cannot_hide_a_new_image() {
     scene.patch_reseed_images(&[h]);
     {
         let cache = scene.caches.image_cache.borrow();
-        let (stamp, list) = &cache[&model];
+        let (stamp, list) = &cache[&(model, 0)];
         assert_eq!(*stamp, scene.epochs.geometry_epoch);
         assert!(Arc::ptr_eq(&list[0].pixels, &fresh));
         assert!(!Arc::ptr_eq(&original[0].pixels, &fresh));

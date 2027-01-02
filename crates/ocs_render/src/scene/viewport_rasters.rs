@@ -224,7 +224,8 @@ impl Scene {
         // depth checks as base_images_arc, without gathering a missing list.
         // The splice still rejects clones it cannot place.
         let model = self.model_space_block_handle();
-        if let Some((stamp, _)) = self.caches.image_cache.borrow_mut().get_mut(&model) {
+        let key = (model, self.view_walk_sig(model));
+        if let Some((stamp, _)) = self.caches.image_cache.borrow_mut().get_mut(&key) {
             if *stamp < self.epochs.geometry_epoch
                 && self.category_cache_valid(*stamp, super::CACHE_CATEGORY_IMAGE, |h| {
                     self.affects_image_cache(h)

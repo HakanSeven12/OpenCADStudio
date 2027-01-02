@@ -356,6 +356,12 @@ impl<'s> PatchView<'s> {
             scene.apply_refedit_fade(&mut faded, self.spec.bg);
             runs.insert(h, faded);
         }
+        // After the memo took its copies: those serve views without a walk.
+        if let Some(walk) = self.layer_walk {
+            for run in runs.values_mut() {
+                *run = scene.without_walked_out_members(std::mem::take(run), walk);
+            }
+        }
         let tessellated = memo_updates.len();
         scene.tessellation.resident_patch_tessellated
             .set(scene.tessellation.resident_patch_tessellated.get() + tessellated as u64);

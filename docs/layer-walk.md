@@ -29,6 +29,10 @@ This is the mechanism the spec asked for and the renderer supports:
 - the override is per space. Model space, a layout sheet and an entered model
   viewport each have their own key, and only one space is ever walked — the
   pallet follows the user between them instead of hiding a drawing they left;
+- block definitions are shared by every space, so the lines a reference draws on
+  a walked-out layer are filtered out of the walked space afterwards
+  (`Scene::without_walked_out_members`), and every list of fills, text, masks,
+  images and meshes kept between frames is keyed by the walk;
 - a walk that shows every layer installs no override at all, so a freshly
   opened pallet is a genuine no-op rather than a full-size set.
 

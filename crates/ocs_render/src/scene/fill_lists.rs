@@ -180,7 +180,7 @@ impl Scene {
     /// fill or an unknown reference changed), and the caller rebuilds.
     fn patch_hatch_models(
         &self,
-        key: &(Handle, String),
+        key: &super::state::FillKey,
         target_block: Handle,
         scale: Option<Handle>,
         sel_sig: u64,
@@ -377,6 +377,7 @@ impl Scene {
             } else {
                 self.session.current_layout.clone()
             },
+            self.view_walk_sig(target_block),
         );
         {
             let reuse = {
@@ -575,7 +576,12 @@ impl Scene {
         } else {
             self.session.paper_annotation_scale_handle()
         };
-        let key = (target_block, self.session.current_layout.clone(), self.paper_mask_sig(target_block, scale));
+        let view = (
+            target_block,
+            self.session.current_layout.clone(),
+            self.view_walk_sig(target_block),
+        );
+        let key = (view, self.paper_mask_sig(target_block, scale));
         {
             let reuse = {
                 let cache = self.caches.wipeout_cache.borrow();

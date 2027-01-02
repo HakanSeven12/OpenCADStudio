@@ -42,7 +42,7 @@ impl Scene {
         source_key: u64,
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<TextSet> {
-        self.gather_shown_text_verts(wires, wire_content_id, source_key, None, depth_map)
+        self.gather_shown_text_verts(wires, wire_content_id, source_key, 0, None, depth_map)
     }
 
     /// The text sets a frame gathers: the shared base's, those of the views
@@ -54,12 +54,15 @@ impl Scene {
     }
 
     /// [`Self::gather_text_verts`] without the glyphs of the `hidden`
-    /// objects (keyed apart by the caller).
+    /// objects (keyed apart by the caller). `layers` is the signature of what
+    /// hides layers in the view: that takes wires out of the set without
+    /// changing any text, so glyphs gathered under another one do not hold.
     pub(in crate::scene) fn gather_shown_text_verts(
         &self,
         wires: &[WireModel],
         wire_content_id: u64,
         source_key: u64,
+        layers: u64,
         hidden: Option<&rustc_hash::FxHashSet<Handle>>,
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) -> std::sync::Arc<TextSet> {
@@ -68,6 +71,7 @@ impl Scene {
         // The glyphs bake draw depths: with every depth assigned anew
         // (HATCHTOBACK) the same wires draw other glyphs.
         let depths = self.draw_depth_generation();
+        let look = (depths, layers);
         let wire_content_id = wire_content_id ^ depths.rotate_left(40);
         let remember_content = |vertices: &Arc<TextSet>| {
             let mut cache = self.memos.sdf_text_cache.borrow_mut();
@@ -95,8 +99,8 @@ impl Scene {
             let reuse = {
                 let last = self.tessellation.last_sdf_text.borrow();
                 match last.get(&source_key) {
-                    Some((epoch, held_depths, arc))
-                        if *held_depths == depths
+                    Some((epoch, held_look, arc))
+                        if *held_look == look
                             && self.text_unchanged(*epoch)
                             && self.draw_ranks_stable(*epoch) =>
                     {
@@ -107,9 +111,10 @@ impl Scene {
             };
             if let Some(arc) = reuse {
                 remember_content(&arc);
-                self.tessellation.last_sdf_text
+                self.tessellation
+                    .last_sdf_text
                     .borrow_mut()
-                    .insert(source_key, (self.epochs.geometry_epoch, depths, arc.clone()));
+                    .insert(source_key, (self.epochs.geometry_epoch, look, arc.clone()));
                 return arc;
             }
         }
@@ -124,7 +129,10 @@ impl Scene {
             if last.len() > limit {
                 last.clear();
             }
-            last.insert(source_key, (self.epochs.geometry_epoch, depths, verts.clone()));
+            last.insert(
+                source_key,
+                (self.epochs.geometry_epoch, look, verts.clone()),
+            );
         }
         verts
     }

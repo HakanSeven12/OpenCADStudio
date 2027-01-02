@@ -241,6 +241,7 @@ impl Scene {
                             &base_wires,
                             content,
                             0x7000_0000_0000_0000 | (base.hidden_sig >> 4),
+                            0,
                             Some(hidden),
                             draw_depths,
                         )
@@ -248,7 +249,23 @@ impl Scene {
                     None => self.gather_text_verts(&base_wires, base.content_id, 0x5000_0000_0000_0000, draw_depths),
                 }
             }
-            None => self.gather_text_verts(&wires.all, wires.content_id, text_source_key, draw_depths),
+            None => {
+                let walk = if view.is_content_viewport() {
+                    self.render_space_layer_walk(self.model_space_block_handle(), Some(inst.handle))
+                } else {
+                    self.render_space_layer_walk(self.current_layout_block_handle(), None)
+                };
+                let layers = Self::layer_walk_sig(walk)
+                    ^ Self::frozen_layers_sig(&wires.vp_frozen).rotate_left(17);
+                self.gather_shown_text_verts(
+                    &wires.all,
+                    wires.content_id,
+                    text_source_key,
+                    layers,
+                    None,
+                    draw_depths,
+                )
+            }
         }
     }
 }

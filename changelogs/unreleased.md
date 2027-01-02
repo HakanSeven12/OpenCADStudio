@@ -271,6 +271,7 @@
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
+- **Alignments with other spirals:** a curve with a spiral on one side only is drawn, and `EDITALIGNMENTGEOMETRY` also moves the PIs of alignments whose spirals are Bloss, sinusoidal or another drawn shape, and keeps that shape.
 - **Corridors in other programs:** a drawing made with the civil tools of another program, with a corridor rebuilt here, opens there again; the record lacked a reference to the alignment. A corridor already saved is repaired when it is rebuilt and saved (hakanaktt/acadrust#2031).
 - **Ellipses that are tilted or only an arc:** zoom, selection and the extents of a new drawing use the part that is drawn. The box was that of a full circle, and flat (hakanaktt/acadrust#2035).
 - **Copying a dynamic block** keeps its parameters and actions when its definition also holds data of another program. If they can't be copied, the command line says so (#6504).

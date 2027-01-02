@@ -1,7 +1,7 @@
 //! What an edit of an alignment's or a profile's points gives the codec's
 //! writers.
 
-use document::classes::aec::civil::{AlignmentElementKind, ProfileForm, SpiralShape, VertexCurve, VerticalCurve};
+use document::classes::aec::civil::{AlignmentElementKind, ProfileForm, VertexCurve, VerticalCurve};
 use document::classes::ToolsetEntity;
 use document::types::Vector2;
 use ocs_corridor::Error;
@@ -49,6 +49,18 @@ pub fn with_pvi_at(profile: &ToolsetEntity, index: usize, to: Vector2) -> Result
     Ok((points, curves))
 }
 
+/// How many of an alignment's pieces `kind` solves into: a
+/// spiral-curve-spiral its arc and each spiral that has a length, every other
+/// element one.
+pub fn piece_count(kind: &AlignmentElementKind) -> usize {
+    match kind {
+        AlignmentElementKind::FreeSpiralCurveSpiral { spiral_in, spiral_out, .. } => {
+            1 + usize::from(*spiral_in > 0.0) + usize::from(*spiral_out > 0.0)
+        }
+        _ => 1,
+    }
+}
+
 /// The points an alignment's lines meet at, and what it does at each inner
 /// one, as the codec's rewrite takes them. `None` for one laid out in
 /// another way (arcs that hang from one another, spirals of their own).
@@ -89,9 +101,9 @@ pub fn alignment_points(alignment: &ToolsetEntity) -> Option<(Vec<Vector2>, Vec<
             AlignmentElementKind::FreeArc { radius } if fitted.is_none() && step > 0 => {
                 fitted = Some(VertexCurve::Arc(radius));
             }
-            // The rewrite lays its spirals out as clothoids.
-            AlignmentElementKind::FreeSpiralCurveSpiral { spiral_in, radius, spiral_out, shape: SpiralShape::Clothoid } if fitted.is_none() && step > 0 => {
-                fitted = Some(VertexCurve::SpiralCurveSpiral { spiral_in, radius, spiral_out });
+            // A shape the rewrite can't lay out is refused by it, with the reason.
+            AlignmentElementKind::FreeSpiralCurveSpiral { spiral_in, radius, spiral_out, shape } if fitted.is_none() && step > 0 => {
+                fitted = Some(VertexCurve::Transitions { spiral_in, radius, spiral_out, shape });
             }
             _ => return None,
         }
@@ -173,5 +185,24 @@ mod tests {
         let curves = [VertexCurve::Arc(40.0), VertexCurve::None];
         let road = add_alignment_with_curves(&mut doc, "Road", &points, &curves, None).unwrap();
         assert_eq!(alignment_points(&arch(&doc, road)), Some((points.to_vec(), curves.to_vec())));
+    }
+
+    /// Spirals of another shape than the clothoid, and on one side only, are
+    /// kept, and each element gets as many pieces as it solved into.
+    #[test]
+    fn an_alignment_keeps_the_shape_and_the_side_of_its_spirals() {
+        use document::classes::aec::civil::SpiralShape;
+        let points = [(0.0, 0.0), (400.0, 0.0), (750.0, 190.0)].map(|(x, y)| Vector2::new(x, y));
+        for shape in [SpiralShape::Clothoid, SpiralShape::Bloss] {
+            for (spiral_in, spiral_out) in [(60.0, 40.0), (60.0, 0.0), (0.0, 40.0)] {
+                let curves = [VertexCurve::Transitions { spiral_in, radius: 300.0, spiral_out, shape }];
+                let mut doc = CadDocument::new();
+                let road = add_alignment_with_curves(&mut doc, "Road", &points, &curves, None).unwrap();
+                let road = arch(&doc, road);
+                assert_eq!(alignment_points(&road), Some((points.to_vec(), curves.to_vec())));
+                let counted: usize = road.alignment_elements().unwrap().iter().map(|e| piece_count(&e.kind)).sum();
+                assert_eq!(counted, road.alignment_pieces().len(), "{shape:?} {spiral_in} {spiral_out}");
+            }
+        }
     }
 }

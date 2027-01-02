@@ -519,8 +519,7 @@ fn alignment_curves(a: &document::classes::ToolsetEntity) -> Option<Vec<(i16, f6
     let (mut used, mut from) = (0, 0.0);
     let mut at = elements.iter().find(|e| e.previous == 0);
     while let Some(e) = at {
-        // A spiral-curve-spiral solves into three pieces, every other element into one.
-        let n = if matches!(e.kind, c3d::AlignmentElementKind::FreeSpiralCurveSpiral { .. }) { 3 } else { 1 };
+        let n = crate::entities::civil_edit::piece_count(&e.kind);
         let own = pieces.get(used..used + n)?;
         used += n;
         let points: Vec<Vector2> = own.iter().flat_map(|(_, p)| p.iter().copied()).collect();

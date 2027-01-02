@@ -475,20 +475,12 @@ fn alignment_element_at_point(
     let elements = data.alignment_elements()?;
     let pieces = data.alignment_pieces();
     // Walk the chain in station order, giving each element the pieces it
-    // solved into (a spiral-curve-spiral solves into three, every other
-    // element into one).
+    // solved into.
     let mut best: Option<(f64, u32)> = None;
     let mut used = 0usize;
     let mut at = elements.iter().find(|e| e.previous == 0);
     while let Some(element) = at {
-        let n = if matches!(
-            element.kind,
-            c3d::AlignmentElementKind::FreeSpiralCurveSpiral { .. }
-        ) {
-            3
-        } else {
-            1
-        };
+        let n = crate::entities::civil_edit::piece_count(&element.kind);
         let own = pieces.get(used..used + n)?;
         used += n;
         let slot = elements

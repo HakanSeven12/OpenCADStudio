@@ -1593,6 +1593,35 @@ pub enum StreamState {
     },
 }
 
+/// Whether `token` starts one of the commands the stream draws itself.
+fn starts_stream(token: &str) -> bool {
+    let verb = token.trim().trim_start_matches(['_', '.']).to_ascii_uppercase();
+    matches!(verb.as_str(), "LINE" | "CIRCLE" | "POINT" | "RECTANG" | "RECTANGLE")
+}
+
+/// The command line words that bring the program to where `state` stands. The
+/// segments a LINE has drawn stay, so it goes on from its last point.
+// ponytail: "C" after such a pause closes to that point, not to the first one.
+fn stream_so_far(state: &StreamState) -> Vec<String> {
+    let at = |p: &[f64; 3]| format!("{},{},{}", p[0], p[1], p[2]);
+    let (verb, rest) = match state {
+        StreamState::Line { points } => ("_.LINE", points.last().map(at).into_iter().collect()),
+        StreamState::Circle { center } => ("_.CIRCLE", center.as_ref().map(at).into_iter().collect()),
+        StreamState::Point => ("_.POINT", Vec::new()),
+        StreamState::Rectang { fillet, first_corner, awaiting_fillet } => {
+            let mut rest = Vec::new();
+            if *awaiting_fillet {
+                rest.push("_F".to_string());
+            } else if *fillet > 0.0 {
+                rest.extend(["_F".to_string(), fillet.to_string()]);
+            }
+            rest.extend(first_corner.as_ref().map(at));
+            ("_.RECTANG", rest)
+        }
+    };
+    std::iter::once(verb.to_string()).chain(rest).collect()
+}
+
 /// OpenCAD Studio native bridge for OpenCAD LISP
 pub struct OpenCadRustBridge {
     pub executed_commands: Vec<String>,
@@ -6169,7 +6198,7 @@ impl CadBridge for OpenCadRustBridge {
     fn execute_command_args(&mut self, args: &[String]) -> Result<(), String> {
         self.flush_host_dirty_now();
         self.invalidate_ent_next_cache();
-        let Some((norm_args, prev_active)) = self.normalize_and_track_command(args) else {
+        let Some((mut norm_args, prev_active)) = self.normalize_and_track_command(args) else {
             self.executed_commands.push(args.join(" "));
             return Ok(());
         };
@@ -6192,9 +6221,17 @@ impl CadBridge for OpenCadRustBridge {
         }
 
         if let Some(bridge) = active_interactive() {
-            let token_strs: Vec<&str> = norm_args.iter().map(|s| s.as_str()).collect();
-            if self.process_stream_tokens(&token_strs) {
-                return Ok(());
+            if norm_args.iter().any(|t| is_pause_token(t)) {
+                // A pause needs the user, and the stream has no prompt of its
+                // own: the program runs the command from where it stands.
+                if let Some(state) = self.stream_state.take().filter(|_| !starts_stream(&norm_args[0])) {
+                    norm_args.splice(0..0, stream_so_far(&state));
+                }
+            } else {
+                let token_strs: Vec<&str> = norm_args.iter().map(|s| s.as_str()).collect();
+                if self.process_stream_tokens(&token_strs) {
+                    return Ok(());
+                }
             }
             // The command runs now, on the drawing as the routine left it,
             // and the routine goes on after it (#5215). Inside a dialog it
@@ -13894,6 +13931,17 @@ mod tests {
         assert!(pauseline_cmd.is_some(), "Should have recorded executed command: {:?}", executed);
         let cmd_str = pauseline_cmd.unwrap();
         assert!(cmd_str.ends_with("ENTER"), "Command must end with explicit ENTER token for OpenCADStudio to finish pause, got: {}", cmd_str);
+    }
+
+    #[test]
+    fn a_streamed_command_reaches_the_program_where_it_stands() {
+        use super::{starts_stream, stream_so_far, StreamState};
+        let line = StreamState::Line { points: vec![[0.0; 3], [1.5, 2.0, 0.0]] };
+        assert_eq!(stream_so_far(&line), ["_.LINE", "1.5,2,0"]);
+        assert_eq!(stream_so_far(&StreamState::Circle { center: None }), ["_.CIRCLE"]);
+        let corner = StreamState::Rectang { fillet: 2.0, first_corner: Some([1.0; 3]), awaiting_fillet: false };
+        assert_eq!(stream_so_far(&corner), ["_.RECTANG", "_F", "2", "1,1,1"]);
+        assert!(starts_stream("_.line") && !starts_stream("\\"));
     }
 
     #[test]

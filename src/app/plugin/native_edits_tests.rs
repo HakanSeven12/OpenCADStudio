@@ -210,7 +210,8 @@ fn a_plot_waits_for_the_plugins_that_asked_for_it() {
     ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_plot": true})).unwrap();
     assert!(warns(&mut app, "late.svg"), "plotted all the same, and said so");
     assert_eq!(told(), 1, "the plugin heard that a plot waited for it");
-    let far = version(&app) + 100;
+    // Every test of the process counts on the same number: far enough for all.
+    let far = version(&app) + 1_000_000_000;
     ask(&mut app, OP_DRAWING_DRAWN, json!({"version": far})).unwrap();
     assert!(!warns(&mut app, "done.svg"));
     assert_eq!(told(), 0);

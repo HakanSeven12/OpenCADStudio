@@ -1823,6 +1823,18 @@ impl HostApi for V4PluginHostApi {
         )
     }
 
+    fn set_selection_properties_layout(
+        &mut self,
+        tab_id: u64,
+        revision: u64,
+        layout: crate::host::SelectionPropertiesLayout,
+    ) -> bool {
+        matches!(
+            self.request(PluginRequest::SetSelectionPropertiesLayout { tab_id, revision, layout }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
     fn entity_bounds(&self, entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
         match self.request(PluginRequest::EntityBounds {
             entity: Box::new(entity.clone()),

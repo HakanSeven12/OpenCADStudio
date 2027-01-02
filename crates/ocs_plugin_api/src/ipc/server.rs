@@ -564,6 +564,15 @@ pub fn handle_plugin_request(
                 plugin_id, tab_id, revision, sections,
             )
         }),
+        SetSelectionPropertiesLayout {
+            tab_id,
+            revision,
+            layout,
+        } => PluginResponse::Bool(if plugin_id.is_empty() {
+            host.set_selection_properties_layout(tab_id, revision, layout)
+        } else {
+            host.set_selection_properties_layout_for_plugin(plugin_id, tab_id, revision, layout)
+        }),
         SetMapSources { tab_id, sources } => {
             PluginResponse::Bool(host.set_map_sources_for_plugin(plugin_id, tab_id, sources))
         }

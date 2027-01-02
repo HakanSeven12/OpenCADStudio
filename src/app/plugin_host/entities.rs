@@ -774,6 +774,36 @@ impl<'a> HostSession<'a> {
         true
     }
 
+    /// Keep where `plugin_id` wants its Properties rows for the selection it
+    /// was told about as `revision`, and show them there (API v122). See
+    /// `HostApi::set_selection_properties_layout` for what is refused.
+    pub fn set_selection_properties_layout_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        layout: ocs_plugin_api::host::SelectionPropertiesLayout,
+    ) -> bool {
+        use ocs_plugin_api::host::{MAX_SELECTION_PROPERTY_ROWS, MAX_SELECTION_PROPERTY_TEXT};
+        let Some(tab) = self.app.tabs.iter().position(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        let selected: rustc_hash::FxHashSet<Handle> =
+            self.app.tabs[tab].scene.selected_handles_in_order().into_iter().collect();
+        if revision != self.app.selection_revision(tab_id)
+            || selected.is_empty()
+            || !layout.covered_attributes.iter().all(|(handle, tags)| {
+                selected.contains(handle)
+                    && tags.len() <= MAX_SELECTION_PROPERTY_ROWS
+                    && tags.iter().all(|tag| tag.len() <= MAX_SELECTION_PROPERTY_TEXT)
+            })
+        {
+            return false;
+        }
+        self.keep_selection_properties(plugin_id, tab, revision, |given| given.layout = layout);
+        true
+    }
+
     /// Store what `plugin_id` gives for the selection of tab `tab` as
     /// `revision`, the rest of what it gave for that same selection kept,
     /// and show it.
@@ -796,6 +826,7 @@ impl<'a> HostSession<'a> {
                 fingerprint,
                 sections: Vec::new(),
                 editable: Vec::new(),
+                layout: Default::default(),
             });
         if given.revision != revision || given.fingerprint != fingerprint {
             *given = crate::app::PluginSelectionProperties {
@@ -803,6 +834,7 @@ impl<'a> HostSession<'a> {
                 fingerprint,
                 sections: Vec::new(),
                 editable: Vec::new(),
+                layout: Default::default(),
             };
         }
         set(given);

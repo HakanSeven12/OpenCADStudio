@@ -804,7 +804,8 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// Toggle an entire Properties-panel section, keyed by its title.
+    /// Toggle an entire Properties-panel section, keyed by
+    /// `PropertiesPanel::fold_key`.
     fn on_prop_section_toggle(&mut self, title: String) -> Task<Message> {
         let sections = &mut self.collapsed_property_sections;
         if !sections.remove(&title) {

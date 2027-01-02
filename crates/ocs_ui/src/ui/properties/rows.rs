@@ -190,12 +190,12 @@ pub(super) fn prop_text_value(prop: &crate::scene::model::object::Property) -> S
 /// The collapsed summary row of a coordinate group. The expand arrow leads
 /// the label cell (clicking the cell toggles); the value cell is the same
 /// read-only selectable field every other read-only row uses.
-pub(super) fn render_group_row(
+pub(super) fn render_group_row<'a>(
     base: &str,
     key: String,
     expanded: bool,
     joined: String,
-) -> Element<'_, Message> {
+) -> Element<'a, Message> {
     let toggle = Message::Prop(PropMsg::GroupToggle(key));
     let name = button(
         row![

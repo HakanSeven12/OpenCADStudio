@@ -4073,6 +4073,60 @@ pub trait HostApi {
     fn entity_bounds(&self, _entity: &EntityType) -> Result<Option<([f64; 3], [f64; 3])>, String> {
         Err("entity_bounds is not supported by this host".to_owned())
     }
+
+    /// Say where the plugin's sections stand in the Properties palette and
+    /// which attribute rows they make needless, for the selection of the
+    /// drawing `tab_id` (API v122, additive; appended at the ABI tail). It
+    /// lives as long as the rows of [`Self::set_selection_properties`] and
+    /// [`Self::set_editable_selection_properties`], comes before or after
+    /// them, and does nothing while the plugin shows none. Calling again
+    /// replaces it. `false` when refused: for an older `revision`, nothing
+    /// selected, an object that is not selected, more than
+    /// [`MAX_SELECTION_PROPERTY_ROWS`] tags for one object or a tag over
+    /// [`MAX_SELECTION_PROPERTY_TEXT`] bytes.
+    fn set_selection_properties_layout(
+        &mut self,
+        _tab_id: u64,
+        _revision: u64,
+        _layout: SelectionPropertiesLayout,
+    ) -> bool {
+        false
+    }
+
+    /// [`Self::set_selection_properties_layout`] for the transport's
+    /// authenticated `plugin_id`.
+    fn set_selection_properties_layout_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        layout: SelectionPropertiesLayout,
+    ) -> bool {
+        self.set_selection_properties_layout(tab_id, revision, layout)
+    }
+}
+
+/// Where a plugin's sections stand in the Properties palette
+/// ([`SelectionPropertiesLayout`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SectionPlacement {
+    /// Under the rows of the selected objects.
+    #[default]
+    End,
+    /// Above them. Several plugins follow each other by plugin id.
+    Top,
+}
+
+/// How a plugin's sections stand among the other rows of the Properties
+/// palette ([`HostApi::set_selection_properties_layout`], API v122).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectionPropertiesLayout {
+    pub placement: SectionPlacement,
+    /// For a selected object, the tags of the attributes the plugin shows in
+    /// a section of its own. The palette folds those rows of the block away
+    /// under one line that opens them again, where every object shown has
+    /// the tag listed.
+    pub covered_attributes: Vec<(Handle, Vec<String>)>,
 }
 
 /// The most rows one plugin may show for a selection

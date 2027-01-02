@@ -639,8 +639,8 @@ in the drawing. The host does not ask, so a click never waits for a plugin:
    `host.set_selection_properties(tab_id, revision, sections)` with
    `PropertySection { title, rows: Vec<PropertyRow { label, value }> }`.
 
-The sections stand at the end of the Properties palette, read-only, until the
-selection changes. A call with an older `revision` returns `false`, so a late
+The sections stand at the end of the Properties palette (API v122 can put them
+at the top), read-only, until the selection changes. A call with an older `revision` returns `false`, so a late
 answer never lands on another object. They stay when a selected object is
 edited: a plugin that shows a value of the geometry sends its rows again. At
 most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
@@ -679,6 +679,37 @@ that is not selected, an empty or repeated section or row id, more than 200
 rows or a text over 4096 bytes. The read-only rows of v86 stay as they are;
 both kinds go away when the selection changes or the plugin is unloaded, and
 none of it is saved with the drawing.
+
+### Where those rows stand (API v122)
+
+`host.set_selection_properties_layout(tab_id, revision, layout)` says how the
+plugin's sections, read-only and editable, stand among the other rows:
+
+```rust
+SelectionPropertiesLayout {
+    placement: SectionPlacement::Top,
+    covered_attributes: vec![(mark, vec!["NUMBER".into(), "REMARK".into()])],
+}
+```
+
+- `placement`: `End` (as without the call) or `Top`, above *General*. Several
+  plugins at the top follow each other by plugin id.
+- `covered_attributes`: for a selected object, a block reference or a
+  multileader with block content, the tags of the attributes the plugin shows
+  in a section of its own. The palette puts those rows of the block under one
+  *Show All* line that names them and opens them again. A tag counts where every
+  object shown lists it; case does not matter. Nothing is written to the
+  drawing, and Quick Properties and other programs see the attributes as before.
+
+It comes before or after the rows, for the same `revision`, lasts as long as
+they do, and does nothing while the plugin shows no rows. The call returns
+`false` for an older `revision`, nothing selected, an object that is not
+selected, more than 200 tags for one object or a tag over 4096 bytes. A plugin
+that sends it declares `api_version = 122`.
+
+The palette remembers a section the user folded after a restart too: an
+editable one by the plugin's id and the section's `id`, a read-only one by its
+title, and the attributes of all blocks together.
 
 ### Raised only to be seen in 3D (API v112)
 

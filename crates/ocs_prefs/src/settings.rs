@@ -1062,6 +1062,9 @@ pub struct UserSettings {
     /// Blocks palette: the recent list (newest first, BLOCKMRULIST long).
     #[serde(default)]
     pub block_recent: Vec<PaletteBlockRef>,
+    /// The folded sections of Properties (`PropertiesPanel::fold_key`).
+    #[serde(default)]
+    pub collapsed_property_sections: Vec<String>,
     /// Blocks palette: favorites, kept locally.
     #[serde(default)]
     pub block_favorites: Vec<PaletteBlockRef>,
@@ -1531,6 +1534,7 @@ impl Default for UserSettings {
             block_mru: Vec::new(),
             block_freq: std::collections::HashMap::new(),
             block_recent: Vec::new(),
+            collapsed_property_sections: Vec::new(),
             block_favorites: Vec::new(),
             block_libraries: Vec::new(),
             xref_attach: None,

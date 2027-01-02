@@ -716,6 +716,10 @@ fn property_calls() -> Vec<Exchange> {
             rows: vec![PropertyRow { label: "Material".into(), value: "PVC".into() }],
         }]
     };
+    let layout = || crate::host::SelectionPropertiesLayout {
+        placement: crate::host::SectionPlacement::Top,
+        covered_attributes: vec![(Handle::new(0x30), vec!["NUMBER".into()])],
+    };
     let editable = || {
         vec![EditablePropertySection {
             id: "pipe".into(),
@@ -812,6 +816,13 @@ fn property_calls() -> Vec<Exchange> {
         falls_back(
             move |host| host.set_editable_selection_properties(3, 7, editable()),
             Ask::SetEditableSelectionProperties { tab_id: 3, revision: 7, sections: editable() },
+            Say::Bool(true),
+            true,
+            false,
+        ),
+        falls_back(
+            move |host| host.set_selection_properties_layout(3, 7, layout()),
+            Ask::SetSelectionPropertiesLayout { tab_id: 3, revision: 7, layout: layout() },
             Say::Bool(true),
             true,
             false,

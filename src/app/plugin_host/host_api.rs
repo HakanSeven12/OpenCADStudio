@@ -358,6 +358,15 @@ impl HostApi for HostSession<'_> {
     ) -> bool {
         self.set_editable_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
     }
+    fn set_selection_properties_layout_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        revision: u64,
+        layout: ocs_plugin_api::host::SelectionPropertiesLayout,
+    ) -> bool {
+        self.set_selection_properties_layout_for_plugin(plugin_id, tab_id, revision, layout)
+    }
     fn set_map_sources_for_plugin(
         &mut self,
         plugin_id: &str,

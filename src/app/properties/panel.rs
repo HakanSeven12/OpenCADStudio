@@ -1579,7 +1579,7 @@ fn keep_open_lists(
     let keeps_picker = old_panel.open_block_picker.is_some_and(|(open, _)| {
         same_selection
             && new_panel.sections.iter().any(|section| {
-                !new_panel.collapsed_sections.contains(&section.title)
+                !new_panel.is_folded(section)
                     && section.props.iter().any(|property| {
                         matches!(
                             &property.value,
@@ -1597,7 +1597,7 @@ fn keep_open_lists(
     let keeps_choice = old_panel.open_choice.is_some_and(|(open, _)| {
         same_selection
             && new_panel.sections.iter().any(|section| {
-                !new_panel.collapsed_sections.contains(&section.title)
+                !new_panel.is_folded(section)
                     && section.props.iter().any(|property| {
                         property.field == open
                             && matches!(

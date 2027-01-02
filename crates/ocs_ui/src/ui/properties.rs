@@ -47,6 +47,20 @@ pub const VIEW_TEMPLATE_EXCEPTIONS: &str = "vp_template_exceptions";
 /// The field of every row a plugin gives for the selection to edit
 /// (API v88); `FieldKey::PluginEdit` and `open_plugin_choice` tell them apart.
 pub const PLUGIN_EDIT_FIELD: &str = "plugin_selection_edit";
+/// The field of the read-only rows plugins give for the selection (API v86).
+pub const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
+/// What the attribute sections of all blocks are folded by.
+const BLOCK_ATTRIBUTES_FOLD_KEY: &str = "Block:";
+/// In `expanded_groups` while the attributes a plugin shows itself are listed.
+const COVERED_GROUP_KEY: &str = "plugin/covered-attributes";
+
+/// Whether a plugin gave `section` for the selection.
+pub fn is_plugin_section(section: &PropSection) -> bool {
+    section
+        .props
+        .first()
+        .is_some_and(|row| row.field == PLUGIN_SELECTION_FIELD || row.field == PLUGIN_EDIT_FIELD)
+}
 
 // ── Linetype item (name + ASCII art for combo_box) ───────────────────────
 
@@ -485,6 +499,12 @@ pub struct PropertiesPanel {
     /// app-wide preference, allowing every open document panel to share it.
     /// Empty by default, meaning every section is initially shown.
     pub collapsed_sections: HashSet<String>,
+    /// What the folded editable sections of plugins are remembered by, by
+    /// the title they show: the title says how many objects it stands for.
+    pub plugin_fold_keys: HashMap<String, String>,
+    /// Tags, in capitals, of the block attributes a plugin shows in a
+    /// section of its own (API v122): their rows wait under one line.
+    pub covered_attributes: HashSet<String>,
     /// The editable-dropdown row (block Name, Transparency) whose option list
     /// is open, by field.
     pub edit_choice_open: Option<&'static str>,
@@ -562,6 +582,8 @@ impl Default for PropertiesPanel {
             prop_vertex_indicator_active: false,
             expanded_groups: HashSet::default(),
             collapsed_sections: HashSet::default(),
+            plugin_fold_keys: HashMap::default(),
+            covered_attributes: HashSet::default(),
             edit_choice_open: None,
             open_block_picker: None,
             open_choice: None,
@@ -609,7 +631,40 @@ impl PropertiesPanel {
     /// on screen, so a collapsed section or coordinate group is skipped as
     /// `render_section` skips it.
     pub fn tab_order(&self) -> Vec<FieldKey> {
-        self.tab_order_of(|section| !self.collapsed_sections.contains(&section.title), |_| true)
+        self.tab_order_of(|section| !self.is_folded(section), |prop| self.is_listed(prop))
+    }
+
+    /// What a folded `section` is remembered by: the title, but one key for
+    /// the attributes of every block, and the plugin's own id for its section.
+    pub fn fold_key(&self, section: &PropSection) -> String {
+        if matches!(section.props.first().map(|row| &row.value), Some(PropValue::AttrText { .. })) {
+            return BLOCK_ATTRIBUTES_FOLD_KEY.to_owned();
+        }
+        self.plugin_fold_keys
+            .get(&section.title)
+            .filter(|_| is_plugin_section(section))
+            .unwrap_or(&section.title)
+            .clone()
+    }
+
+    /// Whether the user folded `section`.
+    pub fn is_folded(&self, section: &PropSection) -> bool {
+        !self.collapsed_sections.is_empty() && self.collapsed_sections.contains(&self.fold_key(section))
+    }
+
+    /// Whether a plugin shows this attribute in a section of its own.
+    fn is_covered(&self, prop: &crate::scene::model::object::Property) -> bool {
+        match &prop.value {
+            PropValue::AttrText { tag, .. } if !self.covered_attributes.is_empty() => {
+                self.covered_attributes.contains(&tag.to_uppercase())
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the palette lists the row now.
+    fn is_listed(&self, prop: &crate::scene::model::object::Property) -> bool {
+        !self.is_covered(prop) || self.expanded_groups.contains(COVERED_GROUP_KEY)
     }
 
     /// [`Self::tab_order`] of the sections and rows that are shown.
@@ -759,7 +814,7 @@ impl PropertiesPanel {
         let limit = (cells - values).floor().min(km::NAME_COL_MOST_W);
         let mut widest = km::NAME_COL_W;
         for section in &self.sections {
-            if self.collapsed_sections.contains(&section.title) {
+            if self.is_folded(section) {
                 continue;
             }
             for group in property_groups(section) {
@@ -767,6 +822,9 @@ impl PropertiesPanel {
                     return limit;
                 }
                 let prop = &group[0];
+                if !self.is_listed(prop) {
+                    continue;
+                }
                 let (name, extra) = match &prop.value {
                     PropValue::ParamRow { .. }
                     | PropValue::ParamAddRow
@@ -789,18 +847,31 @@ impl PropertiesPanel {
     }
 
     fn render_section<'a>(&'a self, section: &'a PropSection) -> Element<'a, Message> {
-        let collapsed = self.collapsed_sections.contains(&section.title);
+        let collapsed = self.is_folded(section);
         let hdr = crate::ui::kit::category_bar(
             section.title.clone(),
             collapsed,
-            Message::Prop(PropMsg::SectionToggle(section.title.clone())),
+            Message::Prop(PropMsg::SectionToggle(self.fold_key(section))),
         );
         let mut col = column![hdr].spacing(0);
         if collapsed {
             return col.into();
         }
 
-        for row in self.section_rows(section, &|_| true) {
+        // The rows a plugin shows itself: one line that opens them in place.
+        let covered: Vec<&str> =
+            section.props.iter().filter(|row| self.is_covered(row)).map(|row| row.label.as_str()).collect();
+        if !covered.is_empty() {
+            let label = t!("Show All");
+            self.building_row(&section.title, &label);
+            col = col.push(render_group_row(
+                &label,
+                COVERED_GROUP_KEY.to_owned(),
+                self.expanded_groups.contains(COVERED_GROUP_KEY),
+                covered.join(", "),
+            ));
+        }
+        for row in self.section_rows(section, &|row| self.is_listed(row)) {
             col = col.push(row);
         }
         col.into()
@@ -2212,7 +2283,8 @@ pub enum PropMsg {
     /// Toggle a collapsed coordinate group ("Position", "Scale", …) open or
     /// closed in the Properties panel, keyed `section:base`.
     GroupToggle(String),
-    /// Toggle an entire Properties-panel section, keyed by its title.
+    /// Toggle an entire Properties-panel section, keyed by
+    /// [`PropertiesPanel::fold_key`].
     SectionToggle(String),
     /// Select a Properties row by pressing its name, keyed `section/name`.
     RowSelect(String),

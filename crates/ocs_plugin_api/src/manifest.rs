@@ -705,8 +705,14 @@
 /// hidden on the Model tab alone, without a change to the drawing. Nothing is
 /// appended to the wire; an older host answers `InvalidRequest`.
 ///
+/// v122 appends `PluginRequest::SetSelectionPropertiesLayout` (request tag 87)
+/// with the `HostApi` default `set_selection_properties_layout` and the types
+/// `SelectionPropertiesLayout` and `SectionPlacement` (#6557): where a
+/// plugin's sections stand in Properties, and the attributes they show in
+/// place of the block's own rows. A plugin that sends it declares v122.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 121;
+pub const API_VERSION: u32 = 122;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

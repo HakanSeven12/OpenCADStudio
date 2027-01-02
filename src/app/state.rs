@@ -781,6 +781,8 @@ pub(super) struct PluginSelectionProperties {
     pub(super) sections: Vec<ocs_plugin_api::host::PropertySection>,
     /// Its editable rows (`HostApi::set_editable_selection_properties`).
     pub(super) editable: Vec<ocs_plugin_api::host::EditablePropertySection>,
+    /// Where they stand (`HostApi::set_selection_properties_layout`).
+    pub(super) layout: ocs_plugin_api::host::SelectionPropertiesLayout,
 }
 
 /// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.

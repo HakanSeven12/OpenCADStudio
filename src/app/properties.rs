@@ -133,9 +133,8 @@ fn view_frame_rows(
     .collect()
 }
 
-/// Marks the rows plugins give for the selection (API v86).
 #[cfg(not(target_arch = "wasm32"))]
-const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
+use crate::ui::properties::PLUGIN_SELECTION_FIELD;
 
 /// Joins plugin id, section id and row id into the key of an editable
 /// plugin row (API v88); refused inside the ids.
@@ -194,6 +193,45 @@ fn plugin_edit_section(
     crate::scene::model::object::PropSection { title, props }
 }
 
+/// A read-only section of a plugin (API v86) as the panel lists it.
+#[cfg(not(target_arch = "wasm32"))]
+fn plugin_read_only_section(
+    section: &ocs_plugin_api::host::PropertySection,
+) -> crate::scene::model::object::PropSection {
+    crate::scene::model::object::PropSection {
+        title: section.title.clone(),
+        props: section
+            .rows
+            .iter()
+            .map(|row| crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, row.value.as_str()))
+            .collect(),
+    }
+}
+
+/// The attribute tags, in capitals, that `given` names for every one of
+/// `handles`: a row of the panel stands for all of them.
+#[cfg(not(target_arch = "wasm32"))]
+fn covered_attributes<'a>(
+    handles: &[Handle],
+    given: impl Iterator<Item = &'a (Handle, Vec<String>)>,
+) -> rustc_hash::FxHashSet<String> {
+    let mut of: rustc_hash::FxHashMap<Handle, rustc_hash::FxHashSet<String>> = Default::default();
+    for (handle, tags) in given {
+        of.entry(*handle).or_default().extend(tags.iter().map(|tag| tag.to_uppercase()));
+    }
+    let Some((first, rest)) = handles.split_first() else {
+        return Default::default();
+    };
+    let mut covered = of.get(first).cloned().unwrap_or_default();
+    for handle in rest {
+        if covered.is_empty() {
+            break;
+        }
+        covered.retain(|tag| of.get(handle).is_some_and(|tags| tags.contains(tag)));
+    }
+    covered
+}
+
 impl super::DocumentTab {
     /// Tell the Properties panel which colour ByLayer stands for: read from
     /// the drawing at every draw, so it follows a layer's new colour.
@@ -218,8 +256,8 @@ impl super::DocumentTab {
 
 impl OpenCADStudio {
     /// Put the sections plugins gave for the current selection of tab `i`
-    /// (`HostApi::set_selection_properties`) at the end of its Properties
-    /// panel, in place of the ones shown there. The rest of the panel, and
+    /// (`HostApi::set_selection_properties`) at the end or the top of its
+    /// Properties panel, in place of the ones shown there. The rest of the panel, and
     /// an edit going on in it, stays as it is.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn show_plugin_selection_properties(&mut self, i: usize) {
@@ -237,30 +275,46 @@ impl OpenCADStudio {
                     && !self.plugin_ui.disabled_plugins.contains(plugin)
             })
             .collect::<Vec<_>>();
-        let read_only = shown.iter().flat_map(|(_, given)| &given.sections).map(|section| {
-            crate::scene::model::object::PropSection {
-                title: section.title.clone(),
-                props: section
-                    .rows
-                    .iter()
-                    .map(|row| {
-                        crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, row.value.as_str())
-                    })
-                    .collect(),
-            }
-        });
         let selected = self.tabs[i].scene.selected_handles_in_order().len();
-        let editable = shown.iter().flat_map(|((_, plugin), given)| {
-            given.editable.iter().map(move |section| plugin_edit_section(plugin, section, selected))
-        });
-        let shown: Vec<_> = read_only.chain(editable).collect();
+        let panel = &self.tabs[i].properties;
+        let handles = match panel.selected_handles() {
+            group if group.is_empty() => panel.source_handles.clone(),
+            group => group,
+        };
+        let covered = covered_attributes(
+            &handles,
+            shown
+                .iter()
+                .filter(|(_, given)| !(given.sections.is_empty() && given.editable.is_empty()))
+                .flat_map(|(_, given)| &given.layout.covered_attributes),
+        );
+        let mut fold_keys = rustc_hash::FxHashMap::default();
+        // At the top each plugin's sections stay together; at the end all
+        // read-only ones come first, then the editable ones.
+        let (mut top, mut end, mut end_editable) = (Vec::new(), Vec::new(), Vec::new());
+        for ((_, plugin), given) in &shown {
+            let read_only = given.sections.iter().map(plugin_read_only_section);
+            let editable = given.editable.iter().map(|section| {
+                let row = plugin_edit_section(plugin, section, selected);
+                let key = format!("{plugin}{PLUGIN_EDIT_KEY_SEPARATOR}{}", section.id);
+                fold_keys.insert(row.title.clone(), key);
+                row
+            });
+            match given.layout.placement {
+                ocs_plugin_api::host::SectionPlacement::Top => top.extend(read_only.chain(editable)),
+                ocs_plugin_api::host::SectionPlacement::End => {
+                    end.extend(read_only);
+                    end_editable.extend(editable);
+                }
+            }
+        }
+        end.append(&mut end_editable);
         let panel = &mut self.tabs[i].properties;
-        panel.sections.retain(|section| {
-            section.props.first().is_none_or(|row| {
-                row.field != PLUGIN_SELECTION_FIELD && row.field != crate::ui::properties::PLUGIN_EDIT_FIELD
-            })
-        });
-        panel.sections.extend(shown);
+        panel.covered_attributes = covered;
+        panel.plugin_fold_keys = fold_keys;
+        panel.sections.retain(|section| !crate::ui::properties::is_plugin_section(section));
+        panel.sections.splice(0..0, top);
+        panel.sections.extend(end);
         // A click into one of these rows has to find its field, or what is
         // typed there is not applied when the field is left (#6509).
         panel.field_key_by_id = crate::ui::properties::build_field_key_map(&panel.sections);

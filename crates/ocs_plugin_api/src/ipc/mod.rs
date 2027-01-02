@@ -810,6 +810,26 @@ mod tests {
     }
 
     #[test]
+    fn selection_properties_layout_request_tag_is_eighty_seven() {
+        use crate::host::{SectionPlacement, SelectionPropertiesLayout};
+        use crate::ipc::protocol::{Handle, PluginRequest};
+        let sent = SelectionPropertiesLayout {
+            placement: SectionPlacement::Top,
+            covered_attributes: vec![(Handle::new(0xA9), vec!["NUMBER".into()])],
+        };
+        let request =
+            PluginRequest::SetSelectionPropertiesLayout { tab_id: 3, revision: 7, layout: sent.clone() };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 87);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetSelectionPropertiesLayout { tab_id: 3, revision: 7, layout } => {
+                assert_eq!(layout, sent);
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn live_map_wire_tags_are_pinned() {
         use crate::host::HostNotification;
         use crate::ipc::protocol::PluginRequest;

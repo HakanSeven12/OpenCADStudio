@@ -507,6 +507,91 @@ fn a_plugin_shows_rows_in_properties_for_the_selection_it_was_told_about() {
     assert!(!give(&mut app, "acme", none, rows("0.42")), "nothing is selected");
 }
 
+/// A plugin puts its sections above General and names the attributes it shows
+/// itself; folded sections come back after a restart (API v122, #6557).
+#[test]
+fn a_plugin_says_where_its_rows_stand_and_which_attributes_they_cover() {
+    use crate::app::Message;
+    use crate::ui::properties::PropMsg;
+    use ocs_plugin_api::host::{PropertyRow, PropertySection, SectionPlacement, SelectionPropertiesLayout};
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let tab_id = app.tabs[0].id;
+    let mut mark = |block: &str| {
+        let mut insert = document::entities::Insert::new(block, document::types::Vector3::new(0.0, 0.0, 0.0));
+        for tag in ["NUMBER", "REMARK"] {
+            insert.attributes.push(document::entities::AttributeEntity::new(tag.into(), "1".into()));
+        }
+        app.tabs[0].scene.add_entity(EntityType::Insert(Box::new(insert)))
+    };
+    let (a, b) = (mark("A"), mark("A"));
+    let select = |app: &mut OpenCADStudio, handles: &[Handle]| {
+        app.tabs[0].scene.replace_selection_exact(handles);
+        app.refresh_properties();
+        app.notify_plugins_selection_changed();
+        app.selection_revision(tab_id)
+    };
+    let give = |app: &mut OpenCADStudio, plugin: &str, revision| {
+        let sections = vec![PropertySection {
+            title: format!("Position {plugin}"),
+            rows: vec![PropertyRow { label: "Number".into(), value: "1".into() }],
+        }];
+        HostSession::new(app, 0).set_selection_properties_for_plugin(plugin, tab_id, revision, sections)
+    };
+    let place = |app: &mut OpenCADStudio, plugin: &str, revision, covered_attributes| {
+        let layout = SelectionPropertiesLayout { placement: SectionPlacement::Top, covered_attributes };
+        HostSession::new(app, 0).set_selection_properties_layout_for_plugin(plugin, tab_id, revision, layout)
+    };
+    let number = || vec!["number".to_string()];
+    let titles = |app: &OpenCADStudio| {
+        app.tabs[0].properties.sections.iter().map(|section| section.title.clone()).collect::<Vec<_>>()
+    };
+    let covered = |app: &OpenCADStudio| {
+        let mut tags: Vec<_> = app.tabs[0].properties.covered_attributes.iter().cloned().collect();
+        tags.sort();
+        tags
+    };
+
+    let revision = select(&mut app, &[a]);
+    let plain = titles(&app);
+    assert!(!place(&mut app, "b", revision, vec![(b, number())]), "an object that is not selected");
+    assert!(place(&mut app, "b", revision, vec![(a, number())]));
+    assert!(covered(&app).is_empty(), "no section of its own, nothing to fold away");
+    assert!(give(&mut app, "b", revision) && give(&mut app, "a", revision) && give(&mut app, "c", revision));
+    assert!(place(&mut app, "a", revision, Vec::new()));
+    let mut expected = vec!["Position a".to_string(), "Position b".into()];
+    expected.extend(plain);
+    expected.push("Position c".into());
+    assert_eq!(titles(&app), expected);
+    assert_eq!(covered(&app), ["NUMBER"]);
+    app.refresh_properties();
+    assert_eq!(titles(&app), expected, "a rebuild keeps the order");
+    let tags_on_tab = |app: &OpenCADStudio| {
+        let panel = &app.tabs[0].properties;
+        let keys = panel.tab_order();
+        ["NUMBER", "REMARK"].map(|tag| keys.contains(&crate::ui::properties::FieldKey::Attr(tag.into(), 0)))
+    };
+    assert_eq!(tags_on_tab(&app), [false, true]);
+
+    let next = select(&mut app, &[a, b]);
+    assert!(!place(&mut app, "b", revision, Vec::new()), "too late");
+    assert!(covered(&app).is_empty());
+    assert!(give(&mut app, "b", next) && place(&mut app, "b", next, vec![(a, number())]));
+    assert!(covered(&app).is_empty(), "the row stands for both objects");
+    assert!(place(&mut app, "b", next, vec![(a, number()), (b, vec!["NUMBER".into(), "REMARK".into()])]));
+    assert_eq!(covered(&app), ["NUMBER"]);
+
+    // Folding the attributes of one block folds those of every block.
+    let block = app.tabs[0].properties.sections.iter().find(|s| s.title.ends_with(":A")).unwrap().clone();
+    let key = app.tabs[0].properties.fold_key(&block);
+    let _ = app.update(Message::Prop(PropMsg::SectionToggle(key.clone())));
+    let other = crate::scene::model::object::PropSection { title: "Block:B".into(), ..block };
+    assert!(app.tabs[0].properties.is_folded(&other));
+    let saved = app.current_settings();
+    assert_eq!(saved.collapsed_property_sections, [key]);
+}
+
 /// A plugin's editable rows show for the objects they stand for; an edit is
 /// checked against the row and the selection and goes to that plugin as one
 /// event for the changed row only (API v88, #5646).

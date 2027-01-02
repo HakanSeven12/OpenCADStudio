@@ -142,6 +142,7 @@ fn carries_codec_type(request: &PluginRequest) -> Option<&'static str> {
         | R::SetDrawOrder { .. }
         | R::SetSelectionProperties { .. }
         | R::SetEditableSelectionProperties { .. }
+        | R::SetSelectionPropertiesLayout { .. }
         | R::SetMapSources { .. }
         | R::AddMapTiles { .. } => return None,
     })

@@ -157,6 +157,11 @@ impl OpenCADStudio {
             command_line_font: self.command_line.font_family().to_owned(),
             command_line_font_size: self.command_line.font_size(),
             block_recent: self.block_dialogs.block_palette.recent.clone(),
+            collapsed_property_sections: {
+                let mut v: Vec<String> = self.collapsed_property_sections.iter().cloned().collect();
+                v.sort();
+                v
+            },
             block_favorites: self.block_dialogs.block_palette.favorites.clone(),
             block_libraries: self.block_dialogs.block_palette.libraries.clone(),
             xref_attach: self.xref_ui.xref_attach_defaults.clone(),
@@ -325,6 +330,7 @@ impl OpenCADStudio {
         self.tool_ui.tool_palettes.apply_persisted(s.tool_palettes.clone());
         self.refresh_tool_palettes();
         self.block_dialogs.block_palette.recent = s.block_recent.clone();
+        self.collapsed_property_sections = s.collapsed_property_sections.iter().cloned().collect();
         self.block_dialogs.block_palette.favorites = s.block_favorites.clone();
         self.block_dialogs.block_palette.libraries = s.block_libraries.clone();
         self.xref_ui.xref_attach_defaults = s.xref_attach.clone();

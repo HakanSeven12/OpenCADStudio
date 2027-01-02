@@ -684,6 +684,15 @@ pub enum PluginRequest {
     EntityBounds {
         entity: Box<EntityType>,
     },
+    /// v122 (additive; appended at the tail):
+    /// `HostApi::set_selection_properties_layout`, answered with
+    /// [`PluginResponse::Bool`]. A peer that predates the tag never decodes
+    /// it, so a plugin that sends it declares v122.
+    SetSelectionPropertiesLayout {
+        tab_id: u64,
+        revision: u64,
+        layout: crate::host::SelectionPropertiesLayout,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

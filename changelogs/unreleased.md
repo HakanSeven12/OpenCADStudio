@@ -526,3 +526,6 @@
 - **Traditional Chinese:** the corridor messages are translated. *([@city-1921](https://github.com/city-1921), #6542)*
 - **Block Editor:** a **Stretch** action started from the Actions palette can be added to a block that has a **Flip** parameter; it was refused with "The action or its Block Editor session changed" (#6544).
 - **LISP:** `acet-str-replace` takes regular expressions: groups `\(…\)`, `\|`, `\{m,n\}`, character classes, and `\1` to `\9` in the pattern and in the replacement. *([@yztink](https://github.com/yztink), #6545)*
+- **Install Update on Windows:** a program installed in a folder of your choice is updated with the installer, in that folder; it was taken for the portable one, so Windows went on listing the old version and the LISP plugin stayed old. The portable ZIP with OpenCAD LISP now gets its plugin with the program.
+- **Install Update on Linux:** a program that is not an AppImage but was started from one, such as an editor's terminal, no longer offers to write its update over that AppImage.
+- **Updates are always checked:** a release file without a checksum is not installed from the notice, on any system; on Windows and Linux it was installed unchecked.

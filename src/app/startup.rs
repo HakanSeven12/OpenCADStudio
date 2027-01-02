@@ -307,7 +307,7 @@ mod tests {
             let _ = app.update(Message::Update(UpdateMsg::CheckManual(Some(UpdateInfo {
                 version: "9999.1".to_string(),
                 body: "notes".to_string(),
-                asset_url: None,
+                asset: None,
                 plugin_wire_schema: None,
                 addons: releases
                     .iter()
@@ -399,7 +399,7 @@ mod tests {
             crate::io::update_check::UpdateInfo {
                 version: "next-release".to_string(),
                 body: String::new(),
-                asset_url: None,
+                asset: None,
                 plugin_wire_schema: None,
                 addons: Vec::new(),
             },

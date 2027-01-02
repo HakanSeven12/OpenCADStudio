@@ -1919,6 +1919,10 @@ impl OpenCADStudio {
                 self.shortcut_editor.select(n);
                 return Task::none();
             }
+            Msg::SelectPluginKey(id, key) => {
+                self.shortcut_editor.select_plugin_key(id, key);
+                return Task::none();
+            }
             Msg::Key(msg) => return self.update_cui_key(msg),
             _ => {}
         }

@@ -161,7 +161,7 @@ fn push_import_row(
 
 pub(super) use crate::ui::window::shortcuts::normalize_key;
 use crate::ui::window::shortcuts::{
-    built_in_name, cui_action_id, is_built_in, KeyCommands, KeyRow, KeysView,
+    built_in_name, cui_action_id, is_built_in, KeyCommands, KeyRow, KeysView, PluginKey, PluginKeys,
 };
 /// Keys that used to bypass focused widgets. Clipboard and selection commands
 /// intentionally stay out so text fields retain their native shortcuts.
@@ -611,6 +611,7 @@ impl OpenCADStudio {
                 row.unknown = row.command.is_none() && !row.list && unknown.contains(action.trim());
             }
         }
+        let plugins = self.plugin_keys(&keys, &rows);
         let picked = editor.shortcut_selected;
         let came = picked.is_some_and(|idx| editor.original(idx, &keys.defaults).is_some());
         let runs = picked.and_then(|idx| editor.shortcut_editor_rows.get(idx));
@@ -619,7 +620,32 @@ impl OpenCADStudio {
             editor,
             came,
             help: runs.map_or_else(String::new, |(_, action)| self.command_does(action)),
+            plugins,
         }
+    }
+
+    /// The keys the plugins in use bring; `rows` is the page's own.
+    fn plugin_keys(&self, keys: &KeyCommands, rows: &[KeyRow]) -> Vec<PluginKeys> {
+        let used: FxHashSet<&String> = self.plugin_ui.tab_owners.values().collect();
+        let plugins = self.plugin_ui.external_plugins.iter();
+        let plugins = plugins.filter(|plugin| used.contains(&plugin.id) && !plugin.shortcuts.is_empty());
+        let key = |(key, action): (&String, &String)| {
+            let (name, picture, _) = self.key_shown(keys, key, action);
+            let has = rows.iter().find(|row| normalize_key(&row.key) == *key);
+            PluginKey {
+                key: key.clone(),
+                action: action.clone(),
+                name,
+                picture,
+                taken_by: has.map(|row| row.name.clone()),
+            }
+        };
+        let of = |plugin: &crate::plugin::external::ExternalPlugin| PluginKeys {
+            id: plugin.id.clone(),
+            name: if plugin.name.is_empty() { plugin.id.clone() } else { plugin.name.clone() },
+            keys: plugin.shortcuts.iter().map(key).collect(),
+        };
+        plugins.map(of).collect()
     }
 }
 
@@ -2080,5 +2106,61 @@ ribbon_order = 7
         assert_eq!(press(&mut app, "SHIFT+F3").as_deref(), Some("TESTPIPE"));
         app.shortcut_editor.shortcut_bindings.insert("SHIFT+F1".into(), "TESTWIRE".into());
         assert_eq!(press(&mut app, "SHIFT+F1").as_deref(), Some("TESTWIRE"), "the user's own key");
+    }
+
+    /// The page shows the plugins' keys, by plugin and not among its own rows,
+    /// which Apply would save as the user's. A key that a command has is
+    /// marked on both sides, before Apply too.
+    #[test]
+    fn the_page_shows_the_keys_of_the_plugins_to_read_only() {
+        use crate::ui::window::cui_editor::Msg;
+        let _file = crate::app::update::customization_file_lock();
+        let mut app = app();
+        app.plugin_ui.external_plugins.push(plugin("owner.off", &[("Shift+F2", "TESTOFF")]));
+        app.open_cui_keys_page();
+        let view = app.keys_view();
+        let taken = |view: &super::KeysView<'_>| -> Vec<(String, String, bool)> {
+            let keys = view.plugins.iter().flat_map(|plugin| {
+                let of = move |key: &super::PluginKey| (plugin.id.clone(), key.key.clone(), key.taken_by.is_some());
+                plugin.keys.iter().map(of)
+            });
+            keys.collect()
+        };
+        let row = |id: &str, key: &str, taken| (id.to_string(), key.to_string(), taken);
+        let mut expected = vec![
+            row("owner.pipes", "F8", true),
+            row("owner.pipes", "SHIFT+F1", false),
+            row("owner.pipes", "SHIFT+F3", false),
+            row("owner.wires", "SHIFT+F1", false),
+        ];
+        assert_eq!(taken(&view), expected, "a plugin without a tab is turned off");
+        assert!(!view.rows.iter().any(|row| row.key == "SHIFT+F1"));
+        assert_eq!(view.plugins_with("shift+f1"), ["owner.pipes", "owner.wires"]);
+        drop(view);
+
+        let _ = app.update_cui_editor(Msg::SelectPluginKey("owner.pipes".into(), "F8".into()));
+        let view = app.keys_view();
+        assert_eq!(view.plugin_key_picked().map(|(_, its)| its.action.as_str()), Some("TESTPIPE"));
+        drop(view);
+        assert!(!app.cui_pages_changed(), "nothing to apply");
+        let _ = app.update_cui_editor(Msg::SelectKey(0));
+        assert!(app.keys_view().plugin_key_picked().is_none());
+
+        // The search by text, and by a key pressed.
+        let shown = |app: &OpenCADStudio| {
+            let view = app.keys_view();
+            let plugins = view.plugins.iter();
+            plugins.map(|plugin| view.plugin_keys_shown(plugin).len()).collect::<Vec<_>>()
+        };
+        let _ = app.update(Message::Shortcut(ShortcutMsg::EditorFilter("testw".into())));
+        assert_eq!(shown(&app), [0, 1]);
+        let _ = app.update(Message::Shortcut(ShortcutMsg::CaptureSearch));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::CaptureKey("SHIFT+F1".into())));
+        assert_eq!(shown(&app), [1, 1]);
+        assert!(app.keys_view().shown().is_empty() && app.keys_view().finds_plugin_key());
+
+        app.shortcut_editor.shortcut_editor_rows.push(("SHIFT+F1".into(), "LINE".into()));
+        (expected[1].2, expected[3].2) = (true, true);
+        assert_eq!(taken(&app.keys_view()), expected);
     }
 }

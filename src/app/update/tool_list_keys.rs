@@ -48,7 +48,12 @@ impl OpenCADStudio {
         }
         let list = state.list_keys?;
         let forward = matches!(direction, ArrowKey::Down);
-        let (press, to, count) = state.key_rows(list).step(forward)?;
+        // A row that only folds picks nothing: pressed, it would fold and
+        // stay in the way of the next step.
+        let picks = |press: &Message| {
+            !matches!(super::cui_pick::editor_msg(press), Some(Msg::FoldTree(_)))
+        };
+        let (press, to, count) = state.key_rows(list).step(forward, picks)?;
         let scroll = match list {
             KeyList::Commands => command_list_show(state.list_view, to, count),
             KeyList::Tree => reveal_picked(tree::TREE_ID),

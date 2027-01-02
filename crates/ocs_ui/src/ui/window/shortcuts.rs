@@ -141,6 +141,28 @@ pub struct KeyRow {
     pub list: bool,
 }
 
+/// A key a plugin brings (`[shortcuts]` in its `plugin.toml`): it works while
+/// a ribbon tab of the plugin is shown, and only shows on the page.
+#[derive(Debug, Clone, Default)]
+pub struct PluginKey {
+    pub key: String,
+    /// The command it runs, and how that is called.
+    pub action: String,
+    pub name: String,
+    pub picture: Option<&'static [u8]>,
+    /// The command on the page that has the key, by its name: the plugin
+    /// does not get it then.
+    pub taken_by: Option<String>,
+}
+
+/// The keys of a loaded plugin.
+#[derive(Debug, Clone, Default)]
+pub struct PluginKeys {
+    pub id: String,
+    pub name: String,
+    pub keys: Vec<PluginKey>,
+}
+
 /// What the Keyboard shortcuts page shows.
 pub struct KeysView<'a> {
     /// As the editor's working rows, at the same places.
@@ -151,6 +173,8 @@ pub struct KeysView<'a> {
     pub came: bool,
     /// What the picked row does, when it has no command in the file.
     pub help: String,
+    /// The plugins that bring keys.
+    pub plugins: Vec<PluginKeys>,
 }
 
 impl KeysView<'_> {
@@ -158,22 +182,59 @@ impl KeysView<'_> {
         !self.editor.shortcut_filter.trim().is_empty()
     }
 
+    /// Whether the search keeps a row with this key and name.
+    fn finds(&self, key: &str, name: &str) -> bool {
+        let query = self.editor.shortcut_filter.trim().to_lowercase();
+        if query.is_empty() {
+            return true;
+        }
+        if self.editor.shortcut_filter_key {
+            return normalize_key(key) == normalize_key(&query);
+        }
+        key.to_lowercase().contains(&query)
+            || key_text(key).to_lowercase().contains(&query)
+            || name.to_lowercase().contains(&query)
+    }
+
+    /// The keys of `plugin` the search keeps, by key.
+    pub fn plugin_keys_shown<'k>(&self, plugin: &'k PluginKeys) -> Vec<&'k PluginKey> {
+        let keys = plugin.keys.iter();
+        let mut shown: Vec<&PluginKey> = keys
+            .filter(|its| self.finds(&its.key, &its.name) || self.finds("", &its.action))
+            .collect();
+        shown.sort_by_cached_key(|its| key_order(&its.key));
+        shown
+    }
+
+    /// Whether the search keeps a key of a plugin.
+    pub fn finds_plugin_key(&self) -> bool {
+        let mut plugins = self.plugins.iter();
+        plugins.any(|plugin| !self.plugin_keys_shown(plugin).is_empty())
+    }
+
+    /// The picked key of a plugin, and the plugin.
+    pub fn plugin_key_picked(&self) -> Option<(&PluginKeys, &PluginKey)> {
+        let (id, key) = self.editor.plugin_key_selected.as_ref()?;
+        let plugin = self.plugins.iter().find(|plugin| plugin.id == *id)?;
+        Some((plugin, plugin.keys.iter().find(|its| its.key == *key)?))
+    }
+
+    /// The plugins that bring `key` too, by their names.
+    pub fn plugins_with(&self, key: &str) -> Vec<&str> {
+        let key = normalize_key(key);
+        let plugins = self.plugins.iter();
+        plugins
+            .filter(|plugin| plugin.keys.iter().any(|its| its.key == key))
+            .map(|plugin| plugin.name.as_str())
+            .collect()
+    }
+
     /// The places of the rows the search keeps, by key (see [`key_order`]).
     /// A new row still waiting for its key always shows, before the others.
     pub fn shown(&self) -> Vec<usize> {
         let editor = self.editor;
-        let query = editor.shortcut_filter.trim().to_lowercase();
-        let key = normalize_key(&query);
         let fits = |idx: usize, row: &KeyRow| {
-            if query.is_empty() || (editor.shortcut_pending_add && idx == 0) {
-                return true;
-            }
-            if editor.shortcut_filter_key {
-                return normalize_key(&row.key) == key;
-            }
-            row.key.to_lowercase().contains(&query)
-                || key_text(&row.key).to_lowercase().contains(&query)
-                || row.name.to_lowercase().contains(&query)
+            (editor.shortcut_pending_add && idx == 0) || self.finds(&row.key, &row.name)
         };
         let mut shown: Vec<usize> = (0..self.rows.len())
             .filter(|idx| fits(*idx, &self.rows[*idx]))
@@ -319,6 +380,9 @@ pub struct ShortcutEditor {
     pub shortcut_rows_base: std::collections::BTreeMap<String, String>,
     /// The picked row.
     pub shortcut_selected: Option<usize>,
+    /// Or the picked key of a plugin: the plugin's id, and the key. It is no
+    /// working row, which Apply would save as the user's own.
+    pub plugin_key_selected: Option<(String, String)>,
     /// Search text of the page; filters the displayed rows only.
     pub shortcut_filter: String,
     /// The search is a key that was pressed: only that one shows.
@@ -392,7 +456,15 @@ impl ShortcutEditor {
             self.drop_draft();
         }
         self.shortcut_selected = Some(idx);
+        self.plugin_key_selected = None;
         idx
+    }
+
+    /// Pick `key` of plugin `id`.
+    pub fn select_plugin_key(&mut self, id: String, key: String) {
+        self.drop_draft();
+        self.shortcut_selected = None;
+        self.plugin_key_selected = Some((id, key));
     }
 
     /// A new row that runs `action`, picked and waiting for its key.
@@ -401,6 +473,7 @@ impl ShortcutEditor {
         self.shortcut_editor_rows.insert(0, (String::new(), action));
         self.shortcut_pending_add = true;
         self.shortcut_selected = Some(0);
+        self.plugin_key_selected = None;
         self.shortcut_capture_row = Some(0);
         // It shows, whatever was searched for.
         self.shortcut_filter.clear();
@@ -564,6 +637,7 @@ impl ShortcutEditor {
         self.shortcut_pending_add = false;
         self.disarm();
         self.shortcut_selected = None;
+        self.plugin_key_selected = None;
         self.shortcut_reset_confirm = false;
     }
 

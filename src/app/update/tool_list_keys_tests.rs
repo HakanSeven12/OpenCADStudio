@@ -583,3 +583,34 @@ fn customize_lists_step_after_a_click() {
     assert_ne!(tools(&app), first, "Down steps the Command List");
     let _ = app.update_cui_editor(Msg::Close);
 }
+
+/// The keys page: the arrows pass the rows that only fold, which a press
+/// would fold while the same key stays picked.
+#[test]
+fn the_arrows_pass_the_groups_of_the_keys_page() {
+    use crate::ui::window::cui_editor::{keys, KeyList, Msg};
+    let _file = crate::app::update::customization_file_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let toml = "[plugin]\nid = \"owner.pipes\"\n[shortcuts]\n\"Shift+F1\" = \"TESTPIPE\"\n";
+    app.plugin_ui.external_plugins = crate::plugin::external::parse_plugin_toml(toml).into_iter().collect();
+    app.plugin_ui.tab_owners = [("annotate", "owner.pipes".to_string())].into_iter().collect();
+    app.open_cui_keys_page();
+    let _ = app.update_cui_editor(Msg::FoldTree(keys::PLUGINS_FOLD.into()));
+    let view = app.keys_view();
+    let shown = view.shown();
+    let last = shown.into_iter().rfind(|at| !view.rows[*at].built_in).expect("a key");
+    drop(view);
+    let select = Message::Cui(crate::ui::cui::Msg::Editor(Box::new(Msg::SelectKey(last))));
+    let _ = app.update_cui_editor(Msg::Keyed(KeyList::Tree, Box::new(select)));
+    let plugin = |app: &OpenCADStudio| app.shortcut_editor.plugin_key_selected.is_some();
+    for (direction, on_plugin) in [(ArrowKey::Down, true), (ArrowKey::Down, true), (ArrowKey::Up, false)] {
+        frame(&mut app, |_| {});
+        press(&mut app, direction);
+        assert_eq!(plugin(&app), on_plugin, "{direction:?}");
+    }
+    assert_eq!(app.shortcut_editor.shortcut_selected, Some(last));
+    let folded = &app.cui_editor.as_ref().expect("open").folded;
+    assert!(!folded.contains(keys::BUILT_IN_FOLD) && folded.contains(keys::PLUGINS_FOLD));
+    let _ = app.update_cui_editor(Msg::Close);
+}

@@ -25,6 +25,9 @@ Right-click the row for **Replace command…** to let its key run another comman
 ### Built-in keys
 Some keys do what no command does, such as Enter, Esc, the arrow keys, dynamic input (F12) and the next drawing (Ctrl+Tab). They are in the group **Built-in keys**. You can change or clear such a key, but not delete its row.
 
+### Keys of plugins
+A plugin can have function keys of its own, such as Shift+F1, that work while its ribbon tab is shown. They are in the group **Plugins**, by plugin, to read only. Give such a key to a command of yours, and it runs that command on every tab, the plugin's too: the plugin's key is then grey, and both keys say so when you pick them.
+
 After a click on a row, the Up and Down arrow keys select the row above or below. While the page waits for a key, the arrow keys belong to the shortcut.
 
 ## Command-line form
@@ -40,5 +43,4 @@ You can also manage shortcuts without the page:
 - To take your shortcuts to another computer, use [`CUIEXPORT`](CUIEXPORT-Command) and [`CUIIMPORT`](CUIIMPORT-Command).
 - A key of a command stays with it when you change its name or macro. A command that has a key cannot be deleted; take its keys out first.
 - The properties of a command show its keys under **Used in**, on every page of the window. Double-click one to go to it.
-- A plugin can have function keys of its own, such as Shift+F1, that work while its ribbon tab is shown. Keys on this page come first: give such a key a command here, and it runs that command on every tab.
 - The page is also reachable from the Options dialog.

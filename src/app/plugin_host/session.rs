@@ -297,6 +297,41 @@ impl<'a> HostSession<'a> {
                 let (w, h) = self.app.tabs[self.tab].scene.selection.borrow().view.vp_size;
                 (w > 0.0 && h > 0.0).then(|| HostSettingValue::Text(format!("{w},{h}")))
             }
+            "CMDACTIVE" => Some(HostSettingValue::Number(f64::from(u8::from(
+                self.app.tabs[self.tab].active_cmd.is_some(),
+            )))),
+            "LASTPOINT" => {
+                let tab = &self.app.tabs[self.tab];
+                let drawing = (tab.id, tab.document_generation);
+                let wcs = self
+                    .app
+                    .point_input
+                    .last_point
+                    .filter(|_| self.app.point_input.last_point_drawing == drawing)
+                    .or_else(|| self.app.last_entered_point(self.tab))
+                    .unwrap_or(glam::DVec3::ZERO);
+                let p = tab.ucs_xform().to_ucs(wcs);
+                Some(HostSettingValue::Text(format!("{},{},{}", p.x, p.y, p.z)))
+            }
+            "UCSORG" => {
+                let (o, _, _, _) = self.app.tabs[self.tab].ucs_xform().axes();
+                Some(HostSettingValue::Text(format!("{},{},{}", o.x, o.y, o.z)))
+            }
+            "UCSXDIR" => {
+                let (_, ux, _, _) = self.app.tabs[self.tab].ucs_xform().axes();
+                Some(HostSettingValue::Text(format!("{},{},{}", ux.x, ux.y, ux.z)))
+            }
+            "UCSYDIR" => {
+                let (_, _, uy, _) = self.app.tabs[self.tab].ucs_xform().axes();
+                Some(HostSettingValue::Text(format!("{},{},{}", uy.x, uy.y, uy.z)))
+            }
+            "WORLDUCS" => {
+                let (o, ux, uy, _) = self.app.tabs[self.tab].ucs_xform().axes();
+                let is_world = o.length_squared() < 1e-18
+                    && (ux - glam::DVec3::X).length_squared() < 1e-18
+                    && (uy - glam::DVec3::Y).length_squared() < 1e-18;
+                Some(HostSettingValue::Number(f64::from(u8::from(is_world))))
+            }
             // Every numeric and point variable `getvar` reads; a point comes
             // as "x,y,z".
             other => {
@@ -375,9 +410,33 @@ impl<'a> HostSession<'a> {
             ("HPANG", HostSettingValue::Number(angle)) => hatch::set_hpang(angle)
                 .then(|| HostSettingValue::Number(hatch::hpang()))
                 .ok_or_else(|| "HPANG: finite number required".to_owned()),
-            ("CLAYER" | "SNAPANG" | "OSMODE" | "OSNAPZ" | "HPNAME" | "HPSCALE" | "HPANG", _) => {
-                Err(format!("{}: wrong value type", name.to_ascii_uppercase()))
+            ("LASTPOINT", HostSettingValue::Text(text)) => {
+                let parts: Vec<f64> = text
+                    .split(',')
+                    .map(|s| s.trim().parse::<f64>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "LASTPOINT: expected \"x,y[,z]\"".to_owned())?;
+                let ucs = match parts.as_slice() {
+                    [x, y] if x.is_finite() && y.is_finite() => glam::DVec3::new(*x, *y, 0.0),
+                    [x, y, z] if x.is_finite() && y.is_finite() && z.is_finite() => {
+                        glam::DVec3::new(*x, *y, *z)
+                    }
+                    _ => return Err("LASTPOINT: expected finite \"x,y[,z]\"".to_owned()),
+                };
+                let tab = &self.app.tabs[self.tab];
+                let drawing = (tab.id, tab.document_generation);
+                let wcs = tab.ucs_xform().to_wcs(ucs);
+                self.app.point_input.last_entered_point = Some((drawing, wcs));
+                if self.app.point_input.last_point_drawing == drawing {
+                    self.app.point_input.last_point = Some(wcs);
+                }
+                Ok(HostSettingValue::Text(format!("{},{},{}", ucs.x, ucs.y, ucs.z)))
             }
+            (
+                "CLAYER" | "SNAPANG" | "OSMODE" | "OSNAPZ" | "HPNAME" | "HPSCALE" | "HPANG"
+                | "LASTPOINT",
+                _,
+            ) => Err(format!("{}: wrong value type", name.to_ascii_uppercase())),
             (_, value) => self.set_variable_in_place(name, value),
         }
     }

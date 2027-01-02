@@ -237,6 +237,7 @@
 
 ## Fixes
 
+- **Nested islands in HATCH** (#6458, `8d449e40`) — Selecting three nested outlines in Normal mode used to leave the innermost island empty. The fill now alternates at every nesting level, as it does when you pick a point. This also changes how existing Normal hatches with unflagged inner loops appear on screen and in plots. HATCHMERGE uses the same boundaries as the renderer. Regression tests check the filled area and source objects for both methods with four nested outlines, solid fills and patterns. They also verify the boundaries passed to HATCHMERGE and the existing Outer and Ignore rules.
 - **Circle grips:** the box for how much the radius changes is there right after the click on the grip, with **Tab** for the radius itself. It only came after `D` or `R` (#6129).
 - **Automation:** in `--serve`, a plain `open` shows a drawing on the layout it was saved on, with its view and entered viewport, as the window does. A script that needs model space says so with `CTAB Model` (#6256).
 - **`EXTRIM` trims only what crosses the boundary:** Objects that lie wholly on the clicked side stay now; the new option **Erase uncut objects** removes them too, as before. Cut polylines, ellipses and splines keep their type, arcs, color and layer instead of becoming white polylines of many short lines, and rays and construction lines are trimmed as well (#6254).

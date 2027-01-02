@@ -1908,14 +1908,6 @@
           <CLICommand>AMDETAIL</CLICommand>
         </Macro>
       </MenuMacro>
-      <MenuMacro UID="mech_hole_chart">
-        <Macro>
-          <Name>Hole Chart</Name>
-          <Command>^C^C_AMHOLECHART</Command>
-          <Image ID="mechanical/mech_hole_chart"/>
-          <CLICommand>AMHOLECHART</CLICommand>
-        </Macro>
-      </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Plant">
       <MenuMacro UID="plant_pipe">
@@ -2004,14 +1996,6 @@
           <Command>^C^C_PLANTSTRUCTURERAILING</Command>
           <Image ID="plant/plant_railing"/>
           <CLICommand>PLANTSTRUCTURERAILING</CLICommand>
-        </Macro>
-      </MenuMacro>
-      <MenuMacro UID="plant_ladder">
-        <Macro>
-          <Name>Ladder</Name>
-          <Command>^C^C_PLANTSTRUCTURELADDER</Command>
-          <Image ID="plant/plant_ladder"/>
-          <CLICommand>PLANTSTRUCTURELADDER</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="plant_footing">
@@ -22949,7 +22933,6 @@
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mech_section_line" ButtonStyle="LargeWithText" KeyTip="SL"/>
               <RibbonCommandButton MenuMacroID="mech_detail" ButtonStyle="LargeWithText" KeyTip="DT"/>
-              <RibbonCommandButton MenuMacroID="mech_hole_chart" ButtonStyle="LargeWithText" KeyTip="HC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpPlantPiping" Text="Piping" KeyTip="PG">
@@ -22976,7 +22959,6 @@
               <RibbonCommandButton MenuMacroID="plant_plate" ButtonStyle="LargeWithText" KeyTip="PL"/>
               <RibbonCommandButton MenuMacroID="plant_grating" ButtonStyle="LargeWithText" KeyTip="GR"/>
               <RibbonCommandButton MenuMacroID="plant_railing" ButtonStyle="LargeWithText" KeyTip="RA"/>
-              <RibbonCommandButton MenuMacroID="plant_ladder" ButtonStyle="LargeWithText" KeyTip="LA"/>
               <RibbonCommandButton MenuMacroID="plant_footing" ButtonStyle="LargeWithText" KeyTip="FO"/>
             </RibbonRow>
           </RibbonPanelSource>

@@ -95,8 +95,6 @@ pub enum Filter {
     Models,
     /// Block references.
     BlockReferences,
-    /// Circles.
-    Circles,
     /// Part references of a mechanical drawing.
     PartReferences,
     /// Ducts, pipes, conduits, cable trays and wires of building services.
@@ -178,7 +176,6 @@ impl Filter {
                 }
             },
             Filter::BlockReferences => |e| matches!(e, EntityType::Insert(_)),
-            Filter::Circles => |e| matches!(e, EntityType::Circle(_)),
             Filter::PartReferences => |e| toolset_class(e) == Some("ACMPARTREF"),
             Filter::Runs => |e| {
                 matches!(

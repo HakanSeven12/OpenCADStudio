@@ -16,7 +16,6 @@ pub const COMMANDS: &[&str] = &[
     "PLANTSTRUCTUREPLATE",
     "PLANTSTRUCTUREGRATING",
     "PLANTSTRUCTURERAILING",
-    "PLANTSTRUCTURELADDER",
     "PLANTSTRUCTUREFOOTING",
 ];
 
@@ -71,7 +70,6 @@ pub fn steps(name: &str, metre: f64) -> Option<Vec<Step>> {
         "PLANTSTRUCTUREPLATE" => vec![thickness(0.01), outline],
         "PLANTSTRUCTUREGRATING" => vec![thickness(0.03), outline],
         "PLANTSTRUCTURERAILING" => vec![height(1.1), size("Specify post spacing", "spacing", 1.5), start, end],
-        "PLANTSTRUCTURELADDER" => vec![width(0.5), height(3.0), point, direction],
         "PLANTSTRUCTUREFOOTING" => vec![size("Specify length", "length", 1.0), width(1.0), depth(0.3), point],
         _ => return None,
     })

@@ -144,7 +144,7 @@ In All Tools. The parts of an assembly with their balloons and list, and the sym
 | --- | --- |
 | Parts | Part Reference `AMPARTREF` marks a part and holds its name, description, material, standard and quantity; Balloon `AMBALLOON` belongs to a part reference; Parts List `AMPARTLIST` |
 | Symbols | Datum `AMDATUMID`, Note `AMNOTE`, Feature Control Frame `AMFCFRAME`, Weld `AMWELDSYMBOL`. `AMWELDSYM` remains the alias of [`WELDSYM`](WELDSYM-Command) |
-| Views | Section Line `AMSECTIONLINE`, Detail `AMDETAIL`, Hole Chart `AMHOLECHART`, a table of the circles you select measured from an origin |
+| Views | Section Line `AMSECTIONLINE`, Detail `AMDETAIL` |
 
 ## Plant
 
@@ -154,7 +154,7 @@ In All Tools. Piping in 3D, the P&ID and the steel structure of a plant. Support
 | --- | --- |
 | Piping | Pipe `PLANTPIPEADD`, Pipe Support `PLANTSUPPORTADD`, Inline Part `PLANTPARTADD`, Equipment `PLANTEQUIPMENTADD` |
 | P&ID | P&ID Line `PIDLINEADD`, P&ID Symbol `PIDASSETADD`, Off-page Connector `PIDOFFPAGEADD`, each with a tag |
-| Structure | Steel Member `PLANTSTRUCTUREMEMBER` (I section, H section, pipe, round bar or flat bar), Plate `PLANTSTRUCTUREPLATE`, Grating `PLANTSTRUCTUREGRATING`, Railing `PLANTSTRUCTURERAILING`, Ladder `PLANTSTRUCTURELADDER`, Footing `PLANTSTRUCTUREFOOTING` |
+| Structure | Steel Member `PLANTSTRUCTUREMEMBER` (I section, H section, pipe, round bar or flat bar), Plate `PLANTSTRUCTUREPLATE`, Grating `PLANTSTRUCTUREGRATING`, Railing `PLANTSTRUCTURERAILING`, Footing `PLANTSTRUCTUREFOOTING` |
 
 ## Civil
 

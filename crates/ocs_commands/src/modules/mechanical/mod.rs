@@ -15,7 +15,6 @@ pub const COMMANDS: &[&str] = &[
     "AMWELDSYMBOL",
     "AMSECTIONLINE",
     "AMDETAIL",
-    "AMHOLECHART",
 ];
 
 /// The geometric characteristics a feature control frame can state.
@@ -78,11 +77,6 @@ pub fn steps(name: &str, metre: f64) -> Option<Vec<Step>> {
             Step::Point { prompt: "Specify center point:" },
             Step::Value { prompt: "Specify radius", key: "radius", default: 0.02 * metre },
             letter,
-        ],
-        "AMHOLECHART" => vec![
-            Step::Objects { prompt: "Select circles:", filter: Filter::Circles, slot: 0 },
-            Step::Point { prompt: "Specify origin point:" },
-            point,
         ],
         _ => return None,
     })

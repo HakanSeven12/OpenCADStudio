@@ -1428,6 +1428,12 @@ impl Ribbon {
                 .is_some_and(|m| self.in_context(&ContextRule::TextEdit, m.id()))
     }
 
+    /// The id of the tab shown now; none while the ribbon is closed.
+    pub fn shown_tab(&self) -> Option<&'static str> {
+        let module = self.modules.get(self.active).filter(|_| !self.closed)?;
+        Some(module.id())
+    }
+
     /// The id of the tab shown now, and whether the tab `id` is in the bar.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn tab_state(&self, id: &str) -> (&'static str, bool) {

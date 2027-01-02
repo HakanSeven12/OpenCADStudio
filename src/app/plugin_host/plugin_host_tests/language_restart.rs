@@ -204,6 +204,8 @@ fn a_plugin_tab_is_titled_by_its_ribbon_module() {
     // Kept whole until the end: `load` may hand back more than the id.
     let loaded = load(&mut app, &path);
     let id = loaded.0.clone();
+    app.rebuild_ribbon_modules();
+    let owner = app.plugin_ui.tab_owners.get(id.as_str()).cloned();
     let title = crate::plugin::ribbon_modules_enabled(&app.plugin_ui.disabled_plugins)
         .iter()
         .find(|module| module.id() == id)
@@ -217,4 +219,6 @@ fn a_plugin_tab_is_titled_by_its_ribbon_module() {
         Some("Hello"),
         "the tab carries the manifest name, not the ribbon module's title"
     );
+    // By this the tab's function keys are found.
+    assert_eq!(owner.as_deref(), Some("test.langprobe"), "the tab knows its plugin");
 }

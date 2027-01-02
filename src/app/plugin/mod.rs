@@ -173,7 +173,7 @@ pub mod v4_support {
 }
 
 pub(crate) use registry::try_dispatch;
-pub(crate) use registry::plugin_tools;
+pub(crate) use registry::{plugin_tab_owners, plugin_tools};
 pub use registry::{all_ribbon_modules, plugin_command_names, ribbon_modules_enabled};
 
 /// Run a plugin entry point under a panic guard so a buggy external plugin

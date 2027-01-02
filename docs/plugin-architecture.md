@@ -305,7 +305,19 @@ xdata_apps = []
 # whose work belongs in one format. Options names the plugin that asked; a
 # format the user picks there comes first, and existing drawings keep theirs.
 # default_save_format = "IFCCAD"
+
+# Optional: function keys, alone or with Shift, Ctrl or Alt, that run a command
+# while one of the plugin's ribbon tabs is shown.
+[shortcuts]
+"Shift+F1" = "EX_FOO"
+"Shift+F2" = "EX_BAR"
 ```
+
+A key that is already in the key table (the `SHORTCUTS` command) keeps what it does
+there. That covers plain F1 to F12 and Shift+F12, which OCS uses itself, and every
+key the user has assigned. Two plugins can therefore use the same key, and the tab
+that is shown decides which of them gets it. Hosts that do not know the section
+ignore it.
 
 (API v4 to v13 plugins also declare `rustc_version` and `acadrust_source`,
 filled at release-build time.)

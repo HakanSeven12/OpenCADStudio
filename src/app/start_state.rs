@@ -534,6 +534,7 @@ impl PluginUi {
             plugin_panels_on_screen: std::collections::BTreeSet::new(),
             external_plugins: Vec::new(),
             loaded_plugin_ids: rustc_hash::FxHashSet::default(),
+            tab_owners: rustc_hash::FxHashMap::default(),
             repo_release_tags: rustc_hash::FxHashMap::default(),
             repo_selected_tag: rustc_hash::FxHashMap::default(),
             selected_plugin_repo: None,

@@ -34,6 +34,9 @@ pub struct ExternalPlugin {
     /// The format new drawings are first saved in while the user has not
     /// picked one (`[opencad] default_save_format`).
     pub default_save_format: Option<String>,
+    /// The keys of the plugin while one of its ribbon tabs is shown
+    /// (`[shortcuts]`), each with the command it runs.
+    pub shortcuts: BTreeMap<String, String>,
     /// The package directory under the plugins folder.
     pub dir: PathBuf,
     /// True when the package ships inside the application rather than the

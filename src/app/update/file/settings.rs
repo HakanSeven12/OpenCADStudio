@@ -709,6 +709,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
         let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
+        self.plugin_ui.tab_owners = crate::plugin::plugin_tab_owners(&self.plugin_ui.disabled_plugins);
         let tools = crate::plugin::plugin_tools(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_plugin_tools(tools);
         // The workspaces list the plugins' tabs as they are now. At start

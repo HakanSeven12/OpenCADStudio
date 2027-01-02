@@ -164,8 +164,7 @@ pub(super) use crate::ui::window::shortcuts::normalize_key;
 /// intentionally stay out so text fields retain their native shortcuts.
 pub(super) fn is_global_key(key: &str) -> bool {
     let base = key.rsplit('+').next().unwrap_or(key);
-    base.strip_prefix('F')
-        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()))
+    is_function_key(base)
         || matches!(base, "ESCAPE")
         || (key.starts_with(ACCEL)
             && !matches!(key.rsplit('+').next(), Some("A" | "C" | "V" | "X")))
@@ -176,6 +175,31 @@ pub(super) fn is_global_key(key: &str) -> bool {
 /// field leaves it to the paste shortcut, which looks at the focus itself.
 pub(super) fn is_text_chord(key: &str) -> bool {
     key.starts_with(ACCEL) && matches!(key.rsplit('+').next(), Some("A" | "C" | "X"))
+}
+
+/// Whether `key`, without its modifiers, is F1, F2 and so on.
+pub(super) fn is_function_key(key: &str) -> bool {
+    key.strip_prefix('F')
+        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+/// The `[shortcuts]` of a plugin's `plugin.toml` from the `line`s of that
+/// section: the key as the table writes it, and the command it runs. Function
+/// keys only, with or without modifiers, so that no plugin takes a key used
+/// for typing or for the usual Ctrl commands.
+pub(super) fn plugin_shortcut(line: &str) -> Option<(String, String)> {
+    let text = |part: &str| {
+        let part = part.trim();
+        match part.chars().next() {
+            // A comment may follow the closing quote.
+            Some(quote @ ('"' | '\'')) => part[1..].split(quote).next().unwrap_or("").to_string(),
+            _ => part.split('#').next().unwrap_or("").to_string(),
+        }
+    };
+    let (key, command) = line.split_once('=')?;
+    let key = normalize_key(&text(key));
+    let command = text(command).trim().to_string();
+    (is_function_key(key.rsplit('+').next()?) && !command.is_empty()).then_some((key, command))
 }
 
 pub(super) fn is_named_key(key: &str) -> bool {
@@ -196,9 +220,7 @@ pub(super) fn is_named_key(key: &str) -> bool {
             | "PAGEUP"
             | "PAGEDOWN"
             | "INSERT"
-    ) || key
-        .strip_prefix('F')
-        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()))
+    ) || is_function_key(key)
 }
 
 /// Input actions `run_shortcut` resolves directly instead of routing through
@@ -917,6 +939,7 @@ impl OpenCADStudio {
         let action = builtin
             .as_ref()
             .or_else(|| self.shortcut_editor.shortcut_bindings.get(key))
+            .or_else(|| self.plugin_tab_shortcut(key))
             .or_else(|| {
                 let base = key.rsplit('+').next()?;
                 is_named_key(base)
@@ -927,6 +950,14 @@ impl OpenCADStudio {
             return Task::none();
         };
         self.run_action(&action)
+    }
+
+    /// What `key` runs for the plugin whose ribbon tab is shown. The key table
+    /// is asked first, so a plugin gets only the keys that are free there.
+    fn plugin_tab_shortcut(&self, key: &str) -> Option<&String> {
+        let owner = self.plugin_ui.tab_owners.get(self.ribbon.shown_tab()?)?;
+        let plugin = self.plugin_ui.external_plugins.iter().find(|p| p.id == *owner)?;
+        plugin.shortcuts.get(key)
     }
 
     /// Shared by keyboard bindings and exported device actions. In particular,
@@ -2010,5 +2041,97 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let _ = app.run_action("NEXTVIEWPORT");
         assert!(app.mtext_ui.mtext_dialog.is_none());
+    }
+}
+
+#[cfg(test)]
+mod plugin_tab_key_tests {
+    use crate::app::{Message, OpenCADStudio};
+    use crate::plugin::external::{parse_plugin_toml, ExternalPlugin};
+    use crate::ui::window::shortcuts::ShortcutMsg;
+
+    const TOML: &str = r##"
+[plugin]
+id = "owner.pipes"
+name = "Pipes"
+[shortcuts]
+"Shift+F1" = "TESTPIPE" # a comment
+'F2+shift' = 'TESTPIPE 20'
+Alt+F3 = TESTVALVE # another
+# "Shift+F4" = "TESTVALVE"
+"F8" = "TESTVALVE"
+"Shift+F5" = ""
+"Ctrl+S" = "TESTVALVE"
+"name" = "TESTVALVE"
+[opencad]
+ribbon_order = 7
+"##;
+
+    fn plugin(id: &str, keys: &[(&str, &str)]) -> ExternalPlugin {
+        let rows: String = keys.iter().map(|(k, c)| format!("\"{k}\" = \"{c}\"\n")).collect();
+        parse_plugin_toml(&format!("[plugin]\nid = \"{id}\"\n[shortcuts]\n{rows}")).unwrap()
+    }
+
+    /// The app with the tabs `annotate` and `insert` standing for those of two
+    /// plugins, and a key table as OCS comes with.
+    fn app() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.shortcut_editor.shortcut_bindings = super::default_bindings().into_iter().collect();
+        app.plugin_ui.external_plugins = vec![
+            plugin("owner.pipes", &[("Shift+F1", "TESTPIPE"), ("F8", "TESTPIPE"), ("Shift+F3", "TESTPIPE")]),
+            plugin("owner.wires", &[("Shift+F1", "TESTWIRE")]),
+        ];
+        app.plugin_ui.tab_owners =
+            [("annotate", "owner.pipes".to_string()), ("insert", "owner.wires".to_string())].into_iter().collect();
+        app
+    }
+
+    /// What `key` runs: the plugin's command, else what the table has.
+    fn press(app: &mut OpenCADStudio, key: &str) -> Option<String> {
+        let before = app.command_line.history.len();
+        let task = app.update(Message::Shortcut(ShortcutMsg::Pressed(key.into())));
+        app.drive_headless_task(task).unwrap();
+        app.command_line.history[before..]
+            .iter()
+            .find_map(|line| ["TESTPIPE", "TESTWIRE"].into_iter().find(|name| line.text.contains(name)))
+            .map(str::to_string)
+    }
+
+    #[test]
+    fn the_file_gives_function_keys_as_the_table_writes_them() {
+        let plugin = parse_plugin_toml(TOML).unwrap();
+        let keys: Vec<(&str, &str)> =
+            plugin.shortcuts.iter().map(|(k, c)| (k.as_str(), c.as_str())).collect();
+        assert_eq!(
+            keys,
+            [("ALT+F3", "TESTVALVE"), ("F8", "TESTVALVE"), ("SHIFT+F1", "TESTPIPE"), ("SHIFT+F2", "TESTPIPE 20")]
+        );
+        assert_eq!((plugin.name.as_str(), plugin.ribbon_order), ("Pipes", 7));
+    }
+
+    #[test]
+    fn the_tab_that_is_shown_decides_which_plugin_gets_the_key() {
+        let mut app = app();
+        for (tab, runs) in [("annotate", Some("TESTPIPE")), ("insert", Some("TESTWIRE")), ("layout", None)] {
+            assert!(app.ribbon.select_by_id(tab), "{tab}");
+            assert_eq!(press(&mut app, "SHIFT+F1").as_deref(), runs, "{tab}");
+        }
+        app.ribbon.select_by_id("annotate");
+        app.ribbon.closed = true;
+        assert_eq!(press(&mut app, "SHIFT+F1"), None, "no tab is shown");
+    }
+
+    #[test]
+    fn a_key_of_the_table_comes_before_the_plugins() {
+        let mut app = app();
+        app.ribbon.select_by_id("annotate");
+        let ortho = app.drafting_settings.ortho_mode;
+        assert_eq!(press(&mut app, "F8"), None);
+        assert_ne!(app.drafting_settings.ortho_mode, ortho, "F8 still switches Ortho");
+        // Shift+F3 is not in the table: on another tab it is F3.
+        assert_eq!(press(&mut app, "SHIFT+F3").as_deref(), Some("TESTPIPE"));
+        app.shortcut_editor.shortcut_bindings.insert("SHIFT+F1".into(), "TESTWIRE".into());
+        assert_eq!(press(&mut app, "SHIFT+F1").as_deref(), Some("TESTWIRE"), "the user's own key");
     }
 }

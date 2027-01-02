@@ -7377,6 +7377,11 @@ plot =
     .publish-done = प्रकाशित: __ocs_fmt_0__  __ocs_fmt_1__ पेज, __ocs_fmt_2__ बाइट, __ocs_fmt_3__ सेकंड
     .publish-done-files = प्रकाशित: __ocs_fmt_0__ PDF फ़ाइलें __ocs_fmt_1__ में, __ocs_fmt_2__ सेकंड
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ शीट प्रकाशित नहीं हुईं।
+    .publish-stopped = PUBLISH: __ocs_fmt_1__ में से __ocs_fmt_0__ शीट के बाद रोका गया। __ocs_fmt_2__ नहीं लिखी गई।
+    .publish-stopped-files = PUBLISH: __ocs_fmt_1__ में से __ocs_fmt_0__ शीट के बाद रोका गया। उनकी PDF फ़ाइलें __ocs_fmt_2__ में हैं।
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ शीट अनुपलब्ध या पुराने संदर्भों के साथ प्रकाशित हुईं, ऊपर देखें।
+    .plot-references-missing = प्लॉट में अनुपलब्ध संदर्भ, जिनकी फ़ाइलें नहीं मिलीं या पढ़ी नहीं जा सकीं: __ocs_fmt_0__
+    .plot-references-outdated = ये संदर्भ वैसे ही प्लॉट होते हैं जैसे पिछली बार लोड हुए थे, न कि जैसी उनकी फ़ाइलें अभी हैं: __ocs_fmt_0__। उन्हें फिर से लोड करें और दोबारा प्लॉट करें।
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

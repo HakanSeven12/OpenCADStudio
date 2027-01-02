@@ -4,9 +4,9 @@ use crate::io::xref_model::{RefKind, RefStatus, ReferenceEntry};
 use document::Document;
 use std::path::Path;
 
-/// Owners always precede their children. Hide only the unloaded occurrence's
-/// descendants, including entries several levels down the same branch.
-pub(super) fn prune(doc: &Document, entries: &mut Vec<ReferenceEntry>) {
+/// The drawing references that the drawing itself places, by key: not those
+/// that only the content of another reference places.
+pub(super) fn placed_drawings(doc: &Document) -> HashSet<u64> {
     use document::EntityType;
     let definitions: HashSet<_> = doc
         .block_records
@@ -31,6 +31,13 @@ pub(super) fn prune(doc: &Document, entries: &mut Vec<ReferenceEntry>) {
             }
         }
     }
+    placed
+}
+
+/// Owners always precede their children. Hide only the unloaded occurrence's
+/// descendants, including entries several levels down the same branch.
+pub(super) fn prune(doc: &Document, entries: &mut Vec<ReferenceEntry>) {
+    let placed = placed_drawings(doc);
 
     // AutoCAD saves copies of nested definitions in the host table (#2838).
     // Only unplaced definitions are candidates. A placed copy is actionable.

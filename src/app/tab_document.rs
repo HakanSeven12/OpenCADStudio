@@ -471,6 +471,9 @@ pub(super) struct DocumentTab {
     /// reference operation, so the label reflects the live status (loaded,
     /// unloaded, not_found, stale, …) rather than the open-time snapshot.
     pub(super) xref_report: Vec<(String, String, &'static str)>,
+    /// What each drawing reference did not find below itself as it loaded, by
+    /// its key.
+    pub(super) xref_missing_below: HashMap<u64, Vec<String>>,
     /// Sentinel "Welcome / Start" tab. Always at index 0 when present.
     /// Cannot be closed; the viewport area renders a welcome page instead
     /// of the model-space shader. The scene is still constructed so the
@@ -549,7 +552,15 @@ impl DocumentTab {
                 XrefStatus::NotFound | XrefStatus::Failed => {
                     self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
                 }
-                XrefStatus::Loaded | XrefStatus::Recovered => self.xref_stat_cache.remove(&key),
+                // With the file's time from now on, a later change of the file
+                // shows even if the reference manager was not open before it.
+                XrefStatus::Loaded | XrefStatus::Recovered => {
+                    match std::fs::metadata(&info.path).and_then(|file| file.modified()) {
+                        Ok(modified) => self.xref_stat_cache.insert(key, modified),
+                        Err(_) => self.xref_stat_cache.remove(&key),
+                    }
+                    self.xref_missing_below.insert(key, info.missing_below.clone());
+                }
                 // Neither status records a new read of this host definition.
                 XrefStatus::Unloaded | XrefStatus::Deferred => {}
             }
@@ -1363,6 +1374,7 @@ impl DocumentTab {
             xref_notified: rustc_hash::FxHashSet::default(),
             xref_missing: 0,
             xref_report: Vec::new(),
+            xref_missing_below: HashMap::default(),
             is_start: false,
             dock_inset: None,
             pan_mode: false,
@@ -1435,6 +1447,7 @@ impl DocumentTab {
         self.xref_notified.clear();
         self.xref_missing = 0;
         self.xref_report.clear();
+        self.xref_missing_below.clear();
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.ifc_reload_cache = Default::default();

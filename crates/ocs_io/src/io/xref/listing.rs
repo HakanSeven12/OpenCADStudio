@@ -53,6 +53,35 @@ pub fn collect_entries_with_prev(
     collect_entries_impl(doc, base_dir, unloaded, prev, true)
 }
 
+/// The rows of the drawing's own references, without those below them: no
+/// file is read for it, so it is quick enough before every plot. A drawing
+/// reference that the drawing does not place itself is Unreferenced here.
+pub fn collect_own_entries(
+    doc: &document::Document,
+    base_dir: &Path,
+    unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
+) -> Vec<crate::io::xref_model::ReferenceEntry> {
+    let listing = Listing {
+        doc,
+        base_dir,
+        unloaded,
+        prev,
+    };
+    let mut entries: Vec<ReferenceEntry> = Vec::new();
+    let xref_owners = listing.list_drawings(&mut entries);
+    if !entries.is_empty() {
+        let placed = hierarchy::placed_drawings(doc);
+        for entry in entries.iter_mut().filter(|entry| !placed.contains(&entry.key)) {
+            entry.status = RefStatus::Unreferenced;
+        }
+    }
+    listing.list_images(&xref_owners, &mut entries);
+    listing.list_underlays(&xref_owners, &mut entries);
+    listing.list_point_clouds(&mut entries);
+    entries
+}
+
 /// Apply explicit per-tab source choices to the existing manager/report rows.
 pub fn apply_native_source_status(
     entries: &mut Vec<crate::io::xref_model::ReferenceEntry>,

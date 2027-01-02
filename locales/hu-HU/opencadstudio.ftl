@@ -7376,6 +7376,11 @@ plot =
     .publish-done = Közzétéve: __ocs_fmt_0__  oldalak: __ocs_fmt_1__, bájt: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Közzétéve: PDF-fájlok: __ocs_fmt_0__ ide: __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: nem közzétett lapok: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: leállítva __ocs_fmt_0__ lap után, összesen __ocs_fmt_1__ lapból. __ocs_fmt_2__ nem készült el.
+    .publish-stopped-files = PUBLISH: leállítva __ocs_fmt_0__ lap után, összesen __ocs_fmt_1__ lapból. A PDF-fájljaik helye: __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ lap hiányzó vagy elavult hivatkozásokkal lett közzétéve, lásd fent.
+    .plot-references-missing = A nyomatból hiányzó hivatkozások, mert a fájljuk nem található vagy nem olvasható: __ocs_fmt_0__
+    .plot-references-outdated = Ezek a hivatkozások a legutóbbi betöltésük szerint kerülnek a nyomatba, nem a fájljuk mostani állapota szerint: __ocs_fmt_0__. Töltse be őket újra, és nyomtasson ismét.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

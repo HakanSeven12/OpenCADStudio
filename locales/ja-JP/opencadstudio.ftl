@@ -7378,6 +7378,11 @@ plot =
     .publish-done = パブリッシュ完了: __ocs_fmt_0__  __ocs_fmt_1__ ページ、__ocs_fmt_2__ バイト、__ocs_fmt_3__ 秒
     .publish-done-files = パブリッシュ完了: PDF ファイル __ocs_fmt_0__ 個を __ocs_fmt_1__ に、__ocs_fmt_2__ 秒
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ シートがパブリッシュされませんでした。
+    .publish-stopped = PUBLISH: __ocs_fmt_1__ シート中 __ocs_fmt_0__ シートで中止しました。__ocs_fmt_2__ は書き込まれていません。
+    .publish-stopped-files = PUBLISH: __ocs_fmt_1__ シート中 __ocs_fmt_0__ シートで中止しました。PDF ファイルは __ocs_fmt_2__ にあります。
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ シートは、見つからない参照または古い参照を含んだままパブリッシュされました。上記を参照してください。
+    .plot-references-missing = ファイルが見つからないか読み込めないため、印刷に含まれない参照: __ocs_fmt_0__
+    .plot-references-outdated = 次の参照は、現在のファイルではなく最後にロードした内容で印刷されます: __ocs_fmt_0__。再ロードしてからもう一度印刷してください。
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

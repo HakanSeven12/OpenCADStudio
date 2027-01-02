@@ -7365,6 +7365,11 @@ plot =
     .publish-done = 已发布：__ocs_fmt_0__  __ocs_fmt_1__ 页，__ocs_fmt_2__ 字节，__ocs_fmt_3__ 秒
     .publish-done-files = 已发布：__ocs_fmt_0__ 个 PDF 文件到 __ocs_fmt_1__，__ocs_fmt_2__ 秒
     .publish-failed-count = PUBLISH：__ocs_fmt_0__ 张图纸未发布。
+    .publish-stopped = PUBLISH: 已在完成 __ocs_fmt_0__/__ocs_fmt_1__ 张图纸后停止。未写入 __ocs_fmt_2__。
+    .publish-stopped-files = PUBLISH: 已在完成 __ocs_fmt_0__/__ocs_fmt_1__ 张图纸后停止。其 PDF 文件位于 __ocs_fmt_2__。
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ 张图纸在参照缺失或过期的情况下发布，请参见上文。
+    .plot-references-missing = 打印中缺少的参照，其文件未找到或无法读取: __ocs_fmt_0__
+    .plot-references-outdated = 以下参照按上次加载的内容打印，而不是其文件的当前内容: __ocs_fmt_0__。请重新加载后再次打印。
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

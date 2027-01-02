@@ -7393,6 +7393,11 @@ plot =
     .publish-done = Публикувано: __ocs_fmt_0__  страници: __ocs_fmt_1__, байта: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Публикувано: PDF файлове: __ocs_fmt_0__ в __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: непубликувани листове: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: спряно след __ocs_fmt_0__ от __ocs_fmt_1__ листа. __ocs_fmt_2__ не е записан.
+    .publish-stopped-files = PUBLISH: спряно след __ocs_fmt_0__ от __ocs_fmt_1__ листа. Техните PDF файлове са в __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: листове, публикувани с липсващи или остарели препратки: __ocs_fmt_0__, вижте по-горе.
+    .plot-references-missing = Препратки, които липсват в разпечатката, защото файловете им не са намерени или не могат да се прочетат: __ocs_fmt_0__
+    .plot-references-outdated = Препратките се разпечатват така, както са заредени последно, а не според сегашното състояние на файловете: __ocs_fmt_0__. Заредете ги отново и разпечатайте пак.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

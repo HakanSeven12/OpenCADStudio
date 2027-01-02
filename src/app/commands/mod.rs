@@ -1720,7 +1720,7 @@ pub fn start_allowed(cmd: &str) -> bool {
                 .trim_end()
                 .trim_end_matches('"')
                 .to_ascii_lowercase()
-                .ends_with(".style_dialogs.dsd");
+                .ends_with(".dsd");
     is_spacemouse_command(cmd)
         || sheet_list
         || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")

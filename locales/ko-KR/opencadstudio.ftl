@@ -7392,6 +7392,11 @@ plot =
     .publish-done = 게시됨: __ocs_fmt_0__  __ocs_fmt_1__페이지, __ocs_fmt_2__바이트, __ocs_fmt_3__초
     .publish-done-files = 게시됨: PDF 파일 __ocs_fmt_0__개를 __ocs_fmt_1__에, __ocs_fmt_2__초
     .publish-failed-count = PUBLISH: 시트 __ocs_fmt_0__개가 게시되지 않았습니다.
+    .publish-stopped = PUBLISH: 시트 __ocs_fmt_1__개 중 __ocs_fmt_0__개 후에 중지되었습니다. __ocs_fmt_2__은(는) 기록되지 않았습니다.
+    .publish-stopped-files = PUBLISH: 시트 __ocs_fmt_1__개 중 __ocs_fmt_0__개 후에 중지되었습니다. 해당 PDF 파일은 __ocs_fmt_2__에 있습니다.
+    .publish-incomplete-count = PUBLISH: 시트 __ocs_fmt_0__개가 누락되거나 오래된 참조와 함께 게시되었습니다. 위를 참조하십시오.
+    .plot-references-missing = 파일을 찾을 수 없거나 읽을 수 없어 플롯에 빠진 참조: __ocs_fmt_0__
+    .plot-references-outdated = 다음 참조는 현재 파일이 아니라 마지막으로 로드된 상태로 플롯됩니다: __ocs_fmt_0__. 다시 로드한 후 플롯하십시오.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

@@ -7391,6 +7391,11 @@ plot =
     .publish-done = Gepubliceerd: __ocs_fmt_0__  __ocs_fmt_1__ pagina('s), __ocs_fmt_2__ bytes, __ocs_fmt_3__ s
     .publish-done-files = Gepubliceerd: __ocs_fmt_0__ PDF-bestand(en) naar __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ blad(en) zijn niet gepubliceerd.
+    .publish-stopped = PUBLISH: gestopt na __ocs_fmt_0__ van __ocs_fmt_1__ blad(en). __ocs_fmt_2__ is niet geschreven.
+    .publish-stopped-files = PUBLISH: gestopt na __ocs_fmt_0__ van __ocs_fmt_1__ blad(en). De PDF-bestanden daarvan staan in __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ blad(en) gepubliceerd met ontbrekende of verouderde referenties, zie hierboven.
+    .plot-references-missing = Referenties die in de plot ontbreken, hun bestanden zijn niet gevonden of konden niet worden gelezen: __ocs_fmt_0__
+    .plot-references-outdated = Referenties die worden geplot zoals ze het laatst zijn geladen, niet zoals hun bestanden nu zijn: __ocs_fmt_0__. Laad ze opnieuw en plot nogmaals.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

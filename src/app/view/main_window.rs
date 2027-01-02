@@ -578,7 +578,13 @@ impl OpenCADStudio {
     ) -> iced::widget::Stack<'a, Message> {
         let dropdown_layer = self.dropdown_layer();
 
-        let open_progress_layer: Element<'_, Message> = if let Some(p) = self
+        #[cfg(not(target_arch = "wasm32"))]
+        let publishing = self.publish_progress();
+        #[cfg(target_arch = "wasm32")]
+        let publishing = None;
+        let open_progress_layer: Element<'_, Message> = if let Some(p) = publishing {
+            crate::ui::window::open_progress::publish_view(p)
+        } else if let Some(p) = self
             .file_jobs.opening
             .as_ref()
             .filter(|progress| progress.recovery_error.is_none())

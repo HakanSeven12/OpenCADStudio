@@ -818,6 +818,11 @@ impl OpenCADStudio {
         if !std::mem::take(&mut self.scripts.escape_keeps_rows) {
             self.stop_user_commands();
         }
+        // Escape stops a sheet list being published.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.stop_sheet_publish() {
+            return Task::none();
+        }
         // Escape asks a plugin command running beside the window to stop.
         if self.plugin_running() {
             self.cancel_plugin_run();

@@ -28,5 +28,7 @@ A sheet list is the `.dsd` drawing set description file that the PUBLISH command
 - The PDF has a bookmark per sheet, titled with the sheet's name, that opens the whole page. Layers of the same name are one layer of the PDF across all sheets.
 - The drawings are opened one at a time and closed again without saving; they leave no lock file. A drawing that is already open is published as it is and stays open.
 - The PDF is written while the drawings are opened, so a set of thousands of sheets does not have to fit in memory. It replaces the file only when it is complete.
+- A card shows the sheet it is at. Press **Esc**, or **Cancel** on the card, to stop: it ends before the next drawing. The single PDF is then not written, and one from an earlier run stays as it is; PDFs written per sheet stay.
+- References that are missing in a drawing, or that changed since an open drawing loaded them, are named on the command line, and the sheets with such a gap are counted at the end.
 - Each sheet is reported on the command line with its paper size, or with the reason it could not be published; the other sheets are published all the same.
 - Unattended: `OpenCADStudio --batch publish.scr` with the row `PUBLISH "set.dsd"` needs no open drawing. Plot transparency follows [`PLOTTRANSPARENCYOVERRIDE`](PLOTTRANSPARENCYOVERRIDE-System-Variable).

@@ -7394,6 +7394,11 @@ plot =
     .publish-done = Published: __ocs_fmt_0__  __ocs_fmt_1__ page(s), __ocs_fmt_2__ bytes, __ocs_fmt_3__ s
     .publish-done-files = Published: __ocs_fmt_0__ PDF file(s) to __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ sheet(s) were not published.
+    .publish-stopped = PUBLISH: stopped after __ocs_fmt_0__ of __ocs_fmt_1__ sheet(s). __ocs_fmt_2__ was not written.
+    .publish-stopped-files = PUBLISH: stopped after __ocs_fmt_0__ of __ocs_fmt_1__ sheet(s). Their PDF files are in __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ sheet(s) were published with references missing or out of date, see above.
+    .plot-references-missing = References missing in the plot, their files were not found or could not be read: __ocs_fmt_0__
+    .plot-references-outdated = References plotted as they were last loaded, not as their files are now: __ocs_fmt_0__. Reload them and plot again.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

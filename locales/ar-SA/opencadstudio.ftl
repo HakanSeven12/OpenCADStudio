@@ -7409,6 +7409,11 @@ plot =
     .publish-done = تم النشر: __ocs_fmt_0__  __ocs_fmt_1__ صفحة، __ocs_fmt_2__ بايت، __ocs_fmt_3__ ث
     .publish-done-files = تم النشر: __ocs_fmt_0__ ملف PDF إلى __ocs_fmt_1__، __ocs_fmt_2__ ث
     .publish-failed-count = PUBLISH: لم يتم نشر __ocs_fmt_0__ ورقة.
+    .publish-stopped = PUBLISH: توقف بعد __ocs_fmt_0__ من __ocs_fmt_1__ لوحة. لم يُكتب __ocs_fmt_2__.
+    .publish-stopped-files = PUBLISH: توقف بعد __ocs_fmt_0__ من __ocs_fmt_1__ لوحة. ملفات PDF الخاصة بها في __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: نُشرت __ocs_fmt_0__ لوحة بمراجع مفقودة أو قديمة، انظر أعلاه.
+    .plot-references-missing = مراجع مفقودة في الطباعة لأن ملفاتها لم يُعثر عليها أو تعذرت قراءتها: __ocs_fmt_0__
+    .plot-references-outdated = تُطبع هذه المراجع كما حُمّلت آخر مرة، لا كما هي ملفاتها الآن: __ocs_fmt_0__. أعد تحميلها ثم اطبع مرة أخرى.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

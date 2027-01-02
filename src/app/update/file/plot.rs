@@ -1136,9 +1136,77 @@ impl OpenCADStudio {
 
     /// What every plot does before it reads the drawing: the plugins that
     /// asked for it finish the last change, and the fields get the plot time.
-    pub(in crate::app) fn before_plot(&mut self) {
+    ///
+    /// False when references of the drawing are missing or out of date, which
+    /// the command line then names.
+    pub(in crate::app) fn before_plot(&mut self) -> bool {
         self.settle_for_plot();
         self.stamp_plot_fields();
+        self.warn_of_references_before_plot()
+    }
+
+    /// Name the references that the plot does not show as their files are now.
+    /// True when there are none.
+    fn warn_of_references_before_plot(&mut self) -> bool {
+        use crate::io::xref_model::RefStatus;
+        let tab = &self.tabs[self.active_tab];
+        let base_dir = tab
+            .current_path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .map_or_else(|| std::path::PathBuf::from("."), std::path::Path::to_path_buf);
+        let mut entries = crate::io::xref::collect_own_entries(
+            &tab.scene.session.document,
+            &base_dir,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
+        );
+        crate::io::xref::apply_native_source_status(&mut entries, tab.ifccad_session.as_ref());
+        // What the last load said of a file that is there.
+        let report = &tab.xref_report;
+        let mut missing: Vec<&str> = Vec::new();
+        let mut outdated: Vec<&str> = Vec::new();
+        for entry in &entries {
+            let unread = || report.iter().any(|(name, _, status)| *name == entry.name && *status == "failed");
+            if matches!(entry.status, RefStatus::Loaded | RefStatus::Stale) {
+                let below = tab.xref_missing_below.get(&entry.key);
+                missing.extend(below.into_iter().flatten().map(String::as_str));
+            }
+            match entry.status {
+                RefStatus::NotFound | RefStatus::Failed => missing.push(&entry.name),
+                RefStatus::Stale if unread() => missing.push(&entry.name),
+                RefStatus::Stale => outdated.push(&entry.name),
+                _ => {}
+            }
+        }
+        let mut named = rustc_hash::FxHashSet::default();
+        missing.retain(|name| named.insert(*name));
+        let list = |names: &[&str]| {
+            const SHOWN: usize = 10;
+            let mut text = names[..names.len().min(SHOWN)].join(", ");
+            if names.len() > SHOWN {
+                text += &format!(" … (+{})", names.len() - SHOWN);
+            }
+            text
+        };
+        let complete = missing.is_empty() && outdated.is_empty();
+        let mut warnings = Vec::new();
+        if !missing.is_empty() {
+            let names = list(&missing);
+            warnings.push(crate::tf!(
+                "References missing in the plot, their files were not found or could not be read: {names}"
+            ));
+        }
+        if !outdated.is_empty() {
+            let names = list(&outdated);
+            warnings.push(crate::tf!(
+                "References plotted as they were last loaded, not as their files are now: {names}. Reload them and plot again."
+            ));
+        }
+        for text in warnings {
+            self.command_line.push_warning(text.as_ref());
+        }
+        complete
     }
 
     /// A plot shows the drawing once: it waits for what is still on its way, from

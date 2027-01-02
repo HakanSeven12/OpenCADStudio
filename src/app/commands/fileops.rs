@@ -196,8 +196,13 @@ impl OpenCADStudio {
     }
 
     /// A drawing did not open: the rows that follow were written for it, and
-    /// must not run in the drawing that is open instead (#6452).
+    /// must not run in the drawing that is open instead (#6452). Not when the
+    /// drawing is one of a sheet list: PUBLISH reports it and goes on.
     pub(in crate::app) fn stop_script_after_failed_open(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.opens_for_publish() {
+            return;
+        }
         let left = self.scripts.script_queue.len() + self.pending.pending_startup_script_lines.len();
         if left == 0 {
             return;

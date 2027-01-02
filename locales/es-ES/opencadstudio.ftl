@@ -7393,6 +7393,11 @@ plot =
     .publish-done = Publicado: __ocs_fmt_0__  __ocs_fmt_1__ página(s), __ocs_fmt_2__ bytes, __ocs_fmt_3__ s
     .publish-done-files = Publicado: __ocs_fmt_0__ archivo(s) PDF en __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ hoja(s) no se publicaron.
+    .publish-stopped = PUBLISH: detenido tras __ocs_fmt_0__ de __ocs_fmt_1__ plano(s). No se escribió __ocs_fmt_2__.
+    .publish-stopped-files = PUBLISH: detenido tras __ocs_fmt_0__ de __ocs_fmt_1__ plano(s). Sus archivos PDF están en __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ plano(s) publicados con referencias ausentes o desactualizadas; véase arriba.
+    .plot-references-missing = Referencias que faltan en el trazado porque sus archivos no se encontraron o no se pudieron leer: __ocs_fmt_0__
+    .plot-references-outdated = Referencias trazadas como se cargaron la última vez, no como están ahora sus archivos: __ocs_fmt_0__. Vuelva a cargarlas y trace de nuevo.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

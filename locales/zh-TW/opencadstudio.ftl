@@ -7388,6 +7388,11 @@ plot =
     .publish-done = 已發佈：__ocs_fmt_0__  __ocs_fmt_1__ 頁，__ocs_fmt_2__ 位元組，__ocs_fmt_3__ 秒
     .publish-done-files = 已發佈：__ocs_fmt_0__ 個 PDF 檔案到 __ocs_fmt_1__，__ocs_fmt_2__ 秒
     .publish-failed-count = PUBLISH：__ocs_fmt_0__ 張圖紙未發佈。
+    .publish-stopped = PUBLISH: 已在完成 __ocs_fmt_0__/__ocs_fmt_1__ 張圖紙後停止。未寫入 __ocs_fmt_2__。
+    .publish-stopped-files = PUBLISH: 已在完成 __ocs_fmt_0__/__ocs_fmt_1__ 張圖紙後停止。其 PDF 檔案位於 __ocs_fmt_2__。
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ 張圖紙在參考遺失或過期的情況下發佈，請參閱上文。
+    .plot-references-missing = 出圖中缺少的參考，其檔案找不到或無法讀取: __ocs_fmt_0__
+    .plot-references-outdated = 下列參考依上次載入的內容出圖，而不是檔案目前的內容: __ocs_fmt_0__。請重新載入後再次出圖。
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  樣式=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

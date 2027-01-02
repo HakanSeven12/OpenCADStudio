@@ -7394,6 +7394,11 @@ plot =
     .publish-done = Naşr qilindi: __ocs_fmt_0__  __ocs_fmt_1__ ta sahifa, __ocs_fmt_2__ bayt, __ocs_fmt_3__ s
     .publish-done-files = Naşr qilindi: __ocs_fmt_0__ ta PDF fayl __ocs_fmt_1__ ga, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ ta varaq naşr qilinmadi.
+    .publish-stopped = PUBLISH: __ocs_fmt_1__ varaqdan __ocs_fmt_0__ tasidan keyin toʻxtatildi. __ocs_fmt_2__ yozilmadi.
+    .publish-stopped-files = PUBLISH: __ocs_fmt_1__ varaqdan __ocs_fmt_0__ tasidan keyin toʻxtatildi. Ularning PDF fayllari __ocs_fmt_2__ ichida.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ varaq yetishmayotgan yoki eskirgan havolalar bilan nashr qilindi, yuqoriga qarang.
+    .plot-references-missing = Chop etishda yetishmayotgan havolalar, ularning fayllari topilmadi yoki oʻqib boʻlmadi: __ocs_fmt_0__
+    .plot-references-outdated = Havolalar fayllarining hozirgi holatida emas, oxirgi yuklangandek chop etiladi: __ocs_fmt_0__. Ularni qayta yuklab, yana chop eting.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

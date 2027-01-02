@@ -197,11 +197,11 @@ fn the_menu_of_a_selected_tab_acts_on_all_of_them() {
             "Plot Selected Layouts (2)...",
             "Export Selected Layouts to Model (2)...",
         ];
-        let rows = [&["Rename", "Delete"], &all[..]].concat();
+        let rows = [&["Copy", "Duplicate", "Delete"], &all[..]].concat();
         assert_eq!(menu_rows(&mut app, "South", &rows), all);
         assert_eq!(selected(&app), ["North", "South"]);
 
-        assert_eq!(menu_rows(&mut app, "East", &rows), ["Rename", "Delete"]);
+        assert_eq!(menu_rows(&mut app, "East", &rows), ["Duplicate", "Delete"]);
         assert!(selected(&app).is_empty(), "the menu is East's alone");
     });
 }

@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 
 /// A multi-sheet PDF being written.
 pub struct PublishPdf {
-    out: std::io::BufWriter<std::fs::File>,
+    /// `None` once the file is complete.
+    out: Option<std::io::BufWriter<std::fs::File>>,
     temp_path: PathBuf,
     path: PathBuf,
     finished: bool,
@@ -47,7 +48,7 @@ impl PublishPdf {
         let file = std::fs::File::create(&temp_path)
             .map_err(|error| format!("Cannot create {}: {error}", temp_path.display()))?;
         let mut pdf = Self {
-            out: std::io::BufWriter::with_capacity(1 << 20, file),
+            out: Some(std::io::BufWriter::with_capacity(1 << 20, file)),
             temp_path,
             path: path.to_path_buf(),
             finished: false,
@@ -279,13 +280,13 @@ impl PublishPdf {
             self.xref.len() + 1
         ));
         self.write(table.as_bytes())?;
-        self.out
-            .flush()
-            .map_err(|error| format!("Failed to write PDF data: {error}"))?;
-        self.out
-            .get_ref()
-            .sync_all()
-            .map_err(|error| format!("Failed to write PDF data: {error}"))?;
+        // Closed before it takes its place: Windows replaces no earlier PDF
+        // with a file that is still open.
+        if let Some(mut out) = self.out.take() {
+            out.flush()
+                .and_then(|()| out.get_ref().sync_all())
+                .map_err(|error| format!("Failed to write PDF data: {error}"))?;
+        }
         super::replace_save_file(&self.temp_path, &self.path, false)
             .map_err(|error| format!("Failed to replace PDF file: {error}"))?;
         self.finished = true;
@@ -344,6 +345,8 @@ impl PublishPdf {
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.out
+            .as_mut()
+            .ok_or("The PDF is already complete.")?
             .write_all(bytes)
             .map_err(|error| format!("Failed to write PDF data: {error}"))?;
         self.offset += bytes.len() as u64;
@@ -355,6 +358,7 @@ impl Drop for PublishPdf {
     /// A set that is dropped unfinished leaves no partial file behind.
     fn drop(&mut self) {
         if !self.finished {
+            drop(self.out.take());
             let _ = std::fs::remove_file(&self.temp_path);
         }
     }

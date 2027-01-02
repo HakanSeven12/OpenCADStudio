@@ -1276,12 +1276,12 @@ mod tests {
             (block.flags.is_xref, block.flags.is_xref_overlay) = (false, true);
         });
         let unloaded = |block: &mut document::tables::BlockRecord| block.flags.is_xref_unloaded = true;
-        with_reference_as(dir, "OFF", Some(("GONE", true)), unloaded);
+        with_reference_as(dir, "UNLOADED", Some(("GONE", true)), unloaded);
         let drawings = [
             with_reference(dir, "unplaced", Some(("GONE", false))),
             with_reference_as(dir, "off", Some(("GONE", true)), unloaded),
             with_reference(dir, "above-overlay", Some(("OVER", true))),
-            with_reference(dir, "above-off", Some(("OFF", true))),
+            with_reference(dir, "above-unloaded", Some(("UNLOADED", true))),
         ];
         let files: Vec<&Path> = drawings.iter().map(PathBuf::as_path).collect();
         let list = model_list(dir, &files, &format!("Type=6\nDWF={}", out.display()));
@@ -1289,6 +1289,7 @@ mod tests {
         let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
         app.drive_headless_task(task).unwrap();
         assert_eq!(said(&app, "could not be read"), 0, "none is meant to be in the plot");
+        assert_eq!(said(&app, "Published: "), 1, "the earlier PDF is replaced");
         assert_eq!(lopdf::Document::load(&out).unwrap().get_pages().len(), 4);
     }
 

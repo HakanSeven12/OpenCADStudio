@@ -574,7 +574,8 @@ mod tests {
         let now = |app: &OpenCADStudio| app.diesel("$(getvar,COORDS)");
         let mut seen = vec![now(&app)];
         for _ in 0..3 {
-            let task = app.run_shortcut(&format!("{}+I", crate::app::shortcuts::ACCEL));
+            // The customization file's Ctrl is that key on a Mac too.
+            let task = app.run_shortcut("CTRL+I");
             app.drive_headless_task(task).expect("the key runs");
             seen.push(now(&app));
         }

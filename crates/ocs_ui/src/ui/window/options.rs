@@ -1200,20 +1200,23 @@ pub enum OptionsMsg {
     LanguageChanged(crate::i18n::Language),
 }
 
-/// A checkbox for each kind of match the suggestion list can show.
+/// A checkbox for each kind of match the suggestion list can show, and an
+/// example of the list with them.
 fn suggestion_kinds<'a>(hidden: u16) -> Element<'a, Message> {
-    use crate::ui::command_line::{SuggestionGroup, COMMANDS_BIT};
+    use crate::ui::command_line::{SuggestionGroup, COMMANDS_BIT, EXAMPLE_HEIGHT};
     let commands = (COMMANDS_BIT, crate::tr!("cui", "manage-commands"));
     let groups = SuggestionGroup::ALL.map(|group| (group.bit(), group.label().into_owned()));
-    iced::widget::Column::with_children(std::iter::once(commands).chain(groups).map(|(bit, label)| {
-        iced::widget::checkbox(hidden & bit == 0)
+    let kinds = iced::widget::Column::with_children(std::iter::once(commands).chain(groups).map(|(bit, label)| {
+        let kind = iced::widget::checkbox(hidden & bit == 0)
             .label(label)
             .size(15)
             .text_size(12)
             .style(crate::ui::style::panel_look::checkbox_style)
-            .on_toggle(move |_| Message::Options(OptionsMsg::SuggestionKindToggled(bit)))
-            .into()
+            .on_toggle(move |_| Message::Options(OptionsMsg::SuggestionKindToggled(bit)));
+        iced::widget::container(kind).center_y(iced::Fill).into()
     }))
-    .spacing(4)
-    .into()
+    .height(EXAMPLE_HEIGHT);
+    row![kinds, crate::ui::command_line::example_list(hidden)]
+        .spacing(40)
+        .into()
 }

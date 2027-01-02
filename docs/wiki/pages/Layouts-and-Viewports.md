@@ -2,7 +2,7 @@
 
 You draw at full size in **model space**. To print, you place views of the model on a **layout**: a sheet of paper (paper space) with a title block, notes and one or more **layout viewports**, each showing the model at a scale.
 
-The **Model** tab and one tab per layout sit under the drawing area. Click a tab to switch, right-click it to create, rename, copy, move or delete layouts. **Ctrl+PgDn** and **Ctrl+PgUp** move to the next and the previous tab.
+The **Model** tab and one tab per layout sit under the drawing area. Click a tab to switch, right-click it to create, rename, duplicate, move or delete layouts. **Ctrl+PgDn** and **Ctrl+PgUp** move to the next and the previous tab.
 
 ## Creating a layout
 
@@ -15,7 +15,7 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 ## Selecting several layouts
 
-To copy, delete, set up, plot or export several layouts in one step, select their tabs:
+To duplicate, delete, set up, plot or export several layouts in one step, select their tabs:
 
 - **Ctrl+click** (**Cmd+click** on macOS) a tab to add it to the selection or take it out. The open layout is part of the selection from the start.
 - **Shift+click** a tab to select all the tabs from the open layout, or from the last tab you Ctrl+clicked, to this one.
@@ -24,7 +24,7 @@ The selected tabs are filled, and the open layout stays open. Its tab always has
 
 | Menu row | What it does |
 |---|---|
-| **Copy Selected Layouts** | Copies each layout. The copies get the next free names. |
+| **Duplicate Selected Layouts** | Adds a duplicate of each layout. The duplicates get the next free names. |
 | **Delete Selected Layouts** | Deletes them all. One undo brings them all back. A drawing always keeps one layout, so if you delete all of them, a new empty one takes their place. |
 | **Page Setup for Selected Layouts** | Opens the page setup of the layout you right-clicked. **Set Current** writes it to all the selected layouts. See [`PAGESETUP`](PAGESETUP-Command). |
 | **Plot Selected Layouts** | Opens [Print All](PRINTALL-Command) with only these layouts ticked. |

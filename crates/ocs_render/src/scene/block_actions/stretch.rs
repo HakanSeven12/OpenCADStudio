@@ -216,13 +216,21 @@ fn hatch_anchor(hatch: &Hatch) -> Option<DVec3> {
 /// A hatch the frame holds entirely, or one without vertex grips, moves as a
 /// whole. Native bindings of such a hatch keep only index 0, whatever its
 /// corner count.
-fn hatch_moves_whole(hatch: &Hatch, a: &BlockStretchAction) -> bool {
+fn hatch_moves_whole(hatch: &Hatch, frame: &[Vector2]) -> bool {
     if hatch_stretch_axes(hatch).is_err() {
         return true;
     }
     let points = hatch_control_points(hatch);
-    let polygon = outline(&a.points, points.first().map_or(0.0, |p| p.z));
+    let polygon = outline(frame, points.first().map_or(0.0, |p| p.z));
     points.iter().all(|p| outline_holds(&polygon, *p))
+}
+
+/// Whether `e`, as the definition has it, is a hatch that moves as a whole in
+/// an action with this stretch frame. An action that ran before, or the turn of
+/// a Polar Stretch, takes the hatch out of the frame, so this can't be asked of
+/// the object on its way.
+pub fn holds_whole_hatch(e: &EntityType, frame: &[Vector2]) -> bool {
+    matches!(e, EntityType::Hatch(hatch) if hatch_moves_whole(hatch, frame))
 }
 
 /// A native Hatch binding numbers the corners in boundary order across
@@ -667,7 +675,7 @@ fn move_points(points: &mut [&mut Vector3], indexes: &[i32], delta: DVec3) {
     }
 }
 
-fn translate(e: &mut EntityType, delta: DVec3) {
+pub(super) fn translate(e: &mut EntityType, delta: DVec3) {
     crate::entities::dispatch::apply_transform(
         e,
         &crate::entities::transform::EntityTransform::Translate(delta),
@@ -730,7 +738,7 @@ pub fn apply(
             &synthetic
         }
     };
-    if matches!(e, EntityType::Hatch(hatch) if hatch_moves_whole(hatch, a)) {
+    if matches!(e, EntityType::Hatch(hatch) if hatch_moves_whole(hatch, &a.points)) {
         translate(e, delta);
         return Ok(());
     }

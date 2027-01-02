@@ -1301,21 +1301,36 @@ impl ActionRun<'_> {
         let ObjectType::DynamicBlock(object) = &baseline.objects[&action_handle] else {
             unreachable!()
         };
+        let handle = entity.common().handle;
+        let whole_hatch = |frame: &[document::types::Vector2]| {
+            baseline.get_entity(handle).is_some_and(|e| stretch::holds_whole_hatch(e, frame))
+        };
         match &object.data {
             DynamicBlockData::StretchAction(action) => {
                 let crate::entities::transform::EntityTransform::Translate(delta) = transform
                 else {
                     unreachable!()
                 };
-                stretch::apply(entity, action, *delta)?;
+                if whole_hatch(&action.points) {
+                    stretch::translate(entity, *delta);
+                } else {
+                    stretch::apply(entity, action, *delta)?;
+                }
             }
             DynamicBlockData::PolarStretchAction(action) => {
                 if action.connections.iter().any(|c| c.code != q.id) {
                     return Err("This Polar Stretch action uses a different parameter binding.");
                 }
+                // Such a hatch is bound by its first corner alone. Without a
+                // binding it follows whole: a ring left one of its circles
+                // behind (#4965).
+                let mut action = std::borrow::Cow::Borrowed(action);
+                if whole_hatch(&action.points) {
+                    action.to_mut().bindings.retain(|b| b.handle != handle);
+                }
                 stretch::apply_polar_frame(
                     entity,
-                    action,
+                    &action,
                     q.base,
                     q.end,
                     base,
@@ -1402,8 +1417,9 @@ impl ActionRun<'_> {
         let orient = match entity {
             EntityType::AttributeDefinition(a) => {
                 let mut shown = a.clone();
+                // A definition is measured by its tag.
                 if let Some(text) = reference_text(&a.tag) {
-                    shown.default_value = text;
+                    shown.tag = text;
                 }
                 ocs_session::copy_entities::capture_text_orient(
                     &EntityType::AttributeDefinition(shown),

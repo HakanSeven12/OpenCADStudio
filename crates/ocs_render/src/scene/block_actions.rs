@@ -47,6 +47,8 @@ mod polar_frame_tests;
 #[cfg(test)]
 mod rotate_transport_tests;
 #[cfg(test)]
+mod sign_block_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod visibility_grips_tests;

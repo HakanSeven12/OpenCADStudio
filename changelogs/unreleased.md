@@ -300,6 +300,7 @@
 - **Dynamic Input:** the width and height boxes of a rectangle show the number alone, without W and H: each box stands on the side it measures. *([@insanedps](https://github.com/insanedps), #6541)*
 - **Grip dimensions:** a length change typed without a sign goes the way the cursor changes the length, so a line gets shorter without a minus. A `+` or `-` in front decides it whatever the cursor does (#6128).
 - **Grip dimensions:** a length typed at the end of a line or a polyline vertex goes in the direction of the cursor, like at every other point. Close to the segment the segment keeps its own direction (#6128).
+- **Dynamic blocks:** in a block such as a road sign on an arm, a ring-shaped hatch follows a Polar Stretch whole; one of its circles stayed behind and the sign lost its white face. A Flip places an attribute by the text it shows: it was measured by the name of its tag, so short and long texts ended up beside their place (#4965).
 - **Dynamic blocks:** a Point parameter's **Position X** and **Y** are the point's coordinates in the block, in Properties and at its grip. They were the distance from where the block's definition has the point, so a typed value put it elsewhere (#5309).
 - **Dynamic blocks:** moving a Point that carries a Flip line keeps the flipped attributes and objects in their place beside it. They moved to the wrong side (#5309).
 - **Dynamic blocks:** a reference edited for the first time keeps the draw order of its block at once. A line over a wipeout disappeared until `REGEN` (#5309).

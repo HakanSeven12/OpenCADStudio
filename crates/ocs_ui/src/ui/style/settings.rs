@@ -75,6 +75,8 @@ pub struct Setting<'a> {
     pub kind: Kind<'a>,
     /// Differs from what is in effect: an accent dot after the name.
     pub changed: bool,
+    /// Whether the control stands under the name.
+    below: bool,
 }
 
 pub enum Kind<'a> {
@@ -94,6 +96,7 @@ impl<'a> Setting<'a> {
             desc: None,
             kind: Kind::Control(control.into()),
             changed: false,
+            below: false,
         }
     }
 
@@ -105,6 +108,7 @@ impl<'a> Setting<'a> {
             desc: Some(desc.into()),
             kind: Kind::Note,
             changed: false,
+            below: false,
         }
     }
 
@@ -116,6 +120,7 @@ impl<'a> Setting<'a> {
             desc: None,
             kind: Kind::Block(content.into()),
             changed: false,
+            below: false,
         }
     }
 
@@ -129,6 +134,13 @@ impl<'a> Setting<'a> {
     /// name).
     pub fn changed(mut self, changed: bool) -> Self {
         self.changed = changed;
+        self
+    }
+
+    /// The control stands under the name and the description, which take the
+    /// whole width: for one that is as large as a small panel.
+    pub fn below(mut self) -> Self {
+        self.below = true;
         self
     }
 
@@ -280,8 +292,13 @@ fn setting_row_at<'a>(setting: Setting<'a>, pad_x: f32) -> Element<'a, Message> 
         desc,
         kind,
         changed,
+        below,
     } = setting;
-    match kind {
+    let (kind, under) = match kind {
+        Kind::Control(control) if below => (Kind::Control(Space::new().into()), Some(control)),
+        kind => (kind, None),
+    };
+    let row: Element<'a, Message> = match kind {
         Kind::Control(control) if changed => changed_setting(
             strip_sysvar(&label, sysvar),
             desc.map(|d| strip_sysvar(&d, sysvar)),
@@ -304,6 +321,12 @@ fn setting_row_at<'a>(setting: Setting<'a>, pad_x: f32) -> Element<'a, Message> 
         .padding(pad)
         .into(),
         Kind::Block(content) => container(content).padding(pad).width(Length::Fill).into(),
+    };
+    match under {
+        Some(control) => {
+            column![row, container(control).padding(iced::Padding { top: 2.0, ..pad })].into()
+        }
+        None => row,
     }
 }
 

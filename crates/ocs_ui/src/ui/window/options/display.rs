@@ -508,6 +508,7 @@ pub(super) fn command_line<'a>(prefs: &AppPrefs) -> Section<'a> {
                 crate::t!("Kinds of matches in the list"),
                 suggestion_kinds(prefs.suggestion_kinds_hidden),
             )
+            .below()
             .changed(prefs.suggestion_kinds_hidden != 0)
             .desc(crate::t!(
                 "The kinds the list under the command line shows. Without the commands, Enter runs what you typed."

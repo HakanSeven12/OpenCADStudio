@@ -1010,23 +1010,7 @@ fn group_header_row<'a>(
     expanded: bool,
     is_selected: bool,
 ) -> Element<'a, Message> {
-    let chevron = if expanded {
-        crate::ui::icons::themed_arrow_down(10.0)
-    } else {
-        crate::ui::icons::themed_arrow_right(10.0)
-    };
-    let icon: Element<'a, Message> =
-        match crate::ui::command_table::command_icon(group.icon_command()) {
-            Some(bytes) => crate::ui::icons::semantic(bytes, 13.0),
-            None => Space::new().width(ICON_SLOT).into(),
-        };
-    let header = row![
-        chevron,
-        icon,
-        text(format!("{} ({count})", group.label())).size(ui_text::UI),
-    ]
-    .spacing(ITEM_GAP)
-    .align_y(iced::Center);
+    let header = group_header_label(group, count, expanded, ui_text::UI);
     button(header)
         .on_press(Message::CommandLine(CommandLineMsg::ToggleSuggestionGroup(
             group,
@@ -1064,6 +1048,98 @@ fn content_row<'a>(item: ContentMatch, is_selected: bool) -> Element<'a, Message
             suggestion_row_style(theme, status, is_selected)
         })
         .into()
+}
+
+/// A group header's parts: its arrow, icon, name and number of matches.
+fn group_header_label<'a>(group: SuggestionGroup, count: usize, expanded: bool, size: f32) -> Element<'a, Message> {
+    let chevron = if expanded {
+        crate::ui::icons::themed_arrow_down(10.0)
+    } else {
+        crate::ui::icons::themed_arrow_right(10.0)
+    };
+    let icon: Element<'_, Message> = match crate::ui::command_table::command_icon(group.icon_command()) {
+        Some(bytes) => crate::ui::icons::semantic(bytes, size + 2.0),
+        None => Space::new().width(ICON_SLOT).into(),
+    };
+    row![
+        chevron,
+        icon,
+        text(format!("{} ({count})", group.label())).size(size),
+    ]
+    .spacing(ITEM_GAP)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// What the example in the Options has typed, the commands it finds, and how
+/// many names of each group in [`SuggestionGroup::ALL`]. An example and not
+/// the open drawing, which seldom has a match of every kind.
+const EXAMPLE_INPUT: &str = "A";
+const EXAMPLE_COMMANDS: [&str; 3] = ["ARC", "AREA", "ARRAY"];
+const EXAMPLE_COUNTS: [usize; 8] = [24, 3, 5, 8, 2, 2, 1, 4];
+/// Smaller than the list itself: the example stands beside the check boxes,
+/// [`EXAMPLE_HEIGHT`] for both.
+const EXAMPLE_TEXT: f32 = 10.0;
+const EXAMPLE_ROW: f32 = 15.0;
+const EXAMPLE_WIDTH: f32 = 200.0;
+pub(crate) const EXAMPLE_HEIGHT: f32 =
+    (EXAMPLE_COMMANDS.len() + SuggestionGroup::ALL.len() + 1) as f32 * EXAMPLE_ROW + 1.0;
+
+/// The commands and groups the example list shows with the kinds `hidden`.
+pub(crate) fn example_rows(hidden: u16) -> (&'static [&'static str], Vec<(SuggestionGroup, usize)>) {
+    let commands: &[&str] = if hidden & COMMANDS_BIT == 0 { &EXAMPLE_COMMANDS } else { &[] };
+    let groups = SuggestionGroup::ALL.into_iter().zip(EXAMPLE_COUNTS);
+    (commands, groups.filter(|(group, _)| hidden & group.bit() == 0).collect())
+}
+
+/// The suggestion list for an example, as it looks with the kinds `hidden`,
+/// above the typed text. It takes the same room whatever is hidden, so that
+/// the checkboxes beside it stay in place.
+pub(crate) fn example_list<'a>(hidden: u16) -> Element<'a, Message> {
+    let line = |content: Element<'a, Message>| {
+        container(content)
+            .width(Length::Fill)
+            .height(EXAMPLE_ROW)
+            .align_y(iced::Center)
+            .padding([0.0, ROW_PAD[1]])
+    };
+    let (commands, groups) = example_rows(hidden);
+    let mut list = column![];
+    for (at, &name) in commands.iter().enumerate() {
+        let icon: Element<'_, Message> = match crate::ui::command_table::command_icon(name) {
+            Some(bytes) => crate::ui::icons::semantic(bytes, EXAMPLE_TEXT + 2.0),
+            None => Space::new().width(ICON_SLOT).into(),
+        };
+        let label = row![icon, text(name).size(EXAMPLE_TEXT)]
+            .spacing(ITEM_GAP)
+            .align_y(iced::Center);
+        // The first command is lit: Enter takes it.
+        list = list.push(line(label.into()).style(move |theme: &Theme| {
+            example_row_style(suggestion_row_style(theme, button::Status::Active, at == 0))
+        }));
+    }
+    if !commands.is_empty() && !groups.is_empty() {
+        list = list.push(rule::horizontal(1));
+    }
+    for (group, count) in groups {
+        list = list.push(line(group_header_label(group, count, false, EXAMPLE_TEXT)).style(|theme: &Theme| {
+            example_row_style(suggestion_group_header_style(theme, button::Status::Active, false))
+        }));
+    }
+    let typed = line(text(EXAMPLE_INPUT).size(EXAMPLE_TEXT).into()).style(container::bordered_box);
+    container(column![container(list).style(container::bordered_box), typed])
+        .width(EXAMPLE_WIDTH)
+        .height(EXAMPLE_HEIGHT)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .into()
+}
+
+fn example_row_style(row: button::Style) -> container::Style {
+    container::Style {
+        background: row.background,
+        text_color: Some(row.text_color),
+        ..Default::default()
+    }
 }
 
 /// A layer colour's square in a suggestion row.
@@ -1186,5 +1262,36 @@ fn header_btn_style(theme: &Theme, status: button::Status) -> button::Style {
             radius: 3.0.into(),
         },
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    #[test]
+    fn the_example_list_has_every_kind_and_drops_the_hidden_ones() {
+        let (commands, groups) = example_rows(0);
+        assert_eq!(commands, EXAMPLE_COMMANDS);
+        assert_eq!(groups.iter().map(|(group, _)| *group).collect::<Vec<_>>(), SuggestionGroup::ALL);
+        assert!(groups.iter().all(|(_, count)| *count > 0));
+
+        let (commands, groups) = example_rows(COMMANDS_BIT);
+        assert!(commands.is_empty());
+        assert_eq!(groups.len(), 8);
+        for hidden in SuggestionGroup::ALL {
+            let (commands, groups) = example_rows(hidden.bit());
+            assert_eq!(commands.len(), 3);
+            assert_eq!(groups.len(), 7);
+            assert!(groups.iter().all(|(group, _)| *group != hidden));
+        }
+    }
+
+    #[test]
+    fn the_example_commands_are_in_the_real_list() {
+        for name in EXAMPLE_COMMANDS {
+            assert!(name.starts_with(EXAMPLE_INPUT));
+            assert!(crate::command::command_summary(name).is_some(), "{name}");
+        }
     }
 }

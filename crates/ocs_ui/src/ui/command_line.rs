@@ -3,6 +3,7 @@
 mod idle_caret;
 mod view;
 pub use view::CommandLineState;
+pub(crate) use view::{example_list, EXAMPLE_HEIGHT};
 
 use iced::time::Instant;
 

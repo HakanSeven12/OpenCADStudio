@@ -181,6 +181,7 @@
 - **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
 - **`XLINELAYER`:** new construction lines and rays go on the layer you set with it, whatever layer is current, as `DIMLAYER` and `TEXTLAYER` do for dimensions and texts (#6366).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
+- **Layer Walk:** text, hatches, masks, images and solids on a layer you did not select hide too, and so do the parts of a block on such a layer. In a layout only the viewport you work in changes. Text on a layer frozen in one viewport (`VPLAYER`) hides there right away as well. *([@travisjhughes](https://github.com/travisjhughes), #6546)*
 
 ## Civil palettes
 

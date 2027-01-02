@@ -230,6 +230,8 @@ impl OpenCADStudio {
             self.civil(i, &request)
         } else if crate::modules::arch::COMMANDS.contains(&name) {
             self.building(i, &request)
+        } else if super::toolset_parts::is_toolset_command(name) {
+            self.toolset_part(i, &request)
         } else if super::meshing::is_mesh_command(name) {
             self.meshing(i, &request)
         } else {
@@ -739,10 +741,13 @@ impl OpenCADStudio {
             .iter()
             .chain(crate::modules::civil::COMMANDS)
             .chain(crate::modules::arch::COMMANDS)
+            .chain(crate::modules::mep::COMMANDS)
+            .chain(crate::modules::mechanical::COMMANDS)
+            .chain(crate::modules::plant::COMMANDS)
             .copied()
             .find(|c| *c == verb)?;
         let metre = 1.0 / crate::entities::civil::metres_per_unit(&self.tabs[i].scene.session.document);
-        let building = crate::modules::arch::COMMANDS.contains(&name);
+        let building = crate::modules::arch::COMMANDS.contains(&name) || super::toolset_parts::is_toolset_command(name);
         if name == "MASSELEMENTADD" && crate::modules::arch::mass_shape(rest).is_none() {
             use crate::command::CadCommand;
             let command = crate::modules::mesh::ChooseCommand::mass();
@@ -752,7 +757,10 @@ impl OpenCADStudio {
         }
         let mut steps = crate::modules::surface::steps(name)
             .or_else(|| crate::modules::civil::steps(name))
-            .or_else(|| crate::modules::arch::steps(name, rest, metre))?;
+            .or_else(|| crate::modules::arch::steps(name, rest, metre))
+            .or_else(|| crate::modules::mep::steps(name, metre))
+            .or_else(|| crate::modules::mechanical::steps(name, metre))
+            .or_else(|| crate::modules::plant::steps(name, metre))?;
         // PROJECTGEOMETRY projects along the UCS z axis, the view direction, or two points.
         let project = match rest.to_ascii_uppercase().as_str() {
             "V" | "VIEW" => 1.0,

@@ -1558,8 +1558,8 @@ mod tests {
     fn a_toolbar_that_grows_without_a_resize_asks_for_a_fresh_view() {
         crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
-            ribbon.set_window_size((1400.0, 900.0));
-            lay_out(&ribbon, 1400.0);
+            ribbon.set_window_size((1600.0, 900.0));
+            lay_out(&ribbon, 1600.0);
             assert!(ribbon.shows_box());
             let _ = ribbon.on_search(SearchMsg::Input("line".into()), Instant::now());
             assert!(ribbon.search_results_open());
@@ -1570,7 +1570,7 @@ mod tests {
             let messages: Vec<Message> = {
                 let mut ui = iced_test::simulator::Simulator::with_size(
                     iced::Settings::default(),
-                    (1400.0, 260.0),
+                    (1600.0, 260.0),
                     ribbon.view(None, false, false, false, 0, 0, false, None),
                 );
                 ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
@@ -1591,7 +1591,7 @@ mod tests {
             assert!(!ribbon.search_results_open());
             assert!(ribbon.search.query.is_empty());
             assert!(!ribbon.shows_box());
-            lay_out(&ribbon, 1400.0);
+            lay_out(&ribbon, 1600.0);
             assert!(!ribbon.search_fit_stale(), "nothing more to ask for");
         });
     }
@@ -1717,12 +1717,18 @@ mod tests {
         });
     }
 
+    /// The ribbon without the toolset tabs, short enough for a narrow window.
+    fn hide_toolset_tabs(layout: &mut crate::ui::ribbon::RibbonLayout) {
+        layout.hidden_tabs.extend(["mep", "mechanical", "plant"].map(String::from));
+    }
+
     #[test]
     fn with_the_toolbar_below_the_box_stays_while_the_tab_row_has_room() {
         crate::ui::with_headless_ui(|| {
             let mut ribbon = Ribbon::new();
             let mut layout = ribbon.layout.clone();
             layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
+            hide_toolset_tabs(&mut layout);
             ribbon.set_layout(layout);
             ribbon.set_window_size((4000.0, 900.0));
             lay_out(&ribbon, 4000.0);
@@ -1760,6 +1766,7 @@ mod tests {
             let mut ribbon = Ribbon::new();
             let mut layout = ribbon.layout.clone();
             layout.qat_position = crate::ui::ribbon::QatPosition::BelowRibbon;
+            hide_toolset_tabs(&mut layout);
             ribbon.set_layout(layout);
             ribbon.set_window_size((1000.0, 900.0));
             lay_out(&ribbon, 1000.0);

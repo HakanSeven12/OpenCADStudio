@@ -79,6 +79,9 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtSurface"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMesh"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtArchitecture"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMep"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMechanical"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtPlant"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModifyCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnalyzeCivil"/>
@@ -1723,6 +1726,300 @@
           <Command>^C^C_DRAPEADD</Command>
           <Image ID="arch/arch_drape"/>
           <CLICommand>DRAPEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+    </MacroGroup>
+    <MacroGroup Name="MEP">
+      <MenuMacro UID="mep_duct">
+        <Macro>
+          <Name>Duct</Name>
+          <Command>^C^C_DUCTADD</Command>
+          <Image ID="mep/mep_duct"/>
+          <CLICommand>DUCTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_round_duct">
+        <Macro>
+          <Name>Round Duct</Name>
+          <Command>^C^C_DUCTROUNDADD</Command>
+          <Image ID="mep/mep_round_duct"/>
+          <CLICommand>DUCTROUNDADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_flex_duct">
+        <Macro>
+          <Name>Flex Duct</Name>
+          <Command>^C^C_DUCTFLEXADD</Command>
+          <Image ID="mep/mep_flex_duct"/>
+          <CLICommand>DUCTFLEXADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_pipe">
+        <Macro>
+          <Name>Pipe</Name>
+          <Command>^C^C_PIPEADD</Command>
+          <Image ID="mep/mep_pipe"/>
+          <CLICommand>PIPEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_flex_pipe">
+        <Macro>
+          <Name>Flex Pipe</Name>
+          <Command>^C^C_PIPEFLEXADD</Command>
+          <Image ID="mep/mep_flex_pipe"/>
+          <CLICommand>PIPEFLEXADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_plumbing_line">
+        <Macro>
+          <Name>Plumbing Line</Name>
+          <Command>^C^C_PLUMBINGLINEADD</Command>
+          <Image ID="mep/mep_plumbing_line"/>
+          <CLICommand>PLUMBINGLINEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_cable_tray">
+        <Macro>
+          <Name>Cable Tray</Name>
+          <Command>^C^C_CABLETRAYADD</Command>
+          <Image ID="mep/mep_cable_tray"/>
+          <CLICommand>CABLETRAYADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_conduit">
+        <Macro>
+          <Name>Conduit</Name>
+          <Command>^C^C_CONDUITADD</Command>
+          <Image ID="mep/mep_conduit"/>
+          <CLICommand>CONDUITADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_wire">
+        <Macro>
+          <Name>Wire</Name>
+          <Command>^C^C_WIREADD</Command>
+          <Image ID="mep/mep_wire"/>
+          <CLICommand>WIREADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_device">
+        <Macro>
+          <Name>Device</Name>
+          <Command>^C^C_DEVICEADD</Command>
+          <Image ID="mep/mep_device"/>
+          <CLICommand>DEVICEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_panel">
+        <Macro>
+          <Name>Panel</Name>
+          <Command>^C^C_PANELADD</Command>
+          <Image ID="mep/mep_panel"/>
+          <CLICommand>PANELADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_equipment">
+        <Macro>
+          <Name>Equipment</Name>
+          <Command>^C^C_MVPARTADD</Command>
+          <Image ID="mep/mep_equipment"/>
+          <CLICommand>MVPARTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mep_label">
+        <Macro>
+          <Name>Label</Name>
+          <Command>^C^C_LABELCURVEADD</Command>
+          <Image ID="mep/mep_label"/>
+          <CLICommand>LABELCURVEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+    </MacroGroup>
+    <MacroGroup Name="Mechanical">
+      <MenuMacro UID="mech_part_ref">
+        <Macro>
+          <Name>Part Reference</Name>
+          <Command>^C^C_AMPARTREF</Command>
+          <Image ID="mechanical/mech_part_ref"/>
+          <CLICommand>AMPARTREF</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_balloon">
+        <Macro>
+          <Name>Balloon</Name>
+          <Command>^C^C_AMBALLOON</Command>
+          <Image ID="mechanical/mech_balloon"/>
+          <CLICommand>AMBALLOON</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_parts_list">
+        <Macro>
+          <Name>Parts List</Name>
+          <Command>^C^C_AMPARTLIST</Command>
+          <Image ID="mechanical/mech_parts_list"/>
+          <CLICommand>AMPARTLIST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_datum">
+        <Macro>
+          <Name>Datum</Name>
+          <Command>^C^C_AMDATUMID</Command>
+          <Image ID="mechanical/mech_datum"/>
+          <CLICommand>AMDATUMID</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_note">
+        <Macro>
+          <Name>Note</Name>
+          <Command>^C^C_AMNOTE</Command>
+          <Image ID="mechanical/mech_note"/>
+          <CLICommand>AMNOTE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_tolerance_frame">
+        <Macro>
+          <Name>Feature Control Frame</Name>
+          <Command>^C^C_AMFCFRAME</Command>
+          <Image ID="mechanical/mech_tolerance_frame"/>
+          <CLICommand>AMFCFRAME</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_weld">
+        <Macro>
+          <Name>Weld</Name>
+          <Command>^C^C_AMWELDSYMBOL</Command>
+          <Image ID="mechanical/mech_weld"/>
+          <CLICommand>AMWELDSYMBOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_section_line">
+        <Macro>
+          <Name>Section Line</Name>
+          <Command>^C^C_AMSECTIONLINE</Command>
+          <Image ID="mechanical/mech_section_line"/>
+          <CLICommand>AMSECTIONLINE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_detail">
+        <Macro>
+          <Name>Detail</Name>
+          <Command>^C^C_AMDETAIL</Command>
+          <Image ID="mechanical/mech_detail"/>
+          <CLICommand>AMDETAIL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="mech_hole_chart">
+        <Macro>
+          <Name>Hole Chart</Name>
+          <Command>^C^C_AMHOLECHART</Command>
+          <Image ID="mechanical/mech_hole_chart"/>
+          <CLICommand>AMHOLECHART</CLICommand>
+        </Macro>
+      </MenuMacro>
+    </MacroGroup>
+    <MacroGroup Name="Plant">
+      <MenuMacro UID="plant_pipe">
+        <Macro>
+          <Name>Pipe</Name>
+          <Command>^C^C_PLANTPIPEADD</Command>
+          <Image ID="plant/plant_pipe"/>
+          <CLICommand>PLANTPIPEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_support">
+        <Macro>
+          <Name>Pipe Support</Name>
+          <Command>^C^C_PLANTSUPPORTADD</Command>
+          <Image ID="plant/plant_support"/>
+          <CLICommand>PLANTSUPPORTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_inline_part">
+        <Macro>
+          <Name>Inline Part</Name>
+          <Command>^C^C_PLANTPARTADD</Command>
+          <Image ID="plant/plant_inline_part"/>
+          <CLICommand>PLANTPARTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_equipment">
+        <Macro>
+          <Name>Equipment</Name>
+          <Command>^C^C_PLANTEQUIPMENTADD</Command>
+          <Image ID="plant/plant_equipment"/>
+          <CLICommand>PLANTEQUIPMENTADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_pid_line">
+        <Macro>
+          <Name>P&amp;ID Line</Name>
+          <Command>^C^C_PIDLINEADD</Command>
+          <Image ID="plant/plant_pid_line"/>
+          <CLICommand>PIDLINEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_pid_symbol">
+        <Macro>
+          <Name>P&amp;ID Symbol</Name>
+          <Command>^C^C_PIDASSETADD</Command>
+          <Image ID="plant/plant_pid_symbol"/>
+          <CLICommand>PIDASSETADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_off_page">
+        <Macro>
+          <Name>Off-page Connector</Name>
+          <Command>^C^C_PIDOFFPAGEADD</Command>
+          <Image ID="plant/plant_off_page"/>
+          <CLICommand>PIDOFFPAGEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_member">
+        <Macro>
+          <Name>Steel Member</Name>
+          <Command>^C^C_PLANTSTRUCTUREMEMBER</Command>
+          <Image ID="plant/plant_member"/>
+          <CLICommand>PLANTSTRUCTUREMEMBER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_plate">
+        <Macro>
+          <Name>Plate</Name>
+          <Command>^C^C_PLANTSTRUCTUREPLATE</Command>
+          <Image ID="plant/plant_plate"/>
+          <CLICommand>PLANTSTRUCTUREPLATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_grating">
+        <Macro>
+          <Name>Grating</Name>
+          <Command>^C^C_PLANTSTRUCTUREGRATING</Command>
+          <Image ID="plant/plant_grating"/>
+          <CLICommand>PLANTSTRUCTUREGRATING</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_railing">
+        <Macro>
+          <Name>Railing</Name>
+          <Command>^C^C_PLANTSTRUCTURERAILING</Command>
+          <Image ID="plant/plant_railing"/>
+          <CLICommand>PLANTSTRUCTURERAILING</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_ladder">
+        <Macro>
+          <Name>Ladder</Name>
+          <Command>^C^C_PLANTSTRUCTURELADDER</Command>
+          <Image ID="plant/plant_ladder"/>
+          <CLICommand>PLANTSTRUCTURELADDER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="plant_footing">
+        <Macro>
+          <Name>Footing</Name>
+          <Command>^C^C_PLANTSTRUCTUREFOOTING</Command>
+          <Image ID="plant/plant_footing"/>
+          <CLICommand>PLANTSTRUCTUREFOOTING</CLICommand>
         </Macro>
       </MenuMacro>
     </MacroGroup>
@@ -22593,6 +22890,96 @@
               <RibbonCommandButton MenuMacroID="arch_section_refresh" ButtonStyle="LargeWithText" KeyTip="BR"/>
             </RibbonRow>
           </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMepHvac" Text="HVAC" KeyTip="HV">
+            <Name>MEP - HVAC</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Duct" OcsId="MEP_DUCT" OcsImage="mep/mep_duct" OcsDefault="DUCTADD" KeyTip="DU">
+                <RibbonCommandButton MenuMacroID="mep_duct"/>
+                <RibbonCommandButton MenuMacroID="mep_round_duct"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="mep_flex_duct" ButtonStyle="LargeWithText" KeyTip="FD"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMepPiping" Text="Piping" KeyTip="PI">
+            <Name>MEP - Piping</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Pipe" OcsId="MEP_PIPE" OcsImage="mep/mep_pipe" OcsDefault="PIPEADD" KeyTip="PP">
+                <RibbonCommandButton MenuMacroID="mep_pipe"/>
+                <RibbonCommandButton MenuMacroID="mep_flex_pipe"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="mep_plumbing_line" ButtonStyle="LargeWithText" KeyTip="PL"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMepElectrical" Text="Electrical" KeyTip="ET">
+            <Name>MEP - Electrical</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mep_cable_tray" ButtonStyle="LargeWithText" KeyTip="CT"/>
+              <RibbonCommandButton MenuMacroID="mep_conduit" ButtonStyle="LargeWithText" KeyTip="CO"/>
+              <RibbonCommandButton MenuMacroID="mep_wire" ButtonStyle="LargeWithText" KeyTip="WI"/>
+              <RibbonCommandButton MenuMacroID="mep_device" ButtonStyle="LargeWithText" KeyTip="DE"/>
+              <RibbonCommandButton MenuMacroID="mep_panel" ButtonStyle="LargeWithText" KeyTip="PA"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMepEquipment" Text="Equipment" KeyTip="EP">
+            <Name>MEP - Equipment</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mep_equipment" ButtonStyle="LargeWithText" KeyTip="EQ"/>
+              <RibbonCommandButton MenuMacroID="mep_label" ButtonStyle="LargeWithText" KeyTip="LA"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMechanicalParts" Text="Parts" KeyTip="PS">
+            <Name>Mechanical - Parts</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mech_part_ref" ButtonStyle="LargeWithText" KeyTip="PR"/>
+              <RibbonCommandButton MenuMacroID="mech_balloon" ButtonStyle="LargeWithText" KeyTip="BA"/>
+              <RibbonCommandButton MenuMacroID="mech_parts_list" ButtonStyle="LargeWithText" KeyTip="PL"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMechanicalSymbols" Text="Symbols" KeyTip="SY">
+            <Name>Mechanical - Symbols</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mech_datum" ButtonStyle="LargeWithText" KeyTip="DA"/>
+              <RibbonCommandButton MenuMacroID="mech_note" ButtonStyle="LargeWithText" KeyTip="NO"/>
+              <RibbonCommandButton MenuMacroID="mech_tolerance_frame" ButtonStyle="LargeWithText" KeyTip="FC"/>
+              <RibbonCommandButton MenuMacroID="mech_weld" ButtonStyle="LargeWithText" KeyTip="WE"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpMechanicalViews" Text="Views" KeyTip="VW">
+            <Name>Mechanical - Views</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mech_section_line" ButtonStyle="LargeWithText" KeyTip="SL"/>
+              <RibbonCommandButton MenuMacroID="mech_detail" ButtonStyle="LargeWithText" KeyTip="DT"/>
+              <RibbonCommandButton MenuMacroID="mech_hole_chart" ButtonStyle="LargeWithText" KeyTip="HC"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPlantPiping" Text="Piping" KeyTip="PG">
+            <Name>Plant - Piping</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="plant_pipe" ButtonStyle="LargeWithText" KeyTip="PI"/>
+              <RibbonCommandButton MenuMacroID="plant_support" ButtonStyle="LargeWithText" KeyTip="PS"/>
+              <RibbonCommandButton MenuMacroID="plant_inline_part" ButtonStyle="LargeWithText" KeyTip="IP"/>
+              <RibbonCommandButton MenuMacroID="plant_equipment" ButtonStyle="LargeWithText" KeyTip="EQ"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPlantPid" Text="P&amp;ID" KeyTip="PD">
+            <Name>Plant - P&amp;ID</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="plant_pid_line" ButtonStyle="LargeWithText" KeyTip="LI"/>
+              <RibbonCommandButton MenuMacroID="plant_pid_symbol" ButtonStyle="LargeWithText" KeyTip="SY"/>
+              <RibbonCommandButton MenuMacroID="plant_off_page" ButtonStyle="LargeWithText" KeyTip="OC"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpPlantStructure" Text="Structure" KeyTip="SR">
+            <Name>Plant - Structure</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="plant_member" ButtonStyle="LargeWithText" KeyTip="SM"/>
+              <RibbonCommandButton MenuMacroID="plant_plate" ButtonStyle="LargeWithText" KeyTip="PL"/>
+              <RibbonCommandButton MenuMacroID="plant_grating" ButtonStyle="LargeWithText" KeyTip="GR"/>
+              <RibbonCommandButton MenuMacroID="plant_railing" ButtonStyle="LargeWithText" KeyTip="RA"/>
+              <RibbonCommandButton MenuMacroID="plant_ladder" ButtonStyle="LargeWithText" KeyTip="LA"/>
+              <RibbonCommandButton MenuMacroID="plant_footing" ButtonStyle="LargeWithText" KeyTip="FO"/>
+            </RibbonRow>
+          </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertCivilGroundData" Text="Ground Data" KeyTip="GD">
             <Name>Insert Civil - Ground Data</Name>
             <RibbonRow>
@@ -25558,6 +25945,25 @@
             <Name>Architecture</Name>
             <RibbonPanelSourceReference PanelId="rpArchitectureBuild"/>
             <RibbonPanelSourceReference PanelId="rpArchitectureSection"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtMep" Text="MEP" KeyTip="MP">
+            <Name>MEP</Name>
+            <RibbonPanelSourceReference PanelId="rpMepHvac"/>
+            <RibbonPanelSourceReference PanelId="rpMepPiping"/>
+            <RibbonPanelSourceReference PanelId="rpMepElectrical"/>
+            <RibbonPanelSourceReference PanelId="rpMepEquipment"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtMechanical" Text="Mechanical" KeyTip="MC">
+            <Name>Mechanical</Name>
+            <RibbonPanelSourceReference PanelId="rpMechanicalParts"/>
+            <RibbonPanelSourceReference PanelId="rpMechanicalSymbols"/>
+            <RibbonPanelSourceReference PanelId="rpMechanicalViews"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtPlant" Text="Plant" KeyTip="PT">
+            <Name>Plant</Name>
+            <RibbonPanelSourceReference PanelId="rpPlantPiping"/>
+            <RibbonPanelSourceReference PanelId="rpPlantPid"/>
+            <RibbonPanelSourceReference PanelId="rpPlantStructure"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="CI">
             <Name>Civil</Name>

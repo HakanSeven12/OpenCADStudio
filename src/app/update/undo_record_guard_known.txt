@@ -117,6 +117,9 @@ Ribbon(ToolClick)
 RenderMenu(SetRenderMode)
 Ribbon(TextHeightSubmit)
 Shortcut(Pressed)
+# COORDS, how the status bar shows the coordinates.
+StatusBar(CycleCoordsMode)
+StatusBar(CycleCoordsMode) during LINE
 Viewport(SyncViewportAnnotationScale)
 Tab(Switch)
 automation:run FILLMODE

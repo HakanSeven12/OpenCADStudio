@@ -27,6 +27,20 @@ pub fn pick_target<'a>(
     pick_target_opening(content, on_press, None, picked)
 }
 
+/// The widget id of the picked [`pick_target`]'s outline.
+const PICKED_TARGET: &str = "kit-pick-target";
+
+/// Scrolls the sideways `strip` until its picked target is in view, clear of
+/// the strip's fades of `edge` at its ends. Run after the pick changed, once
+/// the preview is drawn anew.
+pub fn show_picked_target(strip: &'static str, edge: f32) -> iced::Task<Message> {
+    iced::advanced::widget::operate(crate::ui::show_in_strip::show_clear_of(
+        strip.into(),
+        PICKED_TARGET.into(),
+        edge,
+    ))
+}
+
 /// [`pick_target`] that a double click opens: it sends `on_open` too.
 pub fn pick_target_opening<'a>(
     content: impl Into<Element<'a, Message>>,
@@ -50,6 +64,11 @@ pub fn pick_target_opening<'a>(
             },
             ..Default::default()
         });
+    let outline = if picked {
+        outline.id(PICKED_TARGET)
+    } else {
+        outline
+    };
     let area = iced::widget::mouse_area(iced::widget::stack![inert(content), outline])
         .on_press(on_press)
         .interaction(iced::mouse::Interaction::Pointer);

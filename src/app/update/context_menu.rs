@@ -156,6 +156,7 @@ impl OpenCADStudio {
             self.cui.resolved(),
             &context,
             &known,
+            &|label| self.diesel(label),
             open,
             self.workspace_file(),
         );

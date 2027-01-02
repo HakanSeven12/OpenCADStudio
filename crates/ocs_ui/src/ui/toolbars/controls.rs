@@ -69,11 +69,18 @@ pub fn control_len(kind: ControlKind, width: Option<u16>, size: ButtonSize, vert
     if let Some(width) = width {
         return f32::from(width);
     }
+    own_len(kind).unwrap_or_default()
+}
+
+/// How wide a control is on a toolbar when none is set; `None` for one of
+/// the Quick Access Toolbar's own.
+pub fn own_len(kind: ControlKind) -> Option<f32> {
     match kind {
-        ControlKind::Layer => tm::LAYER_CONTROL_W,
+        kind if kind.qat_only() => None,
+        ControlKind::Layer => Some(tm::LAYER_CONTROL_W),
         // The history lists are split buttons.
-        ControlKind::UndoList | ControlKind::RedoList => tm::HISTORY_CONTROL_W,
-        _ => tm::CONTROL_W,
+        ControlKind::UndoList | ControlKind::RedoList => Some(tm::HISTORY_CONTROL_W),
+        _ => Some(tm::CONTROL_W),
     }
 }
 

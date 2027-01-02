@@ -15,6 +15,7 @@ use crate::ui::window::cui_editor::pick::{self, Of, PickInto, Source};
 use crate::ui::window::cui_editor::ribbon::{panel_key, Back, RibbonEdit};
 use crate::ui::window::cui_editor::workspaces::WsEdit;
 use crate::ui::window::cui_editor::{tools, Dialog, Drag, KeyList, Msg, Node, TreeTarget};
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// The window's own message in what a row sends.
 fn editor_msg(press: &Message) -> Option<&Msg> {
@@ -53,7 +54,8 @@ fn moved_up(mut next: Msg, gone: &Msg) -> Msg {
     };
     match (&mut next, gone) {
         (Msg::SelectItem(_, at), Msg::SelectItem(_, gone))
-        | (Msg::SelectQat(at), Msg::SelectQat(gone)) => up(at, *gone),
+        | (Msg::SelectQat(at), Msg::SelectQat(gone))
+        | (Msg::SelectKey(at), Msg::SelectKey(gone)) => up(at, *gone),
         (Msg::SelectMenu((_, at)), Msg::SelectMenu((_, gone))) => last(at, gone),
         (Msg::Ribbon(RibbonEdit::Select(next)), Msg::Ribbon(RibbonEdit::Select(gone))) => {
             match (next, gone) {
@@ -173,6 +175,7 @@ impl OpenCADStudio {
             Msg::Delete
                 | Msg::Ribbon(RibbonEdit::Delete)
                 | Msg::Mouse(MouseEdit::Remove(_))
+                | Msg::Key(ShortcutMsg::EditorRemove(_))
                 | Msg::Ws(WsEdit::Remove(..) | WsEdit::Delete(_) | WsEdit::DeleteAnswer(true))
         );
         // The toolbar asked about first is deleted by the answer.
@@ -184,7 +187,7 @@ impl OpenCADStudio {
         if !deletes && !answers {
             return None;
         }
-        let around = state.key_rows(KeyList::Tree)?.around()?;
+        let around = state.key_rows(KeyList::Tree).around()?;
         let own = editor_msg(&around.picked)?;
         // A panel always has these rows: they are only emptied.
         if matches!(
@@ -233,6 +236,7 @@ impl OpenCADStudio {
             ),
             PickInto::Workspace(name, which, at) => self.ws_put(&name, which, at, id),
             PickInto::Side(name, side) => self.ws_place_palette(&name, side, id),
+            PickInto::Replace(target) => return self.cui_replace(*target, id),
             PickInto::Flyout => return self.update_cui_node(Msg::AppendFlyout(id.to_string())),
             PickInto::Control => {
                 let Some(kind) = ControlKind::from_key(id) else {

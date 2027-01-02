@@ -13,7 +13,9 @@
 pub mod context_menu;
 mod dialog;
 pub mod import_view;
+pub mod keys;
 mod layout;
+pub mod lisp;
 pub use layout::view_window;
 mod look;
 pub mod mouse;
@@ -27,6 +29,7 @@ pub mod tree;
 pub use tree::control_name;
 pub use tree::flyout_fold_key;
 mod tree_menu;
+mod tree_search;
 pub mod workspaces;
 
 use std::collections::BTreeSet;
@@ -62,10 +65,12 @@ pub enum Node {
     Keyboard,
     /// The short names typed for commands.
     Aliases,
+    /// The LISP files of the customization files.
+    Lisp,
 }
 
 impl Node {
-    pub const ALL: [Node; 12] = [
+    pub const ALL: [Node; 13] = [
         Node::Toolbars,
         Node::Menus,
         Node::Qat,
@@ -78,6 +83,7 @@ impl Node {
         Node::ObjectProps,
         Node::Keyboard,
         Node::Aliases,
+        Node::Lisp,
     ];
 
     /// The page's name in the settings.
@@ -95,6 +101,7 @@ impl Node {
             Node::ObjectProps => "properties",
             Node::Keyboard => "keyboard",
             Node::Aliases => "aliases",
+            Node::Lisp => "lisp",
         }
     }
 
@@ -117,6 +124,7 @@ impl Node {
             Node::ObjectProps => crate::tr!("cui", "tab-properties"),
             Node::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Node::Aliases => crate::tr!("ribbon-customize", "aliases"),
+            Node::Lisp => crate::tr!("cui", "tab-lisp"),
         }
     }
 }
@@ -135,6 +143,7 @@ impl Node {
             Node::ObjectProps => Tab::Properties,
             Node::Keyboard => Tab::Keyboard,
             Node::Aliases => Tab::Aliases,
+            Node::Lisp => Tab::Lisp,
         }
     }
 }
@@ -153,10 +162,11 @@ pub enum Tab {
     Keyboard,
     Aliases,
     Properties,
+    Lisp,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 10] = [
+    pub const ALL: [Tab; 11] = [
         Tab::Workspaces,
         Tab::Ribbon,
         Tab::Toolbars,
@@ -167,6 +177,7 @@ impl Tab {
         Tab::Keyboard,
         Tab::Aliases,
         Tab::Properties,
+        Tab::Lisp,
     ];
 
     pub fn label(self) -> String {
@@ -181,6 +192,7 @@ impl Tab {
             Tab::Properties => crate::tr!("cui", "tab-properties"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases"),
+            Tab::Lisp => crate::tr!("cui", "tab-lisp"),
         }
     }
 
@@ -197,6 +209,7 @@ impl Tab {
             Tab::Properties => crate::tr!("cui", "page-properties-hint"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "keys-hint"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases-hint"),
+            Tab::Lisp => crate::tr!("cui", "page-lisp-hint"),
         }
     }
 
@@ -214,6 +227,7 @@ impl Tab {
             Tab::Properties => art::SLIDERS,
             Tab::Keyboard => art::KEYBOARD,
             Tab::Aliases => art::ALIAS,
+            Tab::Lisp => art::LISP,
         }
     }
 
@@ -230,6 +244,25 @@ impl Tab {
             Tab::Properties => &[Node::ObjectProps],
             Tab::Keyboard => &[Node::Keyboard],
             Tab::Aliases => &[Node::Aliases],
+            Tab::Lisp => &[Node::Lisp],
+        }
+    }
+
+    /// Where the wiki tells about the page: one of its `Customize-` pages,
+    /// at a heading when it has more subjects, or the page of a command.
+    fn help(self) -> &'static str {
+        match self {
+            Tab::Workspaces => "Customize-Workspaces",
+            Tab::Ribbon => "Customize-Ribbon",
+            Tab::Toolbars => "Customize-Toolbars-and-Menus#toolbars",
+            Tab::Qat => "Customize-Toolbars-and-Menus#quick-access-toolbar",
+            Tab::Menus => "Customize-Toolbars-and-Menus#menus",
+            Tab::ShortcutMenus => "Customize-Mouse-and-Shortcut-Menus#shortcut-menus",
+            Tab::Mouse => "Customize-Mouse-and-Shortcut-Menus#mouse",
+            Tab::Properties => "Customize-Properties",
+            Tab::Lisp => "Customize-LISP",
+            Tab::Keyboard => "SHORTCUTS",
+            Tab::Aliases => "ALIASEDIT",
         }
     }
 }
@@ -289,6 +322,15 @@ pub enum TreeTarget {
     Tool(String),
     /// A plugin's tool there.
     PluginTool(Box<ToolDraft>),
+    /// Row `n` of the Keyboard shortcuts page's working rows.
+    Key(usize),
+    /// The row of that page with this key.
+    KeyNamed(String),
+    /// That page's group of built-in keys.
+    BuiltInKeys,
+    /// A LISP file of the LISP page, and a command it defines.
+    LispFile(crate::ui::cui::lisp::Source),
+    LispCommand(crate::ui::cui::lisp::Source, String),
     /// One of a list to pick from in the right column, or a control of the
     /// Command List (see `pick`).
     Listed(pick::Of, String),
@@ -439,7 +481,7 @@ pub struct Manage {
 pub enum Dialog {
     /// "Add toolbar", "Add menu", "Add submenu": a title.
     Title(TitleFor, String),
-    /// "Add tool" / "Add item": an available tool (`create` off), shown
+    /// "Add tool": an available tool (`create` off), shown
     /// greyed in the fields with the `toolbox` it comes from, or a new one
     /// typed into them.
     Tool {
@@ -447,6 +489,8 @@ pub enum Dialog {
         picked: Option<ToolDraft>,
         toolbox: String,
         draft: ToolDraft,
+        /// It takes the place of the picked row's ("Replace command").
+        replace: bool,
     },
     /// The same window for a row of the Mouse page: what a double-click or
     /// a mouse button runs.
@@ -499,6 +543,38 @@ pub enum Dialog {
     /// The partial file of group `.0` has changes that are not in its file,
     /// and `.1` would lose them: save them first, or not?
     UnsavedPartial(String, Then),
+    /// Load the LISP files of [`lisp::View::asking`]?
+    LispConsent,
+    /// Save partial file as…: the file of group `.0` goes to `.1`. Copy its
+    /// LISP files `.3` there too?
+    CopyLisp(String, String, Then, Vec<crate::ui::cui::lisp::Source>),
+}
+
+impl Dialog {
+    /// The heading of the wiki that tells about it, if one does.
+    fn help(&self) -> Option<&'static str> {
+        Some(match self {
+            Dialog::Tool { .. } | Dialog::NewTool { .. } => "Customize-Commands#add-a-tool",
+            // The page tells about it.
+            Dialog::Mouse {
+                place: mouse::Place::Key(_),
+                ..
+            } => return None,
+            Dialog::Mouse { .. } => "Customize-Mouse-and-Shortcut-Menus#mouse",
+            Dialog::Manage => "Customize-Files#manage-changes",
+            Dialog::Import(_) => "Customize-Files#customization-files",
+            Dialog::ContextMenu(_) => "Customize-Mouse-and-Shortcut-Menus#shortcut-menus",
+            Dialog::LispConsent | Dialog::CopyLisp(..) => "Customize-LISP",
+            _ => return None,
+        })
+    }
+}
+
+/// The wiki's page and heading of what is open in the window: its dialog,
+/// else its page.
+pub fn help_of(state: &State) -> &'static str {
+    let dialog = state.dialog.as_ref().and_then(Dialog::help);
+    dialog.unwrap_or_else(|| state.node.tab().help())
 }
 
 /// A partial file as it was read: from where, what it holds, and the print
@@ -618,6 +694,9 @@ pub struct State {
     pub error: Option<String>,
     /// The open list (position, control kind, flyout target, File menu).
     pub list: Option<&'static str>,
+    /// What is searched for above each page's tree, as typed; the keys and
+    /// the aliases keep theirs with their rows.
+    pub tree_search: Vec<(Tab, String)>,
     /// The command search.
     pub search: String,
     /// The row picked in the right column's list where it is not the
@@ -644,6 +723,8 @@ pub struct State {
     pub ws_pick: Option<TreeTarget>,
     /// The picked row on the Mouse page.
     pub mouse_pick: Option<TreeTarget>,
+    /// The picked row on the LISP page.
+    pub lisp_pick: Option<TreeTarget>,
     /// Workspaces and their lists folded open (see `workspaces::fold_key`).
     pub open_ws: BTreeSet<String>,
     /// A Workspaces property as typed, before Enter.
@@ -674,8 +755,9 @@ pub struct State {
     /// The Keyboard Shortcuts rows were taken from the keys in use; they
     /// are kept as they were left until the window closes.
     pub keys_loaded: bool,
-    /// The picked row of the Keyboard Shortcuts.
-    pub keys_selected: Option<usize>,
+    /// What the customization files say about keys, looked up once per
+    /// change.
+    pub key_commands: std::cell::RefCell<std::rc::Rc<super::shortcuts::KeyCommands>>,
     /// The Command Aliases rows were taken from the aliases in use.
     pub aliases_loaded: bool,
     /// The tree's groups (the main file and each partial file) and the
@@ -702,8 +784,6 @@ pub enum KeyList {
     Tree,
     /// The Command List.
     Commands,
-    /// The Keyboard Shortcuts rows.
-    Keys,
 }
 
 impl State {
@@ -716,15 +796,13 @@ impl State {
                 .is_some_and(|(from, at)| from.distance(at) >= DRAG_SLOP)
     }
 
-    /// The rows of `list` as last shown (`None` for the Keyboard
-    /// Shortcuts, which step through their own rows).
-    pub fn key_rows(&self, list: KeyList) -> Option<kit::Guides> {
+    /// The rows of `list` as last shown.
+    pub fn key_rows(&self, list: KeyList) -> kit::Guides {
         let slot = match list {
             KeyList::Tree => 0,
             KeyList::Commands => 1,
-            KeyList::Keys => return None,
         };
-        Some(self.key_rows.borrow()[slot].clone())
+        self.key_rows.borrow()[slot].clone()
     }
 }
 
@@ -866,6 +944,10 @@ pub enum Msg {
     Delete,
     /// A copy of the picked toolbar or menu.
     Duplicate,
+    /// A copy of a command of the Command List, by its id.
+    DuplicateTool(String),
+    /// A copy of a row of the right column's list, by its id.
+    DuplicateListed(pick::Of, String),
     /// Move the picked item up (`true`) or down.
     Move(bool),
     /// Drop the user's changes to the picked toolbar.
@@ -895,6 +977,8 @@ pub enum Msg {
     ListScroll(f32, f32),
     /// The page's tree scrolled, to this offset.
     TreeScroll(f32),
+    /// Typing in the search above the page's tree.
+    TreeSearch(String),
     /// The visible height of the page's tree.
     TreeHeight(f32),
     /// Put the shipped command back.
@@ -928,6 +1012,8 @@ pub enum Msg {
     LargeImage(String),
     /// Pick row `n` of the Keyboard Shortcuts.
     SelectKey(usize),
+    /// A change to those rows, or to what they show.
+    Key(super::shortcuts::ShortcutMsg),
     /// The picture file picked for command `id` (its bytes), or why it
     /// could not be read; `None` when none was picked.
     PicturePicked(String, bool, Option<Result<Vec<u8>, String>>),
@@ -975,6 +1061,10 @@ pub enum Msg {
     Mouse(mouse::MouseEdit),
     /// An edit on the Properties page.
     ObjectProps(object_props::PropsEdit),
+    /// An edit on the LISP page.
+    Lisp(lisp::LispEdit),
+    /// ? : the wiki at the page or dialog shown.
+    ShowHelp,
 }
 
 fn msg(m: Msg) -> Message {
@@ -991,7 +1081,7 @@ pub const LEAST_WIDTH: f32 = 880.0;
 pub const LEAST_HEIGHT: f32 = 600.0;
 /// How far the pointer moves before a dragged tool's preview shows, and
 /// how far from the pointer it is drawn.
-const DRAG_SLOP: f32 = 4.0;
+const DRAG_SLOP: f32 = 6.0;
 const PREVIEW_OFFSET: f32 = 12.0;
 
 impl Ctx<'_> {
@@ -1006,6 +1096,9 @@ impl Ctx<'_> {
 
 /// Says what a command does.
 pub type Describe<'a> = Box<dyn Fn(&str) -> String + 'a>;
+
+/// The keys of a command, by its id.
+pub type KeysOf<'a> = Box<dyn Fn(&str) -> Vec<String> + 'a>;
 
 /// What the window reads.
 pub struct Ctx<'a> {
@@ -1051,12 +1144,17 @@ pub struct Ctx<'a> {
     /// The customization in effect, without the window's edits: a value
     /// that differs from it is shown bold.
     pub applied: &'a CuiFile,
+    /// What is known of the LISP files, the commands loaded in a drawing,
+    /// and whether the plugin that runs them is there.
+    pub lisp: &'a lisp::View,
+    pub lisp_commands: &'a [String],
+    pub lisp_plugin: bool,
     /// The Keyboard Shortcuts rows, on that tab.
     pub keys: Option<super::shortcuts::KeysView<'a>>,
     /// The Command Aliases rows, on that tab.
     pub aliases: Option<super::alias_editor::AliasView<'a>>,
-    /// What a command does, for the Keyboard Shortcuts.
-    pub does: Option<Describe<'a>>,
+    /// The keys of a command, by its id, as the keys page has them now.
+    pub keys_of: Option<KeysOf<'a>>,
     /// The lines of the tree being built: [`Ctx::new_tree`] starts a tree's
     /// own.
     pub guides: std::cell::RefCell<kit::Guides>,

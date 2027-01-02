@@ -39,13 +39,12 @@ macro_rules! item {
     };
 }
 
-/// The rows that move and delete an item.
-fn edits(out: &mut Vec<Item>, can_move: bool) {
+/// The rows that replace (where it can be), move and delete an item.
+fn edits(out: &mut Vec<Item>, replace: Option<Item>) {
     out.push(Item::Separator);
-    if can_move {
-        out.push(item!("move-up", Msg::Move(true)));
-        out.push(item!("move-down", Msg::Move(false)));
-    }
+    out.extend(replace);
+    out.push(item!("move-up", Msg::Move(true)));
+    out.push(item!("move-down", Msg::Move(false)));
     out.push(item!("delete", Msg::Delete));
 }
 
@@ -108,6 +107,102 @@ pub(super) fn to_partial(ctx: &Ctx<'_>, what: What, alias: &str, own: bool) -> I
     Item::submenu(label, msg(Msg::PartialMenu), files).open(ctx.state.partial_menu)
 }
 
+/// "Replace panel" and its like, for a list of `of`.
+pub(super) fn replace_label(of: super::pick::Of) -> String {
+    use super::pick::Of;
+    match of {
+        Of::StateTabs | Of::Tabs => crate::tr!("cui", "replace-tab"),
+        Of::Menus => crate::tr!("cui", "replace-menu"),
+        Of::Toolbars => crate::tr!("cui", "replace-toolbar"),
+        Of::Controls => crate::tr!("cui", "replace-control"),
+        _ => crate::tr!("cui", "replace-panel"),
+    }
+}
+
+/// The row that puts another in the place of what `target` refers to: from a
+/// list, or for an On Switch command from the commands.
+pub(super) fn replace_item(target: &TreeTarget) -> Option<Item> {
+    use crate::ui::cui::edit_workspace::WsList;
+    if matches!(target, TreeTarget::WsItem(_, WsList::OnSwitch, _)) {
+        return replace_command(true);
+    }
+    let of = super::pick::replaced_from(target)?;
+    let into = PickInto::Replace(Box::new(target.clone()));
+    Some(Item::new(
+        format!("{}…", replace_label(of)),
+        msg(pick(into)),
+    ))
+}
+
+/// "Replace control…", for a row that is one.
+pub(super) fn replace_control(target: &TreeTarget, is_one: bool) -> Option<Item> {
+    replace_item(target).filter(|_| is_one)
+}
+
+/// "Replace command…", for a row that runs one.
+pub(super) fn replace_command(runs_one: bool) -> Option<Item> {
+    let ask = Dialog::Tool {
+        create: false,
+        picked: None,
+        toolbox: String::new(),
+        draft: super::ToolDraft::default(),
+        replace: true,
+    };
+    runs_one.then(|| item!(dialog "replace-command", Msg::Dialog(Some(ask))))
+}
+
+/// Duplicate and Move or Copy to partial file for a row of the right column's
+/// list; none for what comes from no customization file.
+fn listed_items(ctx: &Ctx<'_>, of: super::pick::Of, id: &str) -> Vec<Item> {
+    use super::pick::Of;
+    let (cui, below) = (ctx.cui, ctx.below_user);
+    let (what, there, shipped) = match of {
+        Of::Panels => (
+            What::Panel(id.to_string()),
+            cui.ribbon_panel(id).is_some(),
+            below.ribbon_panel(id).is_some(),
+        ),
+        Of::StateTabs | Of::Tabs => (
+            What::Tab(id.to_string()),
+            cui.ribbon_tab(id).is_some(),
+            below.ribbon_tab(id).is_some(),
+        ),
+        Of::Menus => (
+            What::Menu(id.to_string()),
+            cui.menu(id).is_some(),
+            below.menu(id).is_some(),
+        ),
+        Of::Toolbars => (
+            What::Toolbar(id.to_string()),
+            cui.toolbar(id).is_some(),
+            below.toolbar(id).is_some(),
+        ),
+        Of::Palettes | Of::Controls => return Vec::new(),
+    };
+    if !there {
+        return Vec::new();
+    }
+    let copy = Msg::DuplicateListed(of, id.to_string());
+    let mut out = vec![Item::Separator, item!("duplicate", copy)];
+    if !id.eq_ignore_ascii_case(crate::ui::cui::ribbon::MY_TOOLS) {
+        out.push(to_partial(ctx, what, id, !shipped));
+    }
+    out
+}
+
+/// Move or Copy to partial file for a command or toolbox of the Command
+/// List.
+fn tools_to_partial(ctx: &Ctx<'_>, what: What, name: &str) -> Item {
+    let moves = crate::ui::cui::partial_tools::moves(
+        ctx.user,
+        ctx.main,
+        ctx.loaded.partials(),
+        ctx.cui,
+        &what,
+    );
+    to_partial(ctx, what, name, moves)
+}
+
 /// The page's row that adds one of the right column's: the `cui` key of
 /// where it goes, and whether the row picked in the tree takes it; `None`
 /// on a page that takes none.
@@ -138,7 +233,7 @@ fn add_to(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<(&'static str, bool)> {
                 matches!(picked, Some(T::DoubleClick(_))),
             ),
         },
-        Node::ObjectProps | Node::Keyboard | Node::Aliases => return None,
+        Node::Keyboard | Node::ObjectProps | Node::Aliases | Node::Lisp => return None,
     })
 }
 
@@ -172,6 +267,7 @@ fn tools_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         }
         TreeTarget::Toolbox(name) => vec![
             item!(dialog "add-tool", Msg::NewToolIn(name.clone(), None)),
+            tools_to_partial(ctx, What::Toolbox(name.clone()), name),
             Item::Separator,
             item!("delete", Msg::DeleteToolbox(name.clone())),
         ],
@@ -188,6 +284,8 @@ fn tools_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
                     .position(|c| c.id.eq_ignore_ascii_case(id))
                     .map(|at| at + 1);
                 out.push(item!(dialog "add-tool", Msg::NewToolIn(command.group.clone(), after)));
+                out.push(item!("duplicate", Msg::DuplicateTool(id.clone())));
+                out.push(tools_to_partial(ctx, What::Command(id.clone()), id));
                 out.push(Item::Separator);
             }
             out.push(item!("delete", Msg::DeleteTool(id.clone())));
@@ -224,6 +322,16 @@ fn append_items(ctx: &Ctx<'_>, into: Option<String>, out: &mut Vec<Item>) {
             out.push(Item::Separator);
             out.push(super::mouse::add_item(into));
         }
+        // A key is the user's, whatever file its command is in.
+        Node::Keyboard => {
+            out.push(Item::Separator);
+            out.push(super::keys::add_item());
+            out.push(super::keys::reset_item());
+        }
+        Node::Lisp => {
+            out.push(Item::Separator);
+            out.push(super::lisp::add_item(into));
+        }
         _ => {}
     }
 }
@@ -236,6 +344,7 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
         | TreeTarget::WsNode(..)
         | TreeTarget::WsItem(..)
         | TreeTarget::PluginTool(_)
+        | TreeTarget::LispFile(_)
         | TreeTarget::Listed(..) => !items(ctx, target).is_empty(),
         // The mouse buttons are what they are.
         TreeTarget::RibbonNode(node, _) => *node != Node::MouseButtons,
@@ -243,11 +352,68 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
     }
 }
 
+/// The right-click menu of toolbar `alias`.
+fn toolbar_items(ctx: &Ctx<'_>, alias: &str) -> Vec<Item> {
+    let shipped = ctx.below_user.toolbar(alias).is_some();
+    let edited = ctx.user.toolbar(alias).is_some();
+    let mut out = vec![
+        item!(dialog "add-tool", add_tool()),
+        item!(dialog "add-flyout", pick(PickInto::Flyout)),
+        item!(dialog "add-control", pick(PickInto::Control)),
+        item!("add-separator", Msg::AppendSeparator),
+        Item::Separator,
+        item!("duplicate", Msg::Duplicate),
+    ];
+    if shipped {
+        out.push(item!("revert", Msg::Revert).enabled(edited));
+    }
+    let what = What::Toolbar(alias.to_string());
+    out.push(to_partial(ctx, what, alias, !shipped));
+    // A partial file's goes from that file.
+    out.push(item!("delete", Msg::Delete));
+    out
+}
+
+/// The right-click menu of menu `top`, or of its row at `path`.
+fn menu_row_items(ctx: &Ctx<'_>, top: &str, path: &[usize]) -> Vec<Item> {
+    // A right-click menu draws one level of submenus.
+    let shortcut = ctx.cui.menu(top).is_none() && ctx.cui.shortcut_menu(top).is_some();
+    let mut out = vec![item!(dialog "add-tool", add_tool())];
+    if !shortcut || path.is_empty() {
+        out.push(item!(dialog "add-submenu", title_dialog(TitleFor::Submenu)));
+    }
+    out.push(item!("add-separator", Msg::AppendMenuSeparator));
+    if path.is_empty() {
+        let shipped = ctx.main.menu(top).is_some() || ctx.main.shortcut_menu(top).is_some();
+        let edited =
+            (ctx.user.menu(top).is_some() || ctx.user.shortcut_menu(top).is_some()) && shipped;
+        out.push(Item::Separator);
+        out.push(item!("duplicate", Msg::Duplicate));
+        out.push(item!("revert", Msg::Revert).enabled(edited));
+        let (what, below) = if shortcut {
+            let below = ctx.below_user.shortcut_menu(top).is_some();
+            (What::ShortcutMenu(top.to_string()), below)
+        } else {
+            let below = ctx.below_user.menu(top).is_some();
+            (What::Menu(top.to_string()), below)
+        };
+        out.push(to_partial(ctx, what, top, !below));
+        out.push(item!("delete", Msg::Delete));
+    } else {
+        let entry = crate::ui::cui::edit::menu_entry(ctx.cui, &(top.to_string(), path.to_vec()));
+        let runs = matches!(entry, Some(crate::ui::cui::MenuItem::Item(_)));
+        edits(&mut out, replace_command(runs));
+    }
+    out
+}
+
 pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     let page = super::ribbon::menu_items(ctx, target)
         .or_else(|| super::workspaces::menu_items(ctx, target))
         .or_else(|| super::mouse::menu_items(ctx, target))
-        .or_else(|| super::object_props::menu_items(ctx, target));
+        .or_else(|| super::keys::menu_items(ctx, target))
+        .or_else(|| super::object_props::menu_items(ctx, target))
+        .or_else(|| super::lisp::menu_items(ctx, target));
     if let Some(items) = page {
         // Every page's main-file row loads or starts a partial file first.
         if !matches!(target, TreeTarget::Group | TreeTarget::WsRoot) {
@@ -272,7 +438,14 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
                 }
                 _ => None,
             };
-            add_to_item(ctx, target).into_iter().chain(shown).collect()
+            let mut out: Vec<Item> = add_to_item(ctx, target).into_iter().chain(shown).collect();
+            if let TreeTarget::Listed(of, id) = target {
+                out.extend(listed_items(ctx, *of, id));
+            }
+            if matches!(out.first(), Some(Item::Separator)) {
+                out.remove(0);
+            }
+            out
         }
         TreeTarget::Group => {
             let mut out = partial_items();
@@ -290,26 +463,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         TreeTarget::ShortcutKind(..) | TreeTarget::RibbonNode(Node::DoubleClick, _) => {
             page_items(ctx, target)
         }
-        TreeTarget::Toolbar(alias) => {
-            let shipped = ctx.below_user.toolbar(alias).is_some();
-            let edited = ctx.user.toolbar(alias).is_some();
-            let mut out = vec![
-                item!(dialog "add-tool", add_tool()),
-                item!(dialog "add-flyout", pick(PickInto::Flyout)),
-                item!(dialog "add-control", pick(PickInto::Control)),
-                item!("add-separator", Msg::AppendSeparator),
-                Item::Separator,
-                item!("duplicate", Msg::Duplicate),
-            ];
-            if shipped {
-                out.push(item!("revert", Msg::Revert).enabled(edited));
-            }
-            let what = What::Toolbar(alias.clone());
-            out.push(to_partial(ctx, what, alias, !shipped));
-            // A partial file's goes from that file.
-            out.push(item!("delete", Msg::Delete));
-            out
-        }
+        TreeTarget::Toolbar(alias) => toolbar_items(ctx, alias),
         TreeTarget::ToolbarItem(..) | TreeTarget::QatItem(_) => {
             let mut out = vec![
                 item!(dialog "add-tool", add_tool()),
@@ -319,39 +473,24 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             if matches!(target, TreeTarget::ToolbarItem(..)) {
                 out.insert(1, item!(dialog "add-flyout", pick(PickInto::Flyout)));
             }
-            edits(&mut out, true);
+            use crate::ui::cui::ToolbarItem;
+            let item = match target {
+                TreeTarget::ToolbarItem(alias, index) => {
+                    ctx.cui.toolbar(alias).and_then(|t| t.items.get(*index))
+                }
+                TreeTarget::QatItem(index) => {
+                    ctx.cui.qat.as_ref().and_then(|q| q.items.get(*index))
+                }
+                _ => None,
+            };
+            let replace = match item {
+                Some(ToolbarItem::Control(..)) => replace_control(target, true),
+                item => replace_command(matches!(item, Some(ToolbarItem::Tool(_)))),
+            };
+            edits(&mut out, replace);
             out
         }
-        TreeTarget::Menu((top, path)) => {
-            // A right-click menu draws one level of submenus.
-            let shortcut = ctx.cui.menu(top).is_none() && ctx.cui.shortcut_menu(top).is_some();
-            let mut out = vec![item!(dialog "add-item", add_tool())];
-            if !shortcut || path.is_empty() {
-                out.push(item!(dialog "add-submenu", title_dialog(TitleFor::Submenu)));
-            }
-            out.push(item!("add-separator", Msg::AppendMenuSeparator));
-            if path.is_empty() {
-                let shipped = ctx.main.menu(top).is_some() || ctx.main.shortcut_menu(top).is_some();
-                let edited = (ctx.user.menu(top).is_some()
-                    || ctx.user.shortcut_menu(top).is_some())
-                    && shipped;
-                out.push(Item::Separator);
-                out.push(item!("duplicate", Msg::Duplicate));
-                out.push(item!("revert", Msg::Revert).enabled(edited));
-                let (what, below) = if shortcut {
-                    let below = ctx.below_user.shortcut_menu(top).is_some();
-                    (What::ShortcutMenu(top.clone()), below)
-                } else {
-                    let below = ctx.below_user.menu(top).is_some();
-                    (What::Menu(top.clone()), below)
-                };
-                out.push(to_partial(ctx, what, top, !below));
-                out.push(item!("delete", Msg::Delete));
-            } else {
-                edits(&mut out, true);
-            }
-            out
-        }
+        TreeTarget::Menu((top, path)) => menu_row_items(ctx, top, path),
         TreeTarget::RibbonTab(_)
         | TreeTarget::RibbonTabPanel(..)
         | TreeTarget::RibbonPanel(_)
@@ -366,7 +505,12 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         | TreeTarget::WsSide(..)
         | TreeTarget::WsItem(..)
         | TreeTarget::DoubleClick(_)
-        | TreeTarget::MouseButton(..) => Vec::new(),
+        | TreeTarget::MouseButton(..)
+        | TreeTarget::Key(_)
+        | TreeTarget::KeyNamed(_)
+        | TreeTarget::BuiltInKeys
+        | TreeTarget::LispFile(_)
+        | TreeTarget::LispCommand(..) => Vec::new(),
     }
 }
 
@@ -394,7 +538,14 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
         Node::RibbonTabs | Node::RibbonPanels => state.ribbon_pick.clone(),
         Node::Workspaces => return state.ws_pick.clone().unwrap_or(TreeTarget::WsRoot),
         Node::MouseButtons | Node::DoubleClick => state.mouse_pick.clone(),
-        Node::ObjectProps | Node::Keyboard | Node::Aliases => None,
+        Node::Lisp => state.lisp_pick.clone(),
+        Node::Keyboard => {
+            let editor = ctx.keys.as_ref().map(|view| view.editor);
+            editor
+                .and_then(|editor| editor.shortcut_selected)
+                .map(TreeTarget::Key)
+        }
+        Node::ObjectProps | Node::Aliases => None,
     };
     picked.unwrap_or_else(|| match &state.tools_pick {
         Some(file @ TreeTarget::Partial(_)) => file.clone(),
@@ -488,6 +639,7 @@ fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         TreeTarget::Partial(group)
         | TreeTarget::RibbonNode(_, Some(group))
         | TreeTarget::ShortcutKind(Some(group), _) => Some(group.clone()),
+        TreeTarget::LispFile(source) | TreeTarget::LispCommand(source, _) => source.group.clone(),
         _ => None,
     };
     match ctx.state.node {
@@ -516,7 +668,9 @@ fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             vec![item!(dialog "new-context-menu", append_context_menu(into))]
         }
         Node::MouseButtons | Node::DoubleClick => vec![super::mouse::add_item(into)],
-        Node::ObjectProps | Node::Keyboard | Node::Aliases => Vec::new(),
+        Node::Lisp => vec![super::lisp::add_item(into)],
+        Node::Keyboard => vec![super::keys::add_item()],
+        Node::ObjectProps | Node::Aliases => Vec::new(),
     }
 }
 
@@ -530,7 +684,8 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
         "move-down" => art::DOWN,
         "copy" | "duplicate" => art::COPY,
         "paste" => art::PASTE,
-        "revert" | "revert-partial" => art::ROTATE,
+        "revert" | "revert-partial" | "keys-reset" => art::ROTATE,
+        "change-key" => art::KEYBOARD,
         "load-partial" => art::FOLDER,
         "new-partial" => art::FILE,
         "save-partial" | "save-partial-as" => art::SAVE,
@@ -538,6 +693,7 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
         "import" => art::DOWNLOAD,
         "show-file" | "copy-to-partial" | "move-to-partial" => art::EXTERNAL,
         "edit-panel" | "change-command" | "pick-launcher" => art::EDIT,
+        _ if key.starts_with("replace-") => art::REPLACE,
         "add-panel" => art::PANELS,
         "use-for-button" | "use-for-double-click" => art::MOUSE,
         "delete" | "do-nothing" | "mouse-clear" | "ws-delete" | "ws-delete-tool" => art::TRASH,
@@ -574,7 +730,7 @@ const ROW_KEYS: &[&str] = &[
     "add-double-click",
     "add-entry",
     "add-flyout",
-    "add-item",
+    "add-lisp",
     "add-panel",
     "add-row",
     "add-separator",
@@ -593,12 +749,14 @@ const ROW_KEYS: &[&str] = &[
     "add-to-workspace",
     "add-tool",
     "change-command",
+    "change-key",
     "copy",
     "copy-to-partial",
     "delete",
     "do-nothing",
     "duplicate",
     "edit-panel",
+    "keys-reset",
     "load-partial",
     "mouse-clear",
     "move-down",
@@ -608,6 +766,7 @@ const ROW_KEYS: &[&str] = &[
     "new-menu",
     "new-panel",
     "new-partial",
+    "new-shortcut",
     "new-tab",
     "new-toolbar",
     "new-toolbox",
@@ -616,10 +775,17 @@ const ROW_KEYS: &[&str] = &[
     "pick-launcher",
     "remove",
     "remove-from-state",
+    "replace-command",
+    "replace-control",
+    "replace-menu",
+    "replace-panel",
+    "replace-tab",
+    "replace-toolbar",
     "revert",
     "revert-partial",
     "save-partial",
     "save-partial-as",
+    "show-file",
     "use-for-button",
     "use-for-double-click",
     "ws-add-menu",

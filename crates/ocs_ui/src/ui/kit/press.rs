@@ -19,6 +19,8 @@ struct PressFirst<'a> {
 /// What a press sends: a message, or one made from where it was.
 enum Sent<'a> {
     Fixed(Box<Message>),
+    /// Not on a press: when the left button is let go, wherever that is.
+    Release(Box<Message>),
     At(Box<dyn Fn(iced::Point, Size) -> Message + 'a>),
 }
 
@@ -47,6 +49,21 @@ pub fn press_at<'a>(
         content: content.into(),
         button: None,
         message: Sent::At(Box::new(at)),
+    })
+}
+
+/// `content`, sending `message` when the left button is let go, after
+/// `content` handled that: over it, next to it or outside the window. It
+/// always hears it: one that only listens once a press is handled misses
+/// a click that ends before the window is drawn again.
+pub fn released<'a>(
+    content: impl Into<Element<'a, Message>>,
+    message: Message,
+) -> Element<'a, Message> {
+    Element::new(PressFirst {
+        content: content.into(),
+        button: None,
+        message: Sent::Release(Box::new(message)),
     })
 }
 
@@ -89,10 +106,10 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
             let heard = match self.button {
                 Some(heard) => *button == heard,
                 None => matches!(button, mouse::Button::Left | mouse::Button::Right),
-            };
+            } && !matches!(self.message, Sent::Release(_));
             if let Some(p) = cursor.position_over(bounds).filter(|_| heard) {
                 shell.publish(match &self.message {
-                    Sent::Fixed(message) => message.as_ref().clone(),
+                    Sent::Fixed(message) | Sent::Release(message) => message.as_ref().clone(),
                     Sent::At(at) => at(
                         iced::Point::new(p.x - bounds.x, p.y - bounds.y),
                         bounds.size(),
@@ -109,6 +126,15 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
             shell,
             viewport,
         );
+        if let Sent::Release(message) = &self.message {
+            if matches!(
+                event,
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                    | Event::Touch(iced::touch::Event::FingerLifted { .. })
+            ) {
+                shell.publish(message.as_ref().clone());
+            }
+        }
     }
 
     fn mouse_interaction(
@@ -181,8 +207,8 @@ impl Widget<Message, Theme, iced::Renderer> for PressFirst<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ui::properties::PropMsg;
     use crate::ui::message::Message;
+    use crate::ui::properties::PropMsg;
     use crate::ui::style::kit_metrics as km;
 
     /// A press in a grid row's value field selects the row, although the
@@ -205,9 +231,24 @@ mod tests {
         ui.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
             iced::mouse::Button::Left,
         ))]);
-        let selected = ui
-            .into_messages()
-            .any(|m| matches!(m, Message::Prop(PropMsg::RowSelect(ref key)) if key == "Misc/Hyperlink"));
+        let selected = ui.into_messages().any(
+            |m| matches!(m, Message::Prop(PropMsg::RowSelect(ref key)) if key == "Misc/Hyperlink"),
+        );
         assert!(selected, "the row is selected");
+    }
+
+    /// A click that ends before the window is drawn again is heard, also
+    /// where the pointer went off the content meanwhile.
+    #[test]
+    fn letting_go_is_always_heard() {
+        use iced::mouse::{Button, Event};
+        let held = super::released(crate::ui::kit::name_text("Hyperlink"), Message::Noop);
+        let mut ui = iced_test::simulator(held);
+        ui.point_at(iced::Point::new(2.0, 2.0));
+        ui.simulate([iced::Event::Mouse(Event::ButtonPressed(Button::Left))]);
+        ui.point_at(iced::Point::new(-50.0, -50.0));
+        ui.simulate([iced::Event::Mouse(Event::ButtonReleased(Button::Left))]);
+        let heard = ui.into_messages().filter(|m| matches!(m, Message::Noop));
+        assert_eq!(heard.count(), 1);
     }
 }

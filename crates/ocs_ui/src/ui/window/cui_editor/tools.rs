@@ -51,6 +51,10 @@ pub fn pick_rows<'a>(ctx: &Ctx<'a>, picked: Option<&ToolDraft>) -> Vec<Element<'
     let state = ctx.state;
     let needle = state.dialog_search.trim().to_lowercase();
     let searching = !needle.is_empty();
+    // A key or a mouse button runs a command, not a plugin's whole list.
+    let lists = !matches!(state.dialog, Some(super::Dialog::Mouse { .. }));
+    let fits =
+        |tool: &&PluginTool| lists || !crate::ui::command_table::is_loaded_list(&tool.command);
     let mut out: Vec<Element<'a, Message>> = Vec::new();
     let tool_row =
         |draft: ToolDraft, toolbox: &str, depth: u16, out: &mut Vec<Element<'a, Message>>| {
@@ -110,30 +114,35 @@ pub fn pick_rows<'a>(ctx: &Ctx<'a>, picked: Option<&ToolDraft>) -> Vec<Element<'
             }
         }
     }
-    // The loaded plugins, a toolbox for each.
-    let plugins: Vec<&PluginBox> = plugins(ctx)
-        .iter()
-        .filter(|p| plugin_matching(p, &needle).next().is_some())
-        .collect();
-    if plugins.is_empty() {
-        return out;
-    }
-    let key = format!("{PLUGINS_KEY}-pick");
-    let open = searching || !state.open_toolboxes.contains(&key);
-    let title = crate::t!("Plugins");
-    out.push(ctx.row(title).fold(open, msg(Msg::FoldToolbox(key))).view());
-    for plugin in plugins.into_iter().filter(|_| open) {
-        let key = format!("{}-pick", plugin_key(&plugin.name));
-        let open = searching || state.open_toolboxes.contains(&key);
-        out.push(
-            ctx.row(plugin.name.clone())
-                .depth(1)
-                .fold(open, msg(Msg::FoldToolbox(key)))
-                .view(),
-        );
-        if open {
-            for tool in plugin_matching(plugin, &needle) {
-                tool_row(plugin_draft(tool), &plugin.name, 2, &mut out);
+    // The loaded plugins and the LISP files, a toolbox for each.
+    let groups = [
+        (plugins(ctx), PLUGINS_KEY, crate::t!("Plugins").into_owned()),
+        (lisp_files(ctx), LISP_KEY, crate::tr!("cui", "tab-lisp")),
+    ];
+    for (boxes, key, title) in groups {
+        let boxes: Vec<&PluginBox> = boxes
+            .iter()
+            .filter(|p| plugin_matching(p, &needle).any(|tool| fits(&tool)))
+            .collect();
+        if boxes.is_empty() {
+            continue;
+        }
+        let key = format!("{key}-pick");
+        let open = searching || !state.open_toolboxes.contains(&key);
+        out.push(ctx.row(title).fold(open, msg(Msg::FoldToolbox(key))).view());
+        for plugin in boxes.into_iter().filter(|_| open) {
+            let key = format!("{}-pick", plugin_key(&plugin.name));
+            let open = searching || state.open_toolboxes.contains(&key);
+            out.push(
+                ctx.row(plugin.name.clone())
+                    .depth(1)
+                    .fold(open, msg(Msg::FoldToolbox(key)))
+                    .view(),
+            );
+            if open {
+                for tool in plugin_matching(plugin, &needle).filter(fits) {
+                    tool_row(plugin_draft(tool), &plugin.name, 2, &mut out);
+                }
             }
         }
     }
@@ -164,7 +173,10 @@ fn plugin_matching<'p, 'n>(
 /// The key the Plugins group's fold is kept under in `State::folded`.
 const PLUGINS_KEY: &str = "\u{1}plugins";
 
-/// The key a plugin's toolbox is kept unfolded under.
+/// The same for the LISP group.
+const LISP_KEY: &str = "\u{1}lisp";
+
+/// The key a plugin's toolbox, or a LISP file's, is kept unfolded under.
 fn plugin_key(name: &str) -> String {
     format!("{PLUGINS_KEY}\u{0}{}", name.to_lowercase())
 }
@@ -276,6 +288,7 @@ enum Entry<'b> {
     ControlsHead(bool),
     Control(crate::ui::cui::ControlKind),
     PluginsHead(bool),
+    LispHead(bool),
     Plugin(&'b PluginBox, bool),
     PluginTool(&'b PluginTool),
 }
@@ -283,6 +296,11 @@ enum Entry<'b> {
 /// The loaded plugins with tools.
 fn plugins<'a>(ctx: &Ctx<'a>) -> &'a [PluginBox] {
     ctx.ribbon.map_or(&[], |ribbon| ribbon.plugin_tools())
+}
+
+/// The LISP files with commands, as [`plugins`].
+fn lisp_files<'a>(ctx: &Ctx<'a>) -> &'a [PluginBox] {
+    &ctx.lisp.boxes
 }
 
 /// The partial file toolbox `name` (as resolved) belongs to.
@@ -310,20 +328,27 @@ fn entries<'a: 'c, 'c>(ctx: &'c Ctx<'a>) -> Vec<Entry<'c>> {
     let state = ctx.state;
     let needle = state.search.trim().to_lowercase();
     let searching = !needle.is_empty();
-    let plugins: Vec<&PluginBox> = plugins(ctx)
-        .iter()
-        .filter(|p| plugin_matching(p, &needle).next().is_some())
-        .collect();
-    if plugins.is_empty() {
-        return out;
-    }
-    let open = searching || !state.folded.contains(PLUGINS_KEY);
-    out.push(Entry::PluginsHead(open));
-    for plugin in plugins.into_iter().filter(|_| open) {
-        let open = searching || state.open_toolboxes.contains(&plugin_key(&plugin.name));
-        out.push(Entry::Plugin(plugin, open));
-        if open {
-            out.extend(plugin_matching(plugin, &needle).map(Entry::PluginTool));
+    for (boxes, lisp) in [(plugins(ctx), false), (lisp_files(ctx), true)] {
+        let boxes: Vec<&PluginBox> = boxes
+            .iter()
+            .filter(|p| plugin_matching(p, &needle).next().is_some())
+            .collect();
+        if boxes.is_empty() {
+            continue;
+        }
+        let key = if lisp { LISP_KEY } else { PLUGINS_KEY };
+        let open = searching || !state.folded.contains(key);
+        out.push(if lisp {
+            Entry::LispHead(open)
+        } else {
+            Entry::PluginsHead(open)
+        });
+        for plugin in boxes.into_iter().filter(|_| open) {
+            let open = searching || state.open_toolboxes.contains(&plugin_key(&plugin.name));
+            out.push(Entry::Plugin(plugin, open));
+            if open {
+                out.extend(plugin_matching(plugin, &needle).map(Entry::PluginTool));
+            }
         }
     }
     out
@@ -479,6 +504,7 @@ fn entry_press(entry: &Entry) -> Option<Message> {
         Entry::ControlsHead(_)
         | Entry::Control(_)
         | Entry::PluginsHead(_)
+        | Entry::LispHead(_)
         | Entry::Plugin(..)
         | Entry::PluginTool(_) => None,
     }
@@ -524,7 +550,7 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             .into(),
     );
     let depth = |entry: &Entry| match entry {
-        Entry::Group(..) | Entry::ControlsHead(_) | Entry::PluginsHead(_) => 0,
+        Entry::Group(..) | Entry::ControlsHead(_) | Entry::PluginsHead(_) | Entry::LispHead(_) => 0,
         Entry::Toolbox(..) | Entry::Control(_) | Entry::Plugin(..) => 1,
         Entry::Command(_) | Entry::PluginTool(_) => 2,
     };
@@ -536,6 +562,7 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         Entry::ControlsHead(_)
         | Entry::Control(_)
         | Entry::PluginsHead(_)
+        | Entry::LispHead(_)
         | Entry::Plugin(..)
         | Entry::PluginTool(_) => false,
         Entry::Command(command) => match &state.command_pick {
@@ -602,6 +629,11 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
                 .row(crate::t!("Plugins"))
                 .depth(depth(entry))
                 .fold(*open, msg(Msg::FoldTree(PLUGINS_KEY.to_string())))
+                .view(),
+            Entry::LispHead(open) => ctx
+                .row(crate::tr!("cui", "tab-lisp"))
+                .depth(depth(entry))
+                .fold(*open, msg(Msg::FoldTree(LISP_KEY.to_string())))
                 .view(),
             Entry::Plugin(plugin, open) => ctx
                 .row(plugin.name.clone())

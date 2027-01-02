@@ -296,7 +296,7 @@ pub fn own_face(line: &str) -> Option<OwnFace> {
 }
 
 /// Whether an icon's `bytes` stand for a picture of the user's, which only
-/// [`element`] draws (not a canvas).
+/// [`element`] and [`draw`] draw.
 pub fn is_own_art(bytes: &'static [u8]) -> bool {
     BY_ART.with_borrow(|by_art| by_art.contains_key(&(bytes.as_ptr() as usize)))
 }
@@ -424,6 +424,51 @@ pub fn element<'a, M: 'a>(bytes: &'static [u8], size: f32, opacity: f32) -> Opti
             Some(picture) => picture.view(size, opacity),
             None => letter_face(shown.letters.clone(), size, opacity),
         })
+    })
+}
+
+/// [`element`] on a canvas, in `square`; `false` for any other icon, and
+/// then nothing is drawn.
+pub fn draw(
+    bytes: &'static [u8],
+    frame: &mut iced::widget::canvas::Frame,
+    square: iced::Rectangle,
+    theme: &Theme,
+) -> bool {
+    use iced::widget::canvas;
+    let Some(index) = BY_ART.with_borrow(|by_art| by_art.get(&(bytes.as_ptr() as usize)).copied())
+    else {
+        return false;
+    };
+    SHOWN.with_borrow(|shown| {
+        let Some(shown) = shown.get(index) else {
+            return false;
+        };
+        if let Some(picture) = &shown.picture {
+            picture.draw(frame, square);
+            return true;
+        }
+        // As `letter_face` has them.
+        let size = square.width;
+        let edge = canvas::Path::rounded_rectangle(
+            square.position() + iced::Vector::new(0.5, 0.5),
+            iced::Size::new(size - 1.0, square.height - 1.0),
+            (size * 0.15).into(),
+        );
+        frame.stroke(
+            &edge,
+            canvas::Stroke::default().with_color(chrome::text(theme).scale_alpha(0.5)),
+        );
+        frame.fill_text(canvas::Text {
+            content: shown.letters.clone(),
+            position: square.center(),
+            color: chrome::text(theme),
+            size: (size * 0.55).into(),
+            align_x: text::Alignment::Center,
+            align_y: iced::alignment::Vertical::Center,
+            ..Default::default()
+        });
+        true
     })
 }
 

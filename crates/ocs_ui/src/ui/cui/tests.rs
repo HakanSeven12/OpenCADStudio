@@ -238,6 +238,7 @@ fn sample() -> CuiFile {
         double_clicks: Vec::new(),
         mouse_buttons: Vec::new(),
         object_props: Vec::new(),
+        lisp_files: Vec::new(),
         // A key with a letter, a named key, and one taken away.
         accelerators: vec![
             Accelerator {
@@ -1257,7 +1258,7 @@ mod shortcut_menus {
             };
             assert_eq!(
                 subs("OBJECT_DIMENSION"),
-                ["Dimension Edit", "Annotative Object Scale"]
+                ["Dimension E&dit", "Annotative O&bject Scale"]
             );
             for alias in [
                 "OBJECT_HATCH",
@@ -1265,13 +1266,13 @@ mod shortcut_menus {
                 "OBJECT_LEADER",
                 "OBJECTS_DIMENSION",
             ] {
-                assert_eq!(subs(alias), ["Annotative Object Scale"], "{alias}");
+                assert_eq!(subs(alias), ["Annotative O&bject Scale"], "{alias}");
             }
             assert!(file.menu("cmObjectDimensionEdit").is_none());
             assert!(!file
                 .menus
                 .iter()
-                .any(|m| m.title == "Annotative Object Scale"));
+                .any(|m| m.title == "Annotative O&bject Scale"));
         }
     }
 
@@ -1908,4 +1909,56 @@ fn a_partial_file_takes_no_key_in_use() {
     let now = &cui.resolved().accelerators;
     assert_eq!(now[..before.len()], before[..]);
     assert_eq!(now[before.len()..], [key("Ctrl+J", "ONE:go")]);
+}
+
+/// Another panel takes the place on its tab, and folds as the old one did;
+/// another command on a button leaves the old label and key tip behind.
+#[test]
+fn a_replaced_panel_or_command_keeps_its_place() {
+    use ribbon::Collapse;
+    let mut main = main_cui().clone();
+    let tab = main
+        .ribbon_tabs
+        .iter_mut()
+        .find(|tab| tab.panels.len() > 2)
+        .expect("a tab with panels");
+    let (at, how) = (1, Collapse::Never);
+    let old = tab.panels[at].clone();
+    tab.set_collapse(&old, how);
+    let (tab, main) = (tab.clone(), &main);
+    let new = &main
+        .ribbon_panels
+        .iter()
+        .find(|panel| {
+            !tab.panels
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(&panel.alias))
+        })
+        .expect("another panel")
+        .alias;
+    let mut user = CuiFile::default();
+    replace::tab_panel(&mut user, main, &tab.alias, at, new).expect("replaced");
+    let after = user.ribbon_tab(&tab.alias).expect("changed");
+    assert_eq!(
+        (after.panels.len(), &after.panels[at]),
+        (tab.panels.len(), new)
+    );
+    assert!(after.collapse.contains(&(new.clone(), how)));
+
+    let old = Tool {
+        id: "b1".into(),
+        cmd: "line".into(),
+        label: "Mine".into(),
+        keytip: "L".into(),
+        ..Tool::default()
+    };
+    let new = Tool {
+        cmd: "circle".into(),
+        ..Tool::default()
+    };
+    let tool = replace::tool(&old, new);
+    assert_eq!(
+        (tool.id.as_str(), tool.label.as_str(), tool.keytip.as_str()),
+        ("b1", "", "")
+    );
 }

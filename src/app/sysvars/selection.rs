@@ -507,6 +507,24 @@ inventory::submit!(crate::app::commands::AppTransparentFamily {
     },
 });
 
+// The customization file's commands for what a key of OCS does (Coordinates,
+// Object Snap On/Off, Dynamic UCS On/Off, Selection Cycling On/Off, Next
+// Viewport), on a button or a key: also while a command runs.
+inventory::submit!(crate::app::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        let action = cmd.trim_start_matches(['_', '.']);
+        [
+            "CYCLECOORDS",
+            "TOGGLEOSNAP",
+            "TOGGLEDUCS",
+            "TOGGLESELECTIONCYCLING",
+            "NEXTVIEWPORT",
+        ]
+        .contains(&action)
+        .then(|| app.run_action(action))
+    },
+});
+
 /// SELECTIONMODES: the parts of objects a Ctrl+click picks.
 pub(super) fn setvar_selectionmodes(
     app: &mut OpenCADStudio,

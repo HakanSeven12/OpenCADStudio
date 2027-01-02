@@ -328,6 +328,8 @@ pub enum ModalKind {
     MissingFonts,
     /// References of the drawing are on a server that is not allowed yet.
     ServerPrompt,
+    /// May the LISP files of a customization file load?
+    CuiLisp,
     RecoveryPrompt,
     /// The recovery copies (`.sv$`) of drawings a session that ended left
     /// unsaved: open or delete each (DRAWINGRECOVERY, #5064).
@@ -915,7 +917,8 @@ impl ModalKind {
             | K::PluginDialog
             | K::ExtractionOutdated
             | K::DataExtractionUnsaved
-            | K::ServerPrompt => ToolScope::App,
+            | K::ServerPrompt
+            | K::CuiLisp => ToolScope::App,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => ToolScope::App,
             #[cfg(target_arch = "wasm32")]
@@ -953,7 +956,8 @@ impl ModalKind {
             | K::TraverseUnsaved
             | K::TraverseAdjust
             | K::DataExtractionUnsaved
-            | K::ServerPrompt => true,
+            | K::ServerPrompt
+            | K::CuiLisp => true,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => true,
             _ => false,

@@ -37,11 +37,15 @@ impl OpenCADStudio {
             base: cui.base_commands(),
             below_user: cui.below_user(),
             applied: self.cui.resolved(),
+            lisp: &self.cui_lisp.view,
+            lisp_commands: &self.command_line.registered_commands,
+            lisp_plugin: state.node != crate::ui::window::cui_editor::Node::Lisp
+                || self.lisp_plugin_on(),
             keys: (state.node == crate::ui::window::cui_editor::Node::Keyboard)
-                .then(|| self.keys_view(state.keys_selected)),
+                .then(|| self.keys_view()),
             aliases: (state.node == crate::ui::window::cui_editor::Node::Aliases)
                 .then(|| self.aliases_view()),
-            does: Some(Box::new(move |command: &str| self.command_does(command))),
+            keys_of: Some(Box::new(move |id: &str| self.keys_of_command(id))),
             guides: Default::default(),
             toolbar_look: Some(crate::ui::window::cui_editor::ToolbarLook {
                 size: self.toolbar_button_size(),
@@ -53,74 +57,15 @@ impl OpenCADStudio {
         })
     }
 
-    /// What the application finds out about the shortcut editor's rows:
-    /// keys taken twice, commands it cannot run, the row offering
-    /// suggestions and those suggestions.
-    #[allow(clippy::type_complexity)]
-    fn shortcut_findings(
+    /// Commands of `rows` of the Keyboard shortcuts page that nothing runs:
+    /// aliases and the user's own commands run from a key too.
+    pub(in crate::app) fn unknown_key_commands(
         &self,
-    ) -> (
-        rustc_hash::FxHashSet<String>,
-        Vec<(String, String)>,
-        rustc_hash::FxHashSet<String>,
-        Option<usize>,
-        Vec<String>,
-    ) {
-        // Keys claimed by two rows — the cells turn red and a persistent
-        // warning names the command already using each key.
-        let (duplicate_set, duplicate_conflicts) = duplicate_rows(
-            &self.shortcut_editor.shortcut_editor_rows,
-            crate::app::shortcuts::normalize_key,
-        );
-        // Aliases and the user's own commands run from a key too.
-        let own = self.command_aliases.keys().cloned().chain(
-            self.ribbon
-                .user_commands()
-                .iter()
-                .map(|command| command.name.to_uppercase()),
-        );
-        let unknown_set =
-            self.unknown_commands(&self.shortcut_editor.shortcut_editor_rows, own);
-        // The row being typed in offers the commands the command line would
-        // complete its text to.
-        let suggest_row = self.shortcut_editor.shortcut_suggest.as_ref().and_then(|(idx, typed)| {
-            let (_, command) = self.shortcut_editor.shortcut_editor_rows.get(*idx)?;
-            (command == typed).then_some(*idx)
-        });
-        let suggestions = suggest_row.map_or_else(Vec::new, |idx| {
-            crate::ui::window::shortcuts::suggestions(
-                &self.shortcut_editor.shortcut_editor_rows[idx].1,
-                self.command_line.command_names,
-                &self.command_line.dynamic_commands,
-                &self.command_aliases,
-            )
-        });
-        (
-            duplicate_set,
-            duplicate_conflicts,
-            unknown_set,
-            suggest_row,
-            suggestions,
-        )
-    }
-
-    /// The Keyboard shortcuts page of Customize User Interface.
-    fn keys_view(&self, selected: Option<usize>) -> crate::ui::window::shortcuts::KeysView<'_> {
-        let (duplicate_keys, duplicate_conflicts, unknown_commands, suggest_row, suggestions) =
-            self.shortcut_findings();
-        crate::ui::window::shortcuts::KeysView {
-            rows: &self.shortcut_editor.shortcut_editor_rows,
-            filter: &self.shortcut_editor.shortcut_filter,
-            capture_row: self.shortcut_editor.shortcut_capture_row,
-            suggest_row,
-            suggestions,
-            pending_add: self.shortcut_editor.shortcut_pending_add,
-            reset_confirm: self.shortcut_editor.shortcut_reset_confirm,
-            duplicate_keys,
-            duplicate_conflicts,
-            unknown_commands,
-            selected,
-        }
+        rows: &[(String, String)],
+    ) -> rustc_hash::FxHashSet<String> {
+        let own = self.ribbon.user_commands().iter();
+        let own = own.map(|command| command.name.to_uppercase());
+        self.unknown_commands(rows, self.command_aliases.keys().cloned().chain(own))
     }
 
     /// The Command aliases page of Customize User Interface: the alias
@@ -170,13 +115,15 @@ impl OpenCADStudio {
         rows.iter()
             .map(|(_, command)| command.trim())
             .filter(|command| !command.is_empty() && !valid.contains(*command))
+            // One a plugin knows by the prefix of its commands.
+            .filter(|command| !crate::plugin::registry::advertises(self, command))
             .map(str::to_string)
             .collect()
     }
 
     /// What `command` does, in a few words: a user's command's tooltip or
     /// label, a built-in one's ribbon name, or what an alias stands for.
-    fn command_does(&self, command: &str) -> String {
+    pub(in crate::app) fn command_does(&self, command: &str) -> String {
         let command = command.trim();
         if command.is_empty() {
             return String::new();

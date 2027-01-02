@@ -9,13 +9,14 @@ use crate::ui::cui::edit::{self, EditError};
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::{partial, ControlKind, CuiFile, Image, Toolbar, ToolbarItem};
 use crate::ui::message::Message;
-use crate::ui::window::cui_editor::mouse::MouseEdit;
+use crate::ui::window::cui_editor::mouse::{MouseEdit, Place};
 use crate::ui::window::cui_editor::pick;
 use crate::ui::window::cui_editor::tree::menu_key;
 use crate::ui::window::cui_editor::workspaces::WsEdit;
 use crate::ui::window::cui_editor::{
     Dialog, Draft, Drag, LoadedFile, Msg, Node, Then, TitleFor, ToolDraft, ToolField, TreeTarget,
 };
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// Tool image's grid scrolled to its picked icon, once drawn.
 pub(super) fn reveal_picked_icon() -> Task<Message> {
@@ -503,6 +504,7 @@ impl OpenCADStudio {
 
     /// Close the window; edits not applied are dropped.
     fn close_cui_editor(&mut self) -> Task<Message> {
+        self.stop_key_capture();
         // It opens on the same page next time.
         if let Some(state) = self.cui_editor.take() {
             let page = state.node.key();
@@ -512,6 +514,13 @@ impl OpenCADStudio {
             }
         }
         self.update(Message::CloseModal)
+    }
+
+    /// The Keyboard shortcuts page waits for a key no longer: it is left.
+    fn stop_key_capture(&mut self) {
+        if self.shortcut_editor.capturing() {
+            self.shortcut_editor.update(ShortcutMsg::CaptureCancel);
+        }
     }
 
     /// The picked toolbar and item.
@@ -599,15 +608,44 @@ impl OpenCADStudio {
         }
     }
 
+    /// Another page or row picked shows another preview: it starts at its
+    /// left end, without the left fade (a preview that fits reports no
+    /// scroll, so the old offset would keep it).
+    fn cui_shown(&self) -> Option<impl PartialEq> {
+        self.cui_editor.as_ref().map(|state| {
+            let ribbon = match &state.ribbon_pick {
+                // A panel on a tab, a part of a panel: the same preview.
+                Some(TreeTarget::RibbonTabPanel(alias, _)) => {
+                    Some(TreeTarget::RibbonTab(alias.clone()))
+                }
+                Some(TreeTarget::PanelPart(alias, _)) => {
+                    Some(TreeTarget::RibbonPanel(alias.clone()))
+                }
+                other => other.clone(),
+            };
+            (state.node, ribbon, state.toolbar.clone())
+        })
+    }
+
+    /// What the search above the tree looks for: the parts of the page.
+    fn cui_part(&self) -> Option<impl PartialEq> {
+        self.cui_editor.as_ref().map(|state| {
+            (
+                state.toolbar.clone(),
+                state.menu.clone(),
+                state.qat_item,
+                (state.ws_pick.clone(), state.mouse_pick.clone()),
+                (state.ribbon_pick.clone(), state.lisp_pick.clone()),
+            )
+        })
+    }
+
     pub(in crate::app) fn update_cui_editor(&mut self, msg: Msg) -> Task<Message> {
-        // Another page or row picked shows another preview: it starts at its
-        // left end, without the left fade (a preview that fits reports no
-        // scroll, so the old offset would keep it).
-        let shown = |app: &Self| {
-            app.cui_editor
-                .as_ref()
-                .map(|state| (state.node, state.ribbon_pick.clone(), state.toolbar.clone()))
-        };
+        // Every click ends with one: with nothing held it changes nothing.
+        let held = self.cui_editor.as_ref().is_some_and(|s| s.drag.is_some());
+        if matches!(msg, Msg::DragEnd) && !held {
+            return Task::none();
+        }
         // The row picked in the tree.
         let picked = |app: &Self| {
             app.cui_editor.as_ref().map(|state| {
@@ -619,16 +657,27 @@ impl OpenCADStudio {
                         state.mouse_pick.clone(),
                     ),
                     (state.ribbon_pick.clone(), state.tools_pick.clone()),
+                    // The picked key.
+                    app.shortcut_editor.shortcut_selected,
                 )
             })
         };
         // What the right column lists.
         let listed = |app: &Self| app.cui_editor.as_ref().map(|state| pick::column_of(state));
-        let before = shown(self);
+        let before_part = self.cui_part();
+        let before_tab = self.cui_editor.as_ref().map(|s| s.node.tab());
+        // A right-click picks a row in view, another page keeps its search.
+        let keeps_search = matches!(msg, Msg::TreeMenu(_) | Msg::MoreMenu(..) | Msg::Tab(_));
+        let reveals = matches!(msg, Msg::Reveal(_) | Msg::OpenTabPanel(..) | Msg::BackToTab);
+        let before = self.cui_shown();
         let before_list = listed(self);
         let before_pick = picked(self);
         let next = self.row_after_delete(&msg);
         let mut task = self.update_cui_editor_msg(msg);
+        let node = self.cui_editor.as_ref().map(|s| s.node);
+        if node.is_some_and(|node| node != Node::Keyboard) {
+            self.stop_key_capture();
+        }
         // The picked row was deleted: on with the next, which may be picked
         // by the same place.
         let next = next.filter(|_| picked(self) != before_pick);
@@ -661,7 +710,11 @@ impl OpenCADStudio {
             self.cui_pick_moved();
         }
         self.with_cui_draft(Self::show_cui_long_text);
-        if !matches!(listed(self), None | Some(pick::Column::Hint)) && listed(self) != before_list {
+        if !matches!(
+            listed(self),
+            None | Some(pick::Column::Hint | pick::Column::None)
+        ) && listed(self) != before_list
+        {
             // Another list there: from its top, then to what is lit.
             if let Some(state) = self.cui_editor.as_mut() {
                 state.item_search.clear();
@@ -677,25 +730,46 @@ impl OpenCADStudio {
             // The same list: to what the row picked now stands for.
             task = Task::batch([task, self.with_cui_draft(Self::reveal_item)]);
         }
+        if !pressed && !deleted && !keeps_search && self.cui_part() != before_part {
+            if let Some(state) = self.cui_editor.as_mut() {
+                let tab = state.node.tab();
+                if state.tree_searching() && (reveals || before_tab == Some(tab)) {
+                    // What was just made, or opened from elsewhere, shows,
+                    // whatever was searched for.
+                    state.set_tree_search(tab, String::new());
+                    task = task.chain(crate::ui::kit::reveal_picked(
+                        crate::ui::window::cui_editor::tree::TREE_ID,
+                    ));
+                }
+            }
+        }
         if !pressed && moved {
             // What was just made or moved: in view, its command lit.
             let row = self.with_cui_draft(Self::show_picked_row);
             let command = self.with_cui_draft(Self::reveal_tool);
             task = Task::batch([task, row, command]);
         }
-        if shown(self) == before {
-            return task;
+        use crate::ui::window::cui_editor::PREVIEW_ID;
+        // What is picked in the tree comes in view in the preview.
+        let picked = crate::ui::kit::show_picked_target(
+            PREVIEW_ID,
+            crate::ui::style::kit_metrics::CUI_FADE_W,
+        );
+        if self.cui_shown() == before {
+            return if moved {
+                Task::batch([task, picked])
+            } else {
+                task
+            };
         }
-        Task::batch([
-            task,
-            iced::widget::operation::scroll_to(
-                iced::widget::Id::new(crate::ui::window::cui_editor::PREVIEW_ID),
-                iced::widget::scrollable::AbsoluteOffset {
-                    x: Some(0.0),
-                    y: None,
-                },
-            ),
-        ])
+        let start = iced::widget::operation::scroll_to(
+            iced::widget::Id::new(PREVIEW_ID),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: Some(0.0),
+                y: None,
+            },
+        );
+        Task::batch([task, start.chain(picked)])
     }
 
     /// The editor of a description or help text holds the one the
@@ -737,7 +811,7 @@ impl OpenCADStudio {
 
     /// The picked row in view: its file and kind unfolded, the lists
     /// scrolled to it.
-    fn show_picked_row(&mut self) -> Task<Message> {
+    pub(super) fn show_picked_row(&mut self) -> Task<Message> {
         use crate::ui::window::cui_editor::{tools, tree};
         let groups: Vec<String> = self
             .cui
@@ -768,6 +842,8 @@ impl OpenCADStudio {
             && state.ribbon_pick.is_none()
             && state.ws_pick.is_none()
             && state.mouse_pick.is_none()
+            && (state.node != Node::Keyboard
+                || self.shortcut_editor.shortcut_selected.is_none())
         {
             return Task::none();
         }
@@ -798,6 +874,10 @@ impl OpenCADStudio {
             ) => Some(name.clone()),
             (Node::MouseButtons | Node::DoubleClick, ..) => {
                 self.unfold_mouse_row();
+                return crate::ui::kit::reveal_picked(tree::TREE_ID);
+            }
+            (Node::Keyboard, ..) => {
+                self.unfold_key_row();
                 return crate::ui::kit::reveal_picked(tree::TREE_ID);
             }
             _ => None,
@@ -928,7 +1008,14 @@ impl OpenCADStudio {
                 self.finish_partial_revert(&group, &path, read);
                 Task::none()
             }
-            Msg::SavePartialTo(group, path, then) => self.write_partial_file(&group, &path, then),
+            Msg::SavePartialTo(group, path, then) => self.save_partial_to(&group, &path, then),
+            Msg::ShowHelp => {
+                let topic = self
+                    .cui_editor
+                    .as_ref()
+                    .map(|s| crate::ui::window::cui_editor::help_of(s));
+                self.open_help(topic)
+            }
             Msg::PartialAnswer(answer) => self.answer_partial(answer),
             Msg::ToPartial(what, group) => {
                 self.with_cui_draft(|app| app.start_partial_move(&what, &group));
@@ -1030,9 +1117,18 @@ impl OpenCADStudio {
 
     /// A message that edits the window's working copy (swapped in).
     fn update_cui_draft(&mut self, msg: Msg) -> Task<Message> {
-        if matches!(msg, Msg::Duplicate) {
-            self.cui_duplicate();
-            return Task::none();
+        match msg {
+            Msg::Duplicate => {
+                self.cui_duplicate();
+                return Task::none();
+            }
+            Msg::Lisp(edit) => return self.update_cui_lisp(edit),
+            Msg::DuplicateTool(id) => return self.cui_duplicate_tool(&id),
+            Msg::DuplicateListed(of, id) => {
+                self.cui_duplicate_listed(of, &id);
+                return self.reveal_item();
+            }
+            _ => {}
         }
         let msg = match self.update_cui_tools(msg) {
             Ok(task) => return task,
@@ -1073,8 +1169,12 @@ impl OpenCADStudio {
         let picked_row = row.is_some();
         let task = self.update_cui_node(msg);
         if let (Some(row), Some(state)) = (row, self.cui_editor.as_mut()) {
-            state.drag = Some(Drag::Row(row));
-            state.drag_at = None;
+            // While a search hides rows none is moved: what is between them
+            // does not show.
+            if !state.tree_searching() {
+                state.drag = Some(Drag::Row(row));
+                state.drag_at = None;
+            }
         }
         if picked_row {
             return Task::batch([task, self.reveal_tool()]);
@@ -1303,6 +1403,18 @@ impl OpenCADStudio {
                     return Ok(task);
                 }
             }
+            Msg::TreeSearch(text) => {
+                let emptied = text.is_empty();
+                state.set_tree_search(state.node.tab(), text);
+                if emptied {
+                    return Ok(self.with_cui_draft(Self::show_picked_row));
+                }
+                state.tree_view.0 = 0.0;
+                return Ok(iced::widget::operation::snap_to(
+                    iced::widget::Id::new(crate::ui::window::cui_editor::tree::TREE_ID),
+                    iced::widget::scrollable::RelativeOffset::START,
+                ));
+            }
             Msg::PressAt(at, area) => {
                 state.menu_at = Some(at);
                 state.menu_below = false;
@@ -1449,7 +1561,11 @@ impl OpenCADStudio {
             TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => {
                 Some(Msg::Mouse(MouseEdit::Select(target.clone())))
             }
-            TreeTarget::PluginTool(_) => None,
+            TreeTarget::PluginTool(_) | TreeTarget::BuiltInKeys | TreeTarget::KeyNamed(_) => None,
+            TreeTarget::Key(at) => Some(Msg::SelectKey(*at)),
+            TreeTarget::LispFile(_) | TreeTarget::LispCommand(..) => Some(Msg::Lisp(
+                crate::ui::window::cui_editor::lisp::LispEdit::Select(target.clone()),
+            )),
             TreeTarget::Listed(of, id) => {
                 if *of != crate::ui::window::cui_editor::pick::Of::Controls {
                     state.item_pick = Some(id.clone());
@@ -1474,6 +1590,15 @@ impl OpenCADStudio {
             )),
         };
         state.list = None;
+        // A new key that goes as another row is picked moves that row.
+        let target = match target {
+            TreeTarget::Key(at) => TreeTarget::Key(self.shortcut_editor.select(at)),
+            target => target,
+        };
+        let select = match (&target, select) {
+            (TreeTarget::Key(at), Some(_)) => Some(Msg::SelectKey(*at)),
+            (_, select) => select,
+        };
         state.tree_menu = Some(target);
         state.partial_menu = false;
         let Some(select) = select else {
@@ -1495,6 +1620,9 @@ impl OpenCADStudio {
         use crate::ui::window::cui_editor::ribbon::RibbonEdit;
         // What a partial file filled in shows under that file.
         let target = mouse::row_of(&self.cui, target);
+        if let TreeTarget::KeyNamed(key) = &target {
+            return self.reveal_key(key);
+        }
         let (node, select) = match &target {
             TreeTarget::Toolbar(alias) => (Node::Toolbars, Msg::SelectToolbar(alias.clone())),
             TreeTarget::ToolbarItem(alias, index) => {
@@ -1663,10 +1791,12 @@ impl OpenCADStudio {
                 create,
                 picked,
                 draft,
+                replace,
                 ..
             } => {
                 let tool = if create { Some(draft) } else { picked };
                 match tool.filter(|t| !t.command.trim().is_empty()) {
+                    Some(tool) if replace => return self.cui_replace_command(&tool),
                     Some(tool) => return self.add_tool_draft(tool),
                     None => {
                         state.dialog = Some(Dialog::Tool {
@@ -1674,6 +1804,7 @@ impl OpenCADStudio {
                             picked: None,
                             toolbox: String::new(),
                             draft: ToolDraft::default(),
+                            replace,
                         })
                     }
                 }
@@ -1689,6 +1820,11 @@ impl OpenCADStudio {
                 } else {
                     picked.as_ref()
                 };
+                if let (Place::Key(at), Some(tool)) = (&place, tool) {
+                    if !tool.command.trim().is_empty() {
+                        return self.give_key_command(tool, *at);
+                    }
+                }
                 if !self.mouse_dialog_ok(&place, tool) {
                     if let Some(state) = self.cui_editor.as_mut() {
                         state.dialog = Some(Dialog::Mouse {
@@ -1753,7 +1889,11 @@ impl OpenCADStudio {
                 let save = Msg::PartialAnswer(Some(true));
                 return Task::done(Message::Cui(crate::ui::cui::Msg::Editor(Box::new(save))));
             }
-            dialog @ Dialog::PartialChanged(..) => state.dialog = Some(dialog),
+            dialog @ (Dialog::PartialChanged(..) | Dialog::CopyLisp(..)) => {
+                state.dialog = Some(dialog);
+            }
+            // What LISP files do is for a click.
+            Dialog::LispConsent => state.dialog = Some(Dialog::LispConsent),
             Dialog::Manage | Dialog::ConfirmClose | Dialog::ContextMenu(_) | Dialog::Picture(_) => {
             }
         }
@@ -1776,11 +1916,10 @@ impl OpenCADStudio {
                 return Task::none();
             }
             Msg::SelectKey(n) => {
-                if let Some(state) = self.cui_editor.as_mut() {
-                    state.keys_selected = Some(n);
-                }
+                self.shortcut_editor.select(n);
                 return Task::none();
             }
+            Msg::Key(msg) => return self.update_cui_key(msg),
             _ => {}
         }
         let msg = match node {
@@ -1812,7 +1951,7 @@ impl OpenCADStudio {
                 Ok(task) => return task,
                 Err(msg) => *msg,
             },
-            Node::Toolbars | Node::Keyboard | Node::Aliases => msg,
+            Node::Toolbars | Node::Keyboard | Node::Aliases | Node::Lisp => msg,
         };
         let task = match self
             .update_cui_toolbar_edits(msg)
@@ -2394,7 +2533,28 @@ impl OpenCADStudio {
                         state.list = None;
                     }
                     self.edit_cui(|user, resolved| {
-                        edit::replace_qat(user, resolved, index, ToolbarItem::Control(kind, None))
+                        // Its width stays, as on a toolbar.
+                        let items = resolved.qat.as_ref().map(|qat| &qat.items);
+                        let width = match items.and_then(|items| items.get(index)) {
+                            Some(ToolbarItem::Control(_, width)) => *width,
+                            _ => None,
+                        };
+                        edit::replace_qat(user, resolved, index, ToolbarItem::Control(kind, width))
+                    });
+                }
+            }
+            Msg::ControlWidth(text) => {
+                let width = text.trim().parse::<u16>().ok().filter(|w| *w > 0);
+                let held = picked.and_then(|index| {
+                    let qat = self.cui.resolved().qat.as_ref()?;
+                    match qat.items.get(index)? {
+                        ToolbarItem::Control(kind, _) => Some((index, *kind)),
+                        _ => None,
+                    }
+                });
+                if let Some((index, kind)) = held {
+                    self.edit_cui(|user, resolved| {
+                        edit::replace_qat(user, resolved, index, ToolbarItem::Control(kind, width))
                     });
                 }
             }

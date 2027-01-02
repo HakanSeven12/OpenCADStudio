@@ -30,8 +30,8 @@ impl OpenCADStudio {
         stepped.unwrap_or_else(Task::none)
     }
 
-    /// Customize User Interface: the tree, the Command List or the Keyboard
-    /// Shortcuts, whichever was last clicked in. A step picks the row above
+    /// Customize User Interface: the tree, or the Command List,
+    /// whichever was last clicked in. A step picks the row above
     /// or below, as a click on it does, and scrolls it into view.
     fn cui_list_step(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
         use crate::ui::kit::reveal_picked;
@@ -41,38 +41,17 @@ impl OpenCADStudio {
         if state.dialog.is_some() || state.tree_menu.is_some() {
             return None;
         }
+        // A key being captured takes every key, arrows too.
+        let editor = &self.shortcut_editor;
+        if editor.capturing() || editor.shortcut_reset_confirm {
+            return None;
+        }
         let list = state.list_keys?;
-        let (press, scroll) = match list {
-            KeyList::Keys => {
-                // A key being captured takes every key, arrows too.
-                let editor = &self.shortcut_editor;
-                if editor.shortcut_capture_row.is_some() || editor.shortcut_reset_confirm {
-                    return None;
-                }
-                let rows = crate::ui::window::shortcuts::visible_rows(
-                    &editor.shortcut_editor_rows,
-                    &editor.shortcut_filter,
-                    editor.shortcut_pending_add,
-                );
-                let at = state
-                    .keys_selected
-                    .and_then(|picked| rows.iter().position(|row| *row == picked));
-                let to = step(at, rows.len(), 1, direction)?;
-                let press = Message::Cui(crate::ui::cui::Msg::Editor(Box::new(Msg::SelectKey(rows[to]))));
-                (
-                    press,
-                    reveal_picked(crate::ui::window::shortcuts::PAGE_LIST_ID),
-                )
-            }
-            KeyList::Tree | KeyList::Commands => {
-                let forward = matches!(direction, ArrowKey::Down);
-                let (press, to, count) = state.key_rows(list)?.step(forward)?;
-                let scroll = match list {
-                    KeyList::Commands => command_list_show(state.list_view, to, count),
-                    _ => reveal_picked(tree::TREE_ID),
-                };
-                (press, scroll)
-            }
+        let forward = matches!(direction, ArrowKey::Down);
+        let (press, to, count) = state.key_rows(list).step(forward)?;
+        let scroll = match list {
+            KeyList::Commands => command_list_show(state.list_view, to, count),
+            KeyList::Tree => reveal_picked(tree::TREE_ID),
         };
         let picked = self.update_cui_editor(Msg::Keyed(list, Box::new(press)));
         // A key picks as a press does, but no button is held to drag with.

@@ -11,6 +11,7 @@ mod reactor_events;
 mod table_ops;
 mod write_batch;
 pub mod appload;
+pub mod customization;
 
 use ocs_plugin_api::export_plugin;
 use ocs_plugin_api::host::{BuiltinPlugin, HostApi, HostNotification};
@@ -25,7 +26,7 @@ pub static MANIFEST: PluginManifest = PluginManifest {
     api_version: ApiVersion::CURRENT,
     ribbon_order: 150,
     xdata_apps: &[],
-    command_prefixes: &["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH", "LSPRESUME"],
+    command_prefixes: &["OCIDE", "LSP", "LISP", "LSPRUN", "LSPLIST", "LSPRELOAD", "LSPDIR", "LSPERR", "LISPERR", "APPLOAD", "LSPFLUSH", "LSPRESUME", "LSPCUISYNC"],
 };
 
 pub struct OpenCadLispPlugin;

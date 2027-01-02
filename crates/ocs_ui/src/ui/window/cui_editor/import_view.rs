@@ -271,7 +271,7 @@ pub(super) fn view<'a>(ctx: &Ctx<'a>, import: &ImportState) -> Element<'a, Messa
                 active.unwrap_or(0),
             ));
     }
-    look::popover(
+    look::popover_help(
         crate::tr!("cui", "import-title"),
         close.clone(),
         body,

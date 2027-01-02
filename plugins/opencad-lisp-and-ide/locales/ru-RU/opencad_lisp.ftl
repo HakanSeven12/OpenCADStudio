@@ -364,3 +364,9 @@ color-purple-lavender = Фиолетовый / лавандовый (#BD93F9)
 color-magenta = Пурпурный (#FF79C6)
 color-classic-purple = Классический фиолетовый (#800080)
 color-sienna-brown = Сиенский бурый (#A0522D)
+
+cui-own-file = ваши настройки
+cui-loaded = Загружены файлы LISP из «{ $group }»: { $files }
+cui-err-not-found = Файл LISP из файла адаптации не найден: { $path }
+cui-err-changed = Не загружен, так как изменился после вашего разрешения: { $path }. Разрешите его на странице LISP в CUI.
+cui-err-load-failed = Не удалось загрузить { $path }: { $error }

@@ -55,7 +55,8 @@ pub enum Picture {
 
 /// A file's picture as it was read.
 enum Read {
-    Vector(Vec<u8>),
+    /// An SVG and its own size.
+    Vector(Vec<u8>, iced::Size),
     Pixels(::image::RgbaImage),
 }
 
@@ -81,14 +82,15 @@ impl Read {
                 .into_rgba8();
             return Ok(Read::Pixels(pixels));
         }
-        resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
+        let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
             .map_err(|_| Refused::Unreadable)?;
-        Ok(Read::Vector(bytes.to_vec()))
+        let size = iced::Size::new(tree.size().width(), tree.size().height());
+        Ok(Read::Vector(bytes.to_vec(), size))
     }
 
     fn picture(self) -> Picture {
         match self {
-            Read::Vector(bytes) => Picture::Vector(svg::Handle::from_memory(bytes)),
+            Read::Vector(bytes, _) => Picture::Vector(svg::Handle::from_memory(bytes)),
             Read::Pixels(pixels) => {
                 let (width, height) = pixels.dimensions();
                 Picture::Pixels(image::Handle::from_rgba(width, height, pixels.into_raw()))
@@ -111,15 +113,18 @@ pub struct Sizes {
     smaller: Vec<(u32, Picture)>,
     /// The picture as it came.
     full: Picture,
+    /// The picture's own size.
+    natural: iced::Size,
 }
 
 impl Sizes {
     fn new(read: Read) -> Sizes {
         let pixels = match read {
-            Read::Vector(_) => {
+            Read::Vector(_, natural) => {
                 return Sizes {
                     smaller: Vec::new(),
                     full: read.picture(),
+                    natural,
                 }
             }
             Read::Pixels(pixels) => pixels,
@@ -142,6 +147,7 @@ impl Sizes {
         Sizes {
             smaller,
             full: Read::Pixels(pixels).picture(),
+            natural: iced::Size::new(width as f32, height as f32),
         }
     }
 
@@ -153,6 +159,22 @@ impl Sizes {
             .iter()
             .find(|(side, _)| *side >= wanted)
             .map_or(&self.full, |(_, picture)| picture)
+    }
+
+    /// Draws the picture on a canvas, fitted in `square`, in its own colours.
+    pub fn draw(&self, frame: &mut iced::widget::canvas::Frame, square: iced::Rectangle) {
+        let fitted = ContentFit::Contain.fit(self.natural, square.size());
+        let bounds = iced::Rectangle::new(
+            iced::Point::new(
+                square.center_x() - fitted.width / 2.0,
+                square.center_y() - fitted.height / 2.0,
+            ),
+            fitted,
+        );
+        match self.for_size(square.width) {
+            Picture::Vector(handle) => frame.draw_svg(bounds, handle),
+            Picture::Pixels(handle) => frame.draw_image(bounds, handle),
+        }
     }
 }
 

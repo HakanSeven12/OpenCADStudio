@@ -282,7 +282,7 @@ pub(super) fn plain_id<'a>(alias: &'a str, groups: impl Iterator<Item = &'a str>
 }
 
 /// Whether two commands are one but for their id and toolbox.
-fn same_command(a: &CommandDef, b: &CommandDef) -> bool {
+pub(super) fn same_command(a: &CommandDef, b: &CommandDef) -> bool {
     let bare = |c: &CommandDef| CommandDef {
         id: String::new(),
         group: String::new(),

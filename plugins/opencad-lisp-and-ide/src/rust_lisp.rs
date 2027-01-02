@@ -331,6 +331,8 @@ enum LispTask {
     },
     Load {
         path: PathBuf,
+        /// What the file holds, when it was read already.
+        code: Option<String>,
         resp: std::sync::mpsc::Sender<Result<(), String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
     },
@@ -1116,14 +1118,14 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                     &tab_bridge,
                                 );
                             }
-                            LispTask::Load { path, resp, worker_tx } => {
+                            LispTask::Load { path, code, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
                                 crate::ide::server::clear_debug_command_queue();
                                 tab_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
                                 begin_command_batch(&tab_bridge);
-                                let eval_res: Result<Value, LispError> = match read_lsp_text(&path) {
+                                let eval_res: Result<Value, LispError> = match code.map_or_else(|| read_lsp_text(&path), Ok) {
                                     Ok(content) => lisp_core::eval_file(&content, &path.to_string_lossy(), &mut env),
                                     Err(e) => Err(LispError::Io(e.to_string())),
                                 };
@@ -1477,6 +1479,50 @@ fn register_cad_reflection_builtins(env: &mut Env, bridge: Arc<Mutex<OpenCadRust
             Ok(args[1].clone())
         } else {
             Err(LispError::Io(format!("Cannot load file '{}': No such file", filename)))
+        }
+    });
+
+    // AUTOLOAD: commands that load their file at the first use.
+    env.def_subr("AUTOLOAD", |args, env_rc| {
+        if args.len() != 2 {
+            return Err(LispError::WrongArgCount { expected: "2 (filename command-list)", actual: args.len() });
+        }
+        let Value::Str(filename) = &args[0] else {
+            return Err(LispError::TypeError { expected: "filename string", actual: args[0].to_string() });
+        };
+        let file = filename.replace('\\', "\\\\").replace('"', "\\\"");
+        let mut rest = &args[1];
+        while let Value::Cons(cell) = rest {
+            let name = match &cell.car {
+                Value::Str(name) => name.to_uppercase(),
+                Value::Sym(name) => name.to_string().to_uppercase(),
+                other => return Err(LispError::TypeError { expected: "command name", actual: other.to_string() }),
+            };
+            let name = name.strip_prefix("C:").unwrap_or(&name);
+            if name.is_empty() || name.contains(|c: char| c.is_whitespace() || "()\"';\\".contains(c)) {
+                return Err(LispError::TypeError { expected: "command name", actual: cell.car.to_string() });
+            }
+            eval_str(&format!("(defun c:{name} () (oc-autoload-run \"{file}\" \"{name}\"))"), env_rc)?;
+            rest = &cell.cdr;
+        }
+        Ok(Value::Nil)
+    });
+
+    // What a command made by AUTOLOAD does: load the file, then run what it defined.
+    env.def_subr("OC-AUTOLOAD-RUN", |args, env_rc| {
+        let [file @ Value::Str(filename), Value::Str(name)] = args else {
+            return Err(LispError::WrongArgCount { expected: "2 (filename command)", actual: args.len() });
+        };
+        let command = lisp_core::ast::Symbol::new(&format!("C:{name}"));
+        let before = env_rc.borrow().get(&command);
+        let load = env_rc.borrow().get(&lisp_core::ast::Symbol::new("LOAD")).unwrap_or(Value::Nil);
+        lisp_core::eval::apply(&load, std::slice::from_ref(file), env_rc)?;
+        let after = env_rc.borrow().get(&command);
+        match after {
+            Some(defined) if !defined.is_nil() && Some(&defined) != before.as_ref() => {
+                lisp_core::eval::apply(&defined, &[], env_rc)
+            }
+            _ => Err(LispError::UserError(format!("{filename} does not define the command {name}"))),
         }
     });
 
@@ -11837,6 +11883,7 @@ pub fn ensure_tab_initialized(host: &mut dyn HostApi) {
     if !already_init {
         let _ = auto_load_lisp_scripts(host);
     }
+    crate::customization::sync(host);
 }
 
 /// Ensure that a drawing tab has had startup scripts auto-loaded headlessly at
@@ -11849,6 +11896,7 @@ pub fn ensure_tab_initialized_headless(tab_id: u64) -> usize {
     if newly_inserted {
         crate::context::set_thread_tab_id(Some(tab_id));
         let loaded = auto_load_lisp_scripts_headless();
+        crate::customization::sync_headless();
         crate::context::set_thread_tab_id(None);
         loaded
     } else {
@@ -11861,6 +11909,7 @@ pub fn clean_tab_state(tab_id: u64) {
     get_initialized_tabs().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
     get_registered_commands().lock().unwrap_or_else(|e| e.into_inner()).remove(&tab_id);
     let _ = take_deferred_edits(|e| e.tab_id == tab_id);
+    crate::customization::forget(tab_id);
     crate::interactive::clear_selection_for_tab(tab_id);
     // Defer bridge + ActiveX scope removal to the worker's `CloseTab` task so any
     // previously queued tasks on `tab_id` run and drop before `drop_scope` executes.
@@ -12802,6 +12851,8 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
     }
     let _ = crate::appload::auto_load_startup_scripts(host);
     let _ = eval_lisp_expr(RUN_S_STARTUP, host);
+    crate::customization::forget(tab_id);
+    crate::customization::sync(host);
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -12871,6 +12922,8 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
     }
     let _ = crate::appload::auto_load_startup_scripts_headless();
     run_s_startup_headless();
+    crate::customization::forget(tab_id);
+    crate::customization::sync_headless();
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -12881,10 +12934,16 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
 
 /// Load an OpenCAD LISP `.lsp` file into the active tab's environment without requiring a direct `HostApi` ref.
 pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
-    if let Ok(content) = read_lsp_text(path) {
-        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-        cache_script_keys(&mut map, &path.to_string_lossy(), &content);
-    }
+    load_headless(path, None)
+}
+
+/// As `load_lisp_file_headless`, for a file whose text was read already: that text runs.
+pub(crate) fn load_lisp_text_headless(path: &Path, code: String) -> Result<(), String> {
+    load_headless(path, Some(code))
+}
+
+fn load_headless(path: &Path, code: Option<String>) -> Result<(), String> {
+    cache_script(path, code.as_deref());
     let tab_id = crate::context::get_active_tab_id();
     let (tx, rx) = std::sync::mpsc::channel();
     let (worker_tx, worker_rx) = std::sync::mpsc::channel();
@@ -12892,6 +12951,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
         tab_id,
         task: Box::new(LispTask::Load {
             path: path.to_path_buf(),
+            code,
             resp: tx,
             worker_tx,
         }),
@@ -13065,11 +13125,34 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
             }
             return ok;
         }
-    } else if let Ok(content) = read_lsp_text(&resolved) {
-        let mut map = LOADED_LISP_SCRIPTS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cache_script_keys(&mut map, &resolved.to_string_lossy(), &content);
+    }
+    load_in_worker(&resolved, None, host)
+}
+
+/// Load the file at `path`, whose text was read already: that text runs, whatever the file holds by now.
+pub(crate) fn load_lisp_text(path: &Path, code: String, host: &mut dyn HostApi) -> bool {
+    let tab_id = host.tab_id();
+    crate::context::set_thread_tab_id(Some(tab_id));
+    if tab_id != 0 {
+        crate::context::set_active_tab_id(tab_id);
+    }
+    load_in_worker(path, Some(code), host)
+}
+
+/// Keep the text of the script at `path` in memory: `code`, or what the file holds.
+fn cache_script(path: &Path, code: Option<&str>) {
+    let read = if code.is_none() { read_lsp_text(path).ok() } else { None };
+    if let Some(content) = code.or(read.as_deref()) {
+        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+        cache_script_keys(&mut map, &path.to_string_lossy(), content);
+    }
+}
+
+/// Have the worker run the file at `path`, or `code` as its text, in the drawing of `host`.
+fn load_in_worker(path: &Path, code: Option<String>, host: &mut dyn HostApi) -> bool {
+    let tab_id = host.tab_id();
+    if code.is_some() || path.is_file() {
+        cache_script(path, code.as_deref());
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -13077,7 +13160,8 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     let task = LispTask::WithTab {
         tab_id,
         task: Box::new(LispTask::Load {
-            path: resolved.clone(),
+            path: path.to_path_buf(),
+            code,
             resp: tx,
             worker_tx,
         }),
@@ -13105,13 +13189,13 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
         }
         match rx.try_recv() {
             Ok(Ok(_)) => {
-                host.push_info(&format!("Loaded OpenCAD LISP file: {}", resolved.display()));
+                host.push_info(&format!("Loaded OpenCAD LISP file: {}", path.display()));
                 return true;
             }
             Ok(Err(err)) => {
                 push_cad_error_and_notify_ide(
                     host,
-                    &format!("OpenCAD LISP Load Error in {}", resolved.display()),
+                    &format!("OpenCAD LISP Load Error in {}", path.display()),
                     &err,
                 );
                 return false;

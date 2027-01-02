@@ -83,7 +83,7 @@ pub(in crate::app) fn viewport_context_menu_overlay(
                 icon,
                 items: children,
                 open,
-                ..
+                mnemonic,
             } => {
                 let enabled = !children.is_empty();
                 // Beside the menu, an open submenu's row stays lit while
@@ -98,10 +98,12 @@ pub(in crate::app) fn viewport_context_menu_overlay(
                 };
                 let content = row![
                     context_menu_gutter(*icon, enabled),
-                    text(label.clone())
-                        .size(ui_text::UI)
-                        .line_height(ui_text::line())
-                        .wrapping(iced::widget::text::Wrapping::None),
+                    context_menu_label(
+                        label,
+                        crate::ui::popup::context_menu::header_letter(label, *mnemonic),
+                        false,
+                        enabled,
+                    ),
                     iced::widget::Space::new().width(Fill),
                     caret,
                 ]
@@ -194,25 +196,62 @@ pub(in crate::app) fn viewport_context_menu_overlay(
     .into()
 }
 
+/// A row's label with the letter that picks it underlined, by a line of its
+/// own: the label stays one text, which is found by its words.
+fn context_menu_label(
+    label: &str,
+    letter: Option<char>,
+    bold: bool,
+    enabled: bool,
+) -> Element<'static, Message> {
+    use crate::ui::style::text_metrics::width;
+    // Rows have a fixed height: a long label must not wrap onto the next
+    // row (#2170).
+    let words = text(label.to_string())
+        .size(ui_text::UI)
+        .line_height(ui_text::line())
+        .wrapping(iced::widget::text::Wrapping::None)
+        .font(iced::Font {
+            weight: if bold {
+                iced::font::Weight::Bold
+            } else {
+                iced::font::Weight::Normal
+            },
+            ..iced::Font::DEFAULT
+        });
+    let Some(at) = crate::ui::popup::context_menu::letter_at(label, letter) else {
+        return words.into();
+    };
+    let end = at + label[at..].chars().next().map_or(0, char::len_utf8);
+    let before = width(&label[..at], ui_text::UI, bold);
+    let wide = width(&label[..end], ui_text::UI, bold) - before;
+    let line = container(iced::widget::Space::new())
+        .width(Length::Fixed(wide))
+        .height(Length::Fixed(km::line()))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(if enabled {
+                chrome::text(theme)
+            } else {
+                chrome::muted(theme)
+            })),
+            ..Default::default()
+        });
+    let line = container(line).padding(iced::Padding {
+        top: ui_text::snap_px(ui_text::UI_LINE / 2.0 + ui_text::UI * km::UNDERLINE_BELOW),
+        left: before,
+        ..iced::Padding::ZERO
+    });
+    crate::ui::kit::marked(words, line)
+}
+
 /// One menu row: label (bold for the default row), the keyword hint
 /// right-aligned and dimmed, and a check mark in the trailing column (where
 /// submenu headers draw their caret) when checked, so checked labels stay
 /// aligned with the others. Disabled rows render without a press handler and
 /// with faded text and icons.
 fn context_menu_row(item: &MenuItem, indent: f32, highlighted: bool) -> Element<'static, Message> {
-    // Rows have a fixed height: a long label must not wrap onto the next
-    // row (#2170).
-    let mut label_text = text(item.label.clone())
-        .size(ui_text::UI)
-        .line_height(ui_text::line())
-        .wrapping(iced::widget::text::Wrapping::None);
-    if item.default {
-        label_text = label_text.font(iced::Font {
-            weight: iced::font::Weight::Bold,
-            ..iced::Font::DEFAULT
-        });
-    }
     let enabled = item.enabled;
+    let label_text = context_menu_label(&item.label, item.mnemonic, item.default, enabled);
     let mut content = row![context_menu_gutter(item.icon, enabled), label_text]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
@@ -584,8 +623,8 @@ mod submenu_beside_tests {
             recent_inputs: Vec::new(),
         };
         let main = crate::ui::cui::main_cui();
-        let closed = build_context_menu(main, &ctx, &|_| true, None, None);
-        let open = build_context_menu(main, &ctx, &|_| true, Some(SubmenuId::SnapOverrides), None);
+        let closed = build_context_menu(main, &ctx, &|_| true, &str::to_string, None, None);
+        let open = build_context_menu(main, &ctx, &|_| true, &str::to_string, Some(SubmenuId::SnapOverrides), None);
         let first = match &closed.rows[0] {
             MenuRow::Item(item) => item.label.clone(),
             MenuRow::Submenu { label, .. } => label.clone(),

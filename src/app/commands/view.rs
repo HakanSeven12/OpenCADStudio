@@ -29,12 +29,16 @@ const WIKI_URL: &str = "https://github.com/HakanSeven12/OpenCADStudio/wiki";
 /// The wiki page for a help topic: a system variable has a page of its own
 /// (`OSMODE-System-Variable`), and so has a registered command (`LINE-Command`;
 /// the `-LINE` command-line form and ribbon tokens such as `ARC_3P` share their
-/// command's page). Anything else is searched for, and no topic opens the
+/// command's page). The Customize window's pages have theirs by name
+/// (`Customize-Ribbon`). Anything else is searched for, and no topic opens the
 /// wiki's home page.
 fn help_url(topic: Option<&str>) -> String {
     let Some(topic) = topic.map(str::trim).filter(|topic| !topic.is_empty()) else {
         return WIKI_URL.to_string();
     };
+    if topic.starts_with("Customize-") {
+        return format!("{WIKI_URL}/{topic}");
+    }
     if crate::modules::registry::is_system_variable(topic) {
         return format!("{WIKI_URL}/{}-System-Variable", topic.to_ascii_uppercase());
     }
@@ -70,6 +74,7 @@ mod help_url_tests {
         assert!(help_url(Some("ARC_3P")).ends_with("/wiki/ARC-Command"));
         assert!(help_url(Some("-LAYOUT")).ends_with("/wiki/LAYOUT-Command"));
         assert!(help_url(Some("osmode")).ends_with("/wiki/OSMODE-System-Variable"));
+        assert!(help_url(Some("Customize-Ribbon")).ends_with("/wiki/Customize-Ribbon"));
         assert!(help_url(Some("NOSUCHTOPIC")).ends_with("search?type=wikis&q=NOSUCHTOPIC"));
     }
 }
@@ -1065,6 +1070,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
     Some(match kind {
         ModalKind::Options => "OPTIONS",
+        ModalKind::CuiLisp => "CUILOAD",
         ModalKind::Filter => "FILTER",
         ModalKind::QuickSelect => "QSELECT",
         ModalKind::LayerStateManager | ModalKind::LayerStateEditor => "LAYERSTATE",
@@ -1140,6 +1146,11 @@ impl OpenCADStudio {
     /// command line, else the focused tool window. `None` opens the help
     /// home page.
     pub(in crate::app) fn help_context(&self) -> Option<String> {
+        if let Some(state) = self.cui_editor.as_ref() {
+            if self.tool_active(ModalKind::Cui) {
+                return Some(crate::ui::window::cui_editor::help_of(state).to_string());
+            }
+        }
         if let Some(topic) = self.active_modal.and_then(dialog_help_topic) {
             return Some(topic.to_string());
         }
@@ -1156,9 +1167,14 @@ impl OpenCADStudio {
             .map(str::to_string)
     }
 
-    /// Opens the help page of `topic` (the home page for `None`).
+    /// Opens the help page of `topic` (the home page for `None`), at its
+    /// heading when it has one (`Customize-Files#partial-files`).
     pub(in crate::app) fn open_help(&mut self, topic: Option<&str>) -> Task<Message> {
-        let url = help_url(topic);
+        let heading = topic.and_then(|topic| topic.split_once('#'));
+        let url = match heading {
+            Some((topic, heading)) => format!("{}#{heading}", help_url(Some(topic))),
+            None => help_url(topic),
+        };
         self.command_line
             .push_info(crate::tf!("Opening help: {}", url).as_ref());
         crate::sys::open_url(&url, self.windows.main_window)

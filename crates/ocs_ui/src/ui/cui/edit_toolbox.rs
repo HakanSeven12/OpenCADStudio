@@ -44,7 +44,7 @@ fn same(a: &str, b: &str) -> bool {
 
 /// The partial file `name` (a resolved toolbox name or command ID) belongs
 /// to, and `name` as that file has it.
-fn partial_of<'n>(partials: &[CuiFile], name: &'n str) -> Option<(usize, &'n str)> {
+pub(super) fn partial_of<'n>(partials: &[CuiFile], name: &'n str) -> Option<(usize, &'n str)> {
     partials.iter().enumerate().find_map(|(index, partial)| {
         without_group(&partial.group, name).map(|own| (index, own))
     })
@@ -52,7 +52,7 @@ fn partial_of<'n>(partials: &[CuiFile], name: &'n str) -> Option<(usize, &'n str
 
 /// Set the order of toolbox `name` in `file` (adding the toolbox when the
 /// file has none of that name).
-fn set_order(file: &mut CuiFile, name: &str, order: Vec<String>) {
+pub(super) fn set_order(file: &mut CuiFile, name: &str, order: Vec<String>) {
     for toolbox in &mut file.toolboxes {
         if !same(&toolbox.name, name) {
             toolbox
@@ -72,7 +72,7 @@ fn set_order(file: &mut CuiFile, name: &str, order: Vec<String>) {
 
 /// The resolved order of toolbox `name` with `id` put at `at` (the end
 /// when `None`, or past the end).
-fn order_with(resolved: &CuiFile, name: &str, id: &str, at: Option<usize>) -> Vec<String> {
+pub(super) fn order_with(resolved: &CuiFile, name: &str, id: &str, at: Option<usize>) -> Vec<String> {
     let mut order: Vec<String> = resolved
         .toolbox_tools(name)
         .iter()
@@ -90,7 +90,7 @@ fn local(group: &str, id: &str) -> String {
 }
 
 /// [`set_order`] of a partial file's toolbox, from the resolved `order`.
-fn set_partial_order(partial: &mut CuiFile, name: &str, order: &[String]) {
+pub(super) fn set_partial_order(partial: &mut CuiFile, name: &str, order: &[String]) {
     let order = order.iter().map(|id| local(&partial.group, id)).collect();
     set_order(partial, name, order);
 }

@@ -328,6 +328,9 @@ impl Incoming {
             user.tab_rules.retain(|r| r.rule != rule.rule);
             user.tab_rules.push(rule);
         }
+        for lisp in file.lisp_files {
+            put(&mut user.lisp_files, lisp, |f| &f.path);
+        }
         if file.qat.is_some() {
             user.qat = file.qat;
         }
@@ -638,6 +641,7 @@ impl Taken {
         file.ribbon_panels.append(&mut one.ribbon_panels);
         file.ribbon_tabs.append(&mut one.ribbon_tabs);
         file.workspaces.append(&mut one.workspaces);
+        file.lisp_files.append(&mut one.lisp_files);
         file.tab_rules.append(&mut one.tab_rules);
         mouse::lay_over(file, one.double_clicks, one.mouse_buttons);
         object_props::lay_over(file, one.object_props);
@@ -813,6 +817,7 @@ fn can_copy(part: &Part) -> bool {
                 | Part::DoubleClick(_)
                 | Part::MouseButton(..)
                 | Part::ObjectProps(_)
+                | Part::LispFile(_)
         )
 }
 
@@ -854,6 +859,10 @@ fn only(part: &Part, file: &CuiFile) -> Option<CuiFile> {
             }
             out.object_props = file.object_props.clone();
         }
+        Part::LispFile(path) => {
+            let one = file.lisp_files.iter().find(|f| f.is(path))?;
+            out.lisp_files.push(one.clone());
+        }
         Part::Keys(_) | Part::Partial(_) | Part::Child(..) => return None,
     }
     Some(out)
@@ -873,6 +882,7 @@ fn place(part: &Part, file: &CuiFile) -> usize {
         Part::RibbonPanel(alias) => at(&file.ribbon_panels, alias, |p| &p.alias),
         Part::Command(id) => at(&file.commands, id, |c| &c.id),
         Part::Toolbox(name) => at(&file.toolboxes, name, |t| &t.name),
+        Part::LispFile(path) => at(&file.lisp_files, path, |f| &f.path),
         _ => None,
     }
     .unwrap_or(usize::MAX)

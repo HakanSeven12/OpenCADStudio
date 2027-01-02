@@ -85,6 +85,7 @@ impl OpenCADStudio {
             self.load_server_references(i);
         }
         self.check_servers(i);
+        self.check_cui_lisp_again();
     }
 
     /// Runs after each message: opens the question when one is due.

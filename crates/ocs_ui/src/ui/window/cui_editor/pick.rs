@@ -52,6 +52,23 @@ pub enum PickInto {
     Flyout,
     /// A control, after the picked row.
     Control,
+    /// One of its kind, in the place of what row `.0` refers to.
+    Replace(Box<TreeTarget>),
+}
+
+/// The list that what row `target` refers to is replaced from.
+pub(super) fn replaced_from(target: &TreeTarget) -> Option<Of> {
+    match target {
+        TreeTarget::RibbonTabPanel(..) => Some(Of::Panels),
+        TreeTarget::TabRuleTab(..) => Some(Of::StateTabs),
+        TreeTarget::WsItem(_, WsList::Panels, _) => None,
+        TreeTarget::WsItem(_, which, _) => of_ws(*which),
+        // A row that is a control (see `tree_menu::replace_control`).
+        TreeTarget::ToolbarItem(..)
+        | TreeTarget::QatItem(_)
+        | TreeTarget::PanelPart(_, crate::ui::cui::ribbon::Part::Item(..)) => Some(Of::Controls),
+        _ => None,
+    }
 }
 
 /// What the right column shows for the row picked in the tree.
@@ -61,6 +78,8 @@ pub enum Column {
     Items(Of),
     /// Nothing the picked row could take.
     Hint,
+    /// No column: the page's rows take nothing from a list.
+    None,
 }
 
 /// The list of what goes into list `which` of a workspace.
@@ -89,6 +108,8 @@ pub fn column_of(state: &State) -> Column {
             Some(T::WsSide(..)) => Column::Items(Of::Palettes),
             _ => Column::Hint,
         },
+        // A key gets its command from "New shortcut…".
+        Node::Lisp | Node::Keyboard => Column::None,
         _ => Column::Commands,
     }
 }
@@ -105,10 +126,12 @@ impl Of {
         }
     }
 
-    fn picture<'a>(self) -> Option<Element<'a, Message>> {
+    /// The picture of the one with `id`, where they have one.
+    fn picture<'a>(self, id: &str) -> Option<Element<'a, Message>> {
         match self {
             Of::Panels => Some(tree::panel_icon()),
             Of::Controls => Some(tree::control_icon()),
+            Of::Palettes => Some(super::workspaces::palette_icon(id, true)),
             _ => None,
         }
     }
@@ -258,7 +281,7 @@ pub(super) fn dragged<'a>(
 ) -> Option<(Option<Element<'a, Message>>, String)> {
     let list = kept(&ctx.state.item_lists, &Source::of(ctx), of);
     let item = list.iter().find(|item| item.id.eq_ignore_ascii_case(id))?;
-    Some((of.picture(), item.title.clone()))
+    Some((of.picture(&item.id), item.title.clone()))
 }
 
 /// Whether one of `of` can be let go on row `target`.
@@ -448,7 +471,7 @@ fn drawn<'a>(
                     drawn = drawn.caret_room();
                 }
                 // A dot where there is no picture, as in the tree.
-                drawn = match of.picture() {
+                drawn = match of.picture(&item.id) {
                     Some(picture) => drawn.icon(picture),
                     None => drawn.shown(true),
                 };
@@ -605,6 +628,24 @@ fn offered(ctx: &Ctx<'_>, into: &PickInto) -> (Of, Vec<String>) {
         }
         PickInto::Flyout => (Of::Toolbars, Vec::new()),
         PickInto::Control => (Of::Controls, Vec::new()),
+        PickInto::Replace(target) => {
+            let there = match target.as_ref() {
+                TreeTarget::RibbonTabPanel(tab, _) => {
+                    ctx.cui.ribbon_tab(tab).map(|t| t.panels.clone())
+                }
+                TreeTarget::TabRuleTab(key, _) => ctx
+                    .cui
+                    .tab_rule(&ContextRule::from_key(key))
+                    .map(|r| r.tabs.clone()),
+                TreeTarget::WsItem(name, which, _) => {
+                    let workspace = ctx.cui.workspace(name);
+                    workspace.map(|w| ref_ids(ctx.cui, w, *which))
+                }
+                _ => None,
+            };
+            let of = replaced_from(target).unwrap_or(Of::Panels);
+            (of, there.unwrap_or_default())
+        }
     }
 }
 
@@ -619,6 +660,7 @@ pub(super) fn dialog<'a>(
 ) -> Element<'a, Message> {
     let (of, there) = offered(ctx, into);
     let heading = match of {
+        _ if matches!(into, PickInto::Replace(_)) => super::tree_menu::replace_label(of),
         Of::Panels => crate::tr!("cui", "pick-panel"),
         Of::StateTabs | Of::Tabs => crate::tr!("cui", "ws-select-tab"),
         Of::Menus => crate::tr!("cui", "select-menu"),

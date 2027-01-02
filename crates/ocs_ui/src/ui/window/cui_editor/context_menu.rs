@@ -352,7 +352,7 @@ pub fn view<'a>(draft: &CtxDraft, area: iced::Size) -> Element<'a, Message> {
     } else {
         crate::tr!("cui", "new-context-menu")
     };
-    look::popover(
+    look::popover_help(
         heading,
         msg(Msg::Dialog(None)),
         body,

@@ -1786,6 +1786,11 @@ fn on_screen_width(width: f32, max: f32, win_w: f32) -> f32 {
     width.clamp(DOCK_MIN_W, max.min(win_w * 0.75).max(DOCK_MIN_W))
 }
 
+/// Where a panel floats, and how high it is, when its workspace gives no
+/// frame.
+pub const FLOAT_AT: (f32, f32) = (300.0, 160.0);
+pub const FLOAT_H: f32 = 420.0;
+
 /// Smallest docked width a panel may be dragged or sized to.
 pub const DOCK_MIN_W: f32 = 200.0;
 /// Largest docked width a panel may be dragged or sized to.

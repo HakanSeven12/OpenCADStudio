@@ -350,3 +350,9 @@ color-purple-lavender = Púrpura / Lavanda (#BD93F9)
 color-magenta = Magenta (#FF79C6)
 color-classic-purple = Púrpura clásico (#800080)
 color-sienna-brown = Marrón siena (#A0522D)
+
+cui-own-file = sus personalizaciones
+cui-loaded = Archivos LISP de { $group } cargados: { $files }
+cui-err-not-found = Archivo LISP de un archivo de personalización no encontrado: { $path }
+cui-err-changed = No cargado, cambió desde que lo permitió: { $path }. Permítalo en la página LISP de CUI.
+cui-err-load-failed = { $path } no se cargó: { $error }

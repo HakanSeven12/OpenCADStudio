@@ -68,7 +68,7 @@ impl DialogFamily {
             K::PluginConsent | K::UpdateNotice | K::AssocPrompt | K::DonationPrompt
             | K::GpuWarning | K::AecDropWarning | K::ConversionLoss | K::IfccadAlphaWarning
             | K::LayerDeleteWarning | K::Unsaved | K::BlockEditChanges | K::SaveDialog
-            | K::ServerPrompt | K::MissingFonts | K::Recovery | K::DrawingRecovery
+            | K::ServerPrompt | K::CuiLisp | K::MissingFonts | K::Recovery | K::DrawingRecovery
             | K::RecoveryPrompt => Self::Prompt,
             #[cfg(not(target_arch = "wasm32"))]
             K::FileInUse | K::ExternalChange => Self::Prompt,

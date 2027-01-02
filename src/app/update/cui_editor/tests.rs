@@ -272,6 +272,36 @@ fn every_node_draws() {
     }
 }
 
+/// Each page keeps its search; it hides no toolbar that is just made.
+#[test]
+fn a_page_keeps_its_search_until_something_is_made() {
+    let _file = crate::app::update::customization_file_lock();
+    use crate::ui::window::cui_editor::Tab;
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = crate::ui::cui::store::save_user(&Default::default());
+    app.cui.set_user(Default::default());
+    let _ = app.open_customize(None);
+    let searched = |app: &OpenCADStudio, tab| {
+        let state = app.cui_editor.as_ref().unwrap();
+        state.tree_search(tab).to_string()
+    };
+    send(&mut app, Msg::Tab(Tab::Toolbars));
+    send(&mut app, Msg::TreeSearch("draw".into()));
+    let _ = app.view_main();
+    for tab in [Tab::Menus, Tab::Toolbars] {
+        send(&mut app, Msg::Tab(tab));
+    }
+    assert_eq!(searched(&app, Tab::Toolbars), "draw");
+    assert_eq!(searched(&app, Tab::Menus), "");
+    send(
+        &mut app,
+        Msg::Dialog(Some(Dialog::Title(TitleFor::Toolbar(None), String::new()))),
+    );
+    send(&mut app, Msg::DialogTitle("Mine".into()));
+    send(&mut app, Msg::DialogOk);
+    assert_eq!(searched(&app, Tab::Toolbars), "");
+}
+
 /// The window's tabs, the tree's right-click menu, its dialogs, a tool
 /// dragged from the Command List, and Cancel, which takes it all
 /// back.
@@ -317,6 +347,7 @@ fn the_tree_menu_and_dialogs_add_and_cancel_takes_them_back() {
             picked: None,
             toolbox: String::new(),
             draft: ToolDraft::default(),
+            replace: false,
         })),
     );
     assert!(app.cui_editor.as_ref().unwrap().tree_menu.is_none());

@@ -581,7 +581,7 @@ impl OpenCADStudio {
         // While a shortcut-editor Key cell is armed for capture, a dedicated
         // listener records the pressed combination and swallows every other
         // key so captured shortcuts do not run in the drawing.
-        let keyboard_events = if self.shortcut_editor.shortcut_capture_row.is_some() {
+        let keyboard_events = if self.shortcut_editor.capturing() {
             event::listen_with(shortcut_capture_key_event)
         } else {
             event::listen_with(window_event)

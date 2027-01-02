@@ -18,6 +18,8 @@ const HEADER: &str = "Header.cui";
 const MENU_GROUP: &str = "MenuGroup.cui";
 /// The part that goes in the `Header`.
 const WORKSPACES: &str = "WorkspaceRoot.cui";
+/// The part with the LISP files, in the `Header` too.
+const LISP_FILES: &str = "LSPFiles.cui";
 /// How the other parts, which go in the `MenuRoot`, end.
 const ROOT: &str = "Root.cui";
 
@@ -67,7 +69,8 @@ fn unpack(bytes: &[u8], limit: usize) -> Result<Vec<Part>, CuiError> {
             .map_err(|e| error("", e.to_string()))?
             .trim_start_matches('/')
             .to_string();
-        let known = name == HEADER || name == MENU_GROUP || name.ends_with(ROOT);
+        let known =
+            [HEADER, MENU_GROUP, LISP_FILES].contains(&name.as_str()) || name.ends_with(ROOT);
         if !known || parts.iter().any(|p| p.name == name) {
             continue;
         }
@@ -138,9 +141,9 @@ fn join(parts: &[Part]) -> Result<Joined, CuiError> {
             push_node(&mut out, header, &doc, child.range());
         }
     }
-    if let Some(workspaces) = part(WORKSPACES) {
+    for root in [WORKSPACES, LISP_FILES].into_iter().filter_map(part) {
         wrap(&mut out, "<Header>");
-        push_root(&mut out, workspaces)?;
+        push_root(&mut out, root)?;
         wrap(&mut out, "</Header>");
     }
     let group = part(MENU_GROUP)
@@ -253,6 +256,24 @@ mod tests {
         assert_eq!(file, xml::read(&whole).expect("the same as a .cui"));
         assert_eq!((file.commands.len(), file.toolbars.len()), (1, 1));
         assert_eq!(file.workspaces[0].name, "Mine");
+    }
+
+    /// The list of LISP files is a part of its own.
+    #[test]
+    fn the_lisp_files_are_read() {
+        let list = "<LSPFiles><LSPFile>C:\\Lisp\\one.lsp</LSPFile>\
+             <LSPFile OcsLoad=\"0\">two.lsp</LSPFile></LSPFiles>";
+        let bytes = cuix(&[(HEADER, HEAD), (MENU_GROUP, GROUP), (LISP_FILES, list)]);
+        let file = read(&bytes).expect("reads");
+        let files: Vec<_> = file
+            .lisp_files
+            .iter()
+            .map(|f| (f.path.as_str(), f.load))
+            .collect();
+        assert_eq!(files, [("C:\\Lisp\\one.lsp", true), ("two.lsp", false)]);
+        // And kept in the `.cui` OCS writes of it.
+        let again = xml::read(&xml::write(&file)).expect("reads again");
+        assert_eq!(again.lisp_files, file.lisp_files);
     }
 
     /// A zip that unpacks past the limit, or is no customization file, is

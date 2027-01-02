@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::names::{cli_command, control_name, KeyCombo};
 use super::props::write_properties;
-use super::{close, open, tag_of, text_element, write_kept, CUSTOM_GROUP};
+use super::{close, escape, open, tag_of, text_element, write_kept, CUSTOM_GROUP};
 use crate::ui::cui::command::{self, CommandDef};
 use crate::ui::cui::ribbon::{PanelItem, PanelRow, RibbonPanelDef, RibbonTabDef};
 use crate::ui::cui::{
@@ -66,12 +66,13 @@ pub fn write(file: &CuiFile) -> String {
     // A switch list of its own is written even without workspaces: it can
     // leave out ones of the file below.
     let workspaces = !file.workspaces.is_empty() || file.workspace_list.is_some();
-    if !header.is_empty() || workspaces {
+    if !header.is_empty() || workspaces || !file.lisp_files.is_empty() {
         open(&mut out, 1, "Header", &[], false);
         write_kept(&mut out, &header, 2);
         if workspaces {
             write_workspaces(&mut out, &file, 2);
         }
+        write_lisp_files(&mut out, &file, 2);
         close(&mut out, 1, "Header");
     }
     open(
@@ -103,6 +104,20 @@ pub fn write(file: &CuiFile) -> String {
     close(&mut out, 1, "MenuGroup");
     out.push_str("</CustSection>\n");
     out
+}
+
+/// The LISP files; one that is off says so, which other programs skip.
+fn write_lisp_files(out: &mut String, file: &CuiFile, depth: usize) {
+    if file.lisp_files.is_empty() {
+        return;
+    }
+    open(out, depth, "LSPFiles", &[], false);
+    for one in &file.lisp_files {
+        let off = if one.load { "" } else { " OcsLoad=\"0\"" };
+        out.push_str(&"  ".repeat(depth + 1));
+        out.push_str(&format!("<LSPFile{off}>{}</LSPFile>\n", escape(&one.path)));
+    }
+    close(out, depth, "LSPFiles");
 }
 
 /// `file` with every place referring to a command: a tool still written

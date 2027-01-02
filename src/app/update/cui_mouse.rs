@@ -135,15 +135,15 @@ impl OpenCADStudio {
     /// The dialog's OK: the place it was for gets the tool, and the name
     /// typed. `false` when something is still missing.
     pub(super) fn mouse_dialog_ok(&mut self, place: &Place, tool: Option<&ToolDraft>) -> bool {
-        let (Some(target), Some(tool)) = (place.target(), tool) else {
+        let Some(tool) = tool.filter(|tool| !tool.command.trim().is_empty()) else {
             return false;
         };
-        if tool.command.trim().is_empty() {
+        let Some(target) = place.target() else {
             return false;
-        }
+        };
         let name = match place {
             Place::DoubleClick { name, .. } => Some(name.clone()),
-            Place::Button(..) => None,
+            Place::Button(..) | Place::Key(_) => None,
         };
         self.give_mouse_command(target, tool, name);
         true

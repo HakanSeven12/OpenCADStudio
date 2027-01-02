@@ -54,6 +54,7 @@ impl OpenCADStudio {
             K::SaveDialog => crate::tr!("modal", "save-drawing-as"),
             K::ServerPrompt => crate::t!("Files on a Server").into_owned(),
             K::MissingFonts => crate::t!("Missing fonts").into_owned(),
+            K::CuiLisp => crate::tr!("cui", "lisp-ask-title"),
             K::Recovery => crate::tr!("modal", "recovery-report"),
             K::DrawingRecovery => crate::tr!("modal", "recovery-prompt"),
             K::RecoveryPrompt => crate::tr!("modal", "recovery-prompt"),
@@ -147,6 +148,12 @@ impl OpenCADStudio {
                 let name = self.server_subject_name(subject)?;
                 automatic_flow(ex, |_| {
                     crate::ui::window::server_prompt::view_window(&name, servers)
+                })
+            }
+            K::CuiLisp => {
+                let view = &self.cui_lisp.view;
+                automatic_flow(ex, |_| {
+                    crate::ui::window::cui_editor::lisp::consent_window(view)
                 })
             }
             K::MissingFonts => {

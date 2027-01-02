@@ -293,10 +293,16 @@ fn marked_title(title: &str, diesel: &[(String, String)]) -> (String, bool, bool
     let value = diesel
         .iter()
         .find(|(raw, _)| raw == title)
-        .map(|(_, value)| value.as_str())
-        .filter(|value| !value.contains("$?"));
-    let mut rest = match value {
-        Some(value) => value.to_string(),
+        .map(|(_, value)| value.clone());
+    let (rest, ticked, greyed) = marks_of(title, value);
+    (shown_title(&rest), ticked, greyed)
+}
+
+/// Label `title` without its DIESEL and the marks that made, and whether
+/// they tick it and grey it out; `value` is what its DIESEL works out to.
+pub fn marks_of(title: &str, value: Option<String>) -> (String, bool, bool) {
+    let mut rest = match value.filter(|value| !value.contains("$?")) {
+        Some(value) => value,
         None => cui::xml::without_diesel(title).into_owned(),
     };
     let (mut ticked, mut greyed) = (false, false);
@@ -311,7 +317,7 @@ fn marked_title(title: &str, diesel: &[(String, String)]) -> (String, bool, bool
             break;
         }
     }
-    (shown_title(&rest), ticked, greyed)
+    (rest, ticked, greyed)
 }
 
 /// Whether the Start tab keeps menu `menu`: it has no drawing for the
@@ -330,9 +336,6 @@ const TAIL_SIZE: f32 = ui_text::UI;
 const ROW_SPACING: f32 = 8.0;
 const ROW_PAD: f32 = km::MENU_PAD_X;
 const TAIL_GAP: f32 = 8.0;
-/// How far a letter's underline is below the middle of its row, as a part
-/// of the text size: just under the baseline.
-const UNDERLINE_BELOW: f32 = 0.45;
 const ARROW: f32 = km::CARET;
 /// The menus the Start tab keeps: it has no drawing for the others.
 const START_MENUS: [&str; 3] = ["mnfile", "mnwindow", "mnhelp"];
@@ -921,7 +924,7 @@ fn letter(label: &str, marked: Option<usize>) -> Option<Letter> {
         key: own.to_uppercase().next()?,
         x: ROW_PAD + ICON + ROW_SPACING + before,
         width: width(&label[..end], LABEL_SIZE, false) - before,
-        below: LABEL_SIZE * UNDERLINE_BELOW,
+        below: LABEL_SIZE * km::UNDERLINE_BELOW,
     })
 }
 

@@ -9446,6 +9446,46 @@
           <CLICommand>ISODRAFT</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="coords">
+        <Macro>
+          <Name>Coordinates</Name>
+          <Command>'_CYCLECOORDS</Command>
+          <Image ID="ucs_icon"/>
+          <HelpString>Steps the coordinates on the status bar through fixed, live and polar.</HelpString>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="osnaptoggle">
+        <Macro>
+          <Name>Object Snap On/Off</Name>
+          <Command>'_TOGGLEOSNAP</Command>
+          <Image ID="osnap"/>
+          <HelpString>Turns the running object snaps on or off.</HelpString>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="ducstoggle">
+        <Macro>
+          <Name>Dynamic UCS On/Off</Name>
+          <Command>'_TOGGLEDUCS</Command>
+          <Image ID="ducs"/>
+          <HelpString>Turns dynamic UCS, which follows the face under the cursor, on or off.</HelpString>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="cyclingtoggle">
+        <Macro>
+          <Name>Selection Cycling On/Off</Name>
+          <Command>'_TOGGLESELECTIONCYCLING</Command>
+          <Image ID="selcycle"/>
+          <HelpString>Turns stepping through objects that overlap under the cursor on or off.</HelpString>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="nextviewport">
+        <Macro>
+          <Name>Next Viewport</Name>
+          <Command>'_NEXTVIEWPORT</Command>
+          <Image ID="viewport"/>
+          <HelpString>Makes the next viewport of the layout current.</HelpString>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="isoplane">
         <Macro>
           <Name>Isometric Plane</Name>
@@ -12239,6 +12279,38 @@
             </MenuItem>
           </Accelerator>
         </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl+Alt" AccelChar="V" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="pastespec_2"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl" AccelChar="G" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="grid"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl" AccelChar="E" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="isoplane"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
+        <MenuAccelerator>
+          <Accelerator>
+            <KeyCombo accKeys="Ctrl" AccelChar="I" bUseVirtual="false"/>
+            <MenuItem>
+              <MacroRef MenuMacroID="coords"/>
+            </MenuItem>
+          </Accelerator>
+        </MenuAccelerator>
       </AcceleratorRoot>
       <PopMenuRoot>
         <PopMenu UID="mnFile">
@@ -13232,6 +13304,7 @@
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Follo&amp;w Line</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="followline"/>
             </MenuItem>
@@ -13449,6 +13522,7 @@
           <Alias>CMDEFAULT</Alias>
           <Name>Default</Name>
           <PopMenuItem>
+            <NameRef>&amp;Repeat</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="repeat"/>
             </MenuItem>
@@ -13457,11 +13531,13 @@
           <PopMenuRef pUID="mnClipboard"/>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Undo</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="u"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Re&amp;do</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="redo"/>
             </MenuItem>
@@ -13470,48 +13546,57 @@
           <PopMenuRef pUID="mnIsolate"/>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>P&amp;an</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pan"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Zoom</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="zoom_dynamic"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Zoom E&amp;xtents</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="zoom_extents"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>Se&amp;lect All</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="selectall"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Quick Select</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="qselect"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Selection &amp;Filter</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="filter"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Cou&amp;nt</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="count"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Properties</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="properties"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Options</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="options"/>
             </MenuItem>
@@ -13521,6 +13606,7 @@
           <Alias>CMEDIT</Alias>
           <Name>Edit</Name>
           <PopMenuItem>
+            <NameRef>&amp;Repeat</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="repeat"/>
             </MenuItem>
@@ -13529,43 +13615,50 @@
           <PopMenuRef pUID="mnClipboard"/>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Undo</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="u"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Re&amp;do</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="redo"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>D&amp;elete</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="erase_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Move</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="move_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Copy Selection</NameRef>
+            <NameRef>Cop&amp;y Selection</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="copy_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Sca&amp;le</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="scale_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Ro&amp;tate</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="rotate_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Mirr&amp;or</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="mirror_2"/>
             </MenuItem>
@@ -13575,53 +13668,63 @@
           <PopMenuRef pUID="mnIsolate"/>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>P&amp;an</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pan"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Zoom</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="zoom_dynamic"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Select Similar</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="selectsimilar"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>In&amp;vert Selection</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="invertselection"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Desele&amp;ct All</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="deselect"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Quick Select</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="qselect"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Selection &amp;Filter</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="filter"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Cou&amp;nt Selection</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="count_c"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Properties</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="properties"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Opt&amp;ions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="options"/>
             </MenuItem>
@@ -13631,22 +13734,26 @@
           <Alias>CMCOMMAND</Alias>
           <Name>Command</Name>
           <PopMenuItem>
+            <NameRef>&amp;Enter</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="enter"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Cancel</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cancel"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>P&amp;an</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pan_transparent"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Zoom</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="zoom_transparent"/>
             </MenuItem>
@@ -13656,54 +13763,64 @@
           <Alias>GRIPS</Alias>
           <Name>Grips</Name>
           <PopMenuItem>
+            <NameRef>&amp;Enter</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="enter"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Stretch</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="stretch_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Move</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="move_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Rotate</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="rotate_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Sca&amp;le</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="scale_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>M&amp;irror</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="mirror_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>Set &amp;Base Point</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="base_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Copy</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="copy_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Undo</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="u"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>E&amp;xit</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="exit"/>
             </MenuItem>
@@ -13713,94 +13830,110 @@
           <Alias>POP0</Alias>
           <Name>Object Snap</Name>
           <PopMenuItem>
+            <NameRef>Mid &amp;Between 2 Points</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="m2p"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>From</NameRef>
+            <NameRef>&amp;From</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="from"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Endpoint</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="endp"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Midpoint</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="mid"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Inte&amp;rsection</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="int"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Apparent Intersection</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="appint"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>E&amp;xtension</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ext"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Center</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cen"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Geometric Center</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="gcen"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Quadrant</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="qua"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Tangent</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="tan"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Perpendicular</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="per"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Para&amp;llel</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="par"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>N&amp;ode</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="nod"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Insertion</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ins"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Nearest</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="nea"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;None</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="non"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
-            <NameRef>Osnap Settings...</NameRef>
+            <NameRef>O&amp;snap Settings...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="osnap"/>
             </MenuItem>
@@ -13810,16 +13943,19 @@
           <Alias>OBJECT_OLE2FRAME</Alias>
           <Name>OLE Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit OLE entity...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="oleopen"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Export &amp;OLE Object...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="oleexport"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Convert OLE to Table</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="oletotable"/>
             </MenuItem>
@@ -13829,7 +13965,7 @@
           <Alias>OBJECT_COMPOSITE_SURFACE</Alias>
           <Name>Composite Surface</Name>
           <PopMenuItem>
-            <NameRef>Edit Composite Surface...</NameRef>
+            <NameRef>&amp;Edit Composite Surface...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="createcompositesurface"/>
             </MenuItem>
@@ -13839,6 +13975,7 @@
           <Alias>OBJECT_KEYNOTE_LEGEND</Alias>
           <Name>Legend</Name>
           <PopMenuItem>
+            <NameRef>&amp;Update Legend</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="keynoteupdate"/>
             </MenuItem>
@@ -13848,16 +13985,19 @@
           <Alias>OBJECT_TEXT</Alias>
           <Name>Text Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ddedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Check Spelling</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="spell"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Explode &amp;Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="txtexp"/>
             </MenuItem>
@@ -13865,14 +14005,16 @@
           <PopMenuRef pUID="cmObjectTextScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectTextScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -13882,16 +14024,19 @@
           <Alias>OBJECT_MTEXT</Alias>
           <Name>Multiline Text Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ddedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Check Spelling</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="spell"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Explode &amp;Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="txtexp"/>
             </MenuItem>
@@ -13899,14 +14044,16 @@
           <PopMenuRef pUID="cmObjectMtextScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectMtextScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -13916,28 +14063,31 @@
           <Alias>OBJECT_BLOCKREF</Alias>
           <Name>Block Object</Name>
           <PopMenuItem>
-            <NameRef>Edit Reference</NameRef>
+            <NameRef>&amp;Edit Reference</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="refedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Reset Block</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="resetblock"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Edit Block</NameRef>
+            <NameRef>Edit &amp;Block</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="bedit_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>E&amp;xplode</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="explode_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Re&amp;name...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="rename"/>
             </MenuItem>
@@ -13945,14 +14095,16 @@
           <PopMenuRef pUID="cmObjectBlockrefScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectBlockrefScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -13962,18 +14114,19 @@
           <Alias>OBJECT_ATTBLOCKREF</Alias>
           <Name>Attribute Block Object</Name>
           <PopMenuItem>
-            <NameRef>Edit Reference</NameRef>
+            <NameRef>&amp;Edit Reference</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="refedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>E&amp;xplode</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="explode_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Edit Block Attributes</NameRef>
+            <NameRef>Edit &amp;Block Attributes</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="eattedit"/>
             </MenuItem>
@@ -13981,14 +14134,16 @@
           <PopMenuRef pUID="cmObjectAttblockrefScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectAttblockrefScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -13998,17 +14153,19 @@
           <Alias>OBJECT_XREF</Alias>
           <Name>Xref Object</Name>
           <PopMenuItem>
-            <NameRef>Edit Reference</NameRef>
+            <NameRef>&amp;Edit Reference</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="refedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>E&amp;xplode</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="explode_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Open XRef</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="xopen"/>
             </MenuItem>
@@ -14018,6 +14175,7 @@
           <Alias>OBJECT_2DPOLYLINE</Alias>
           <Name>2D Polyline Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Polyline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pedit_2"/>
             </MenuItem>
@@ -14027,6 +14185,7 @@
           <Alias>OBJECT_3DPOLYLINE</Alias>
           <Name>3D Polyline Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Polyline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pedit_2"/>
             </MenuItem>
@@ -14036,6 +14195,7 @@
           <Alias>OBJECT_LWPOLYLINE</Alias>
           <Name>Polyline Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Polyline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pedit_2"/>
             </MenuItem>
@@ -14045,17 +14205,20 @@
           <Alias>OBJECT_DIMENSION</Alias>
           <Name>Dimension Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Save Dimension Style</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_save"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuRef pUID="cmObjectDimensionEdit"/>
           <PopMenuItem>
+            <NameRef>&amp;Disassociate Dimensions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimdisassociate"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Reassociate</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimreassociate"/>
             </MenuItem>
@@ -14063,77 +14226,88 @@
           <PopMenuRef pUID="cmObjectDimensionScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectDimensionEdit">
-          <Name>Dimension Edit</Name>
+          <Name>Dimension E&amp;dit</Name>
           <PopMenuItem>
+            <NameRef>&amp;New Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimedit_n"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Move Text</NameRef>
+            <NameRef>&amp;Move Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimtedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Home Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimedit_h"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Rotate Text</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimedit_r"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Break</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimbreak"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Override</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimoverride"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Oblique</NameRef>
+            <NameRef>Ob&amp;lique</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimedit_o"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Apply Dimension Style</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_apply"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Save Dimension Style</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_save"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Restore &amp;Dimension Style</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_restore"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>D&amp;imension Style Status</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_status"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
         <PopMenu UID="cmObjectDimensionScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14143,16 +14317,19 @@
           <Alias>OBJECTS_DIMENSION</Alias>
           <Name>Dimension Objects</Name>
           <PopMenuItem>
+            <NameRef>&amp;Save Dimension Style</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimstyle_save"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Disassociate Dimensions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimdisassociate"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Reassociate</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="dimreassociate"/>
             </MenuItem>
@@ -14160,14 +14337,16 @@
           <PopMenuRef pUID="cmObjectsDimensionScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectsDimensionScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14177,11 +14356,13 @@
           <Alias>OBJECT_HATCH</Alias>
           <Name>Hatch Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Hatch</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="hatchedit_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Generate Hatch Boundary</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="hatchgenerateboundary"/>
             </MenuItem>
@@ -14194,14 +14375,16 @@
           <PopMenuRef pUID="cmObjectHatchScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectHatchScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14213,14 +14396,16 @@
           <PopMenuRef pUID="cmObjectLeaderScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectLeaderScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14230,11 +14415,13 @@
           <Alias>OBJECT_MULTILEADER</Alias>
           <Name>Multileader Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add Leader</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="aimleadereditadd"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove Leader</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="aimleadereditremove"/>
             </MenuItem>
@@ -14242,14 +14429,16 @@
           <PopMenuRef pUID="cmObjectMultileaderScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectMultileaderScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14261,14 +14450,16 @@
           <PopMenuRef pUID="cmObjectAttdefScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectAttdefScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14280,14 +14471,16 @@
           <PopMenuRef pUID="cmObjectToleranceScale"/>
         </PopMenu>
         <PopMenu UID="cmObjectToleranceScale">
-          <Name>Annotative Object Scale</Name>
+          <Name>Annotative O&amp;bject Scale</Name>
           <PopMenuItem>
+            <NameRef>&amp;Add/Delete Scales</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="objectscale"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Sync Scale Positions</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="annoreset"/>
             </MenuItem>
@@ -14297,26 +14490,31 @@
           <Alias>OBJECT_LISTED_VIEWPORT</Alias>
           <Name>Viewport Labels and Parts</Name>
           <PopMenuItem>
+            <NameRef>&amp;View Title</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="viewtitle"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Scale Bar</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="scalebar"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Parts List</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="partslist"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Auto Balloon</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="autoballoon"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Edit Parts List</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="partslistedit"/>
             </MenuItem>
@@ -14326,17 +14524,19 @@
           <Alias>OBJECT_VIEWPORT</Alias>
           <Name>Viewport Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Maximize Viewport</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="vpmax"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Viewport Clip</NameRef>
+            <NameRef>&amp;Viewport Clip</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="vpclip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>View &amp;Templates</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="viewtemplate"/>
             </MenuItem>
@@ -14346,48 +14546,57 @@
           <Alias>OBJECT_SPLINE</Alias>
           <Name>Spline</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Spline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Close Spline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_close"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Open Spline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_open"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Join Spline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_join"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Reverse Spline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_reverse"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Convert &amp;Spline to Polyline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_polyline"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Add Fit Point</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_fit_add"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Add Control &amp;Vertex</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_vertex_add"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Delete Control Vertex</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="splinedit_vertex_delete"/>
             </MenuItem>
@@ -14399,27 +14608,32 @@
           <Alias>OBJECT_POLARARRAY</Alias>
           <Name>Array Object</Name>
           <PopMenuItem>
+            <NameRef>&amp;Edit Array</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="arrayedit"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>Edit &amp;Array Source</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="arrayedit_source"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Move Array Item</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="arrayedit_move"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Erase Array &amp;Item</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="arrayedit_erase"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Reset Array</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="arrayedit_reset"/>
             </MenuItem>
@@ -14429,23 +14643,27 @@
           <Alias>OBJECT_IMAGE</Alias>
           <Name>Raster Image</Name>
           <PopMenuItem>
+            <NameRef>&amp;Adjust Image</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="imageadjust"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Create Clipping Boundary</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="imagetab_clip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove Clipping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="imagetab_unclip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;External References</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
             </MenuItem>
@@ -14460,33 +14678,39 @@
           <Alias>OBJECT_PDFUNDERLAY</Alias>
           <Name>PDF Underlay</Name>
           <PopMenuItem>
+            <NameRef>&amp;Clip Underlay</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_clip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove Underlay Clipping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_unclip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Underlay Layers</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ulayers"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Underlay &amp;Object Snap</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_snap"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;External References</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Import Underlay as Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_import"/>
             </MenuItem>
@@ -14496,27 +14720,32 @@
           <Alias>OBJECT_DWFUNDERLAY</Alias>
           <Name>DWF Underlay</Name>
           <PopMenuItem>
+            <NameRef>&amp;Clip Underlay</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_clip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove Underlay Clipping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_unclip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Underlay Layers</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ulayers"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Underlay &amp;Object Snap</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_snap"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;External References</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
             </MenuItem>
@@ -14526,27 +14755,32 @@
           <Alias>OBJECT_DGNUNDERLAY</Alias>
           <Name>DGN Underlay</Name>
           <PopMenuItem>
+            <NameRef>&amp;Clip Underlay</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_clip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove Underlay Clipping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_unclip"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Underlay Layers</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="ulayers"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Underlay &amp;Object Snap</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="underlay_snap"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;External References</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="externalreferences"/>
             </MenuItem>
@@ -14556,75 +14790,89 @@
           <Alias>OBJECT_ACDBPOINTCLOUDEX</Alias>
           <Name>Point Cloud</Name>
           <PopMenuItem>
+            <NameRef>&amp;Point Cloud Colors</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudstylize"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Point &amp;Cloud Color Map</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudcolormap"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Rectangular Crop</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_rect"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>P&amp;olygonal Crop</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_poly"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>C&amp;ircular Crop</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_circle"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Show Cropping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_show"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>I&amp;nvert Cropping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_invert"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>R&amp;emove Cropping</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_remove"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Align Point Cloud</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudalign"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>A&amp;djust Point Clouds</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudadjust"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Compare Cloud &amp;with Surface</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudcompare"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Weed Poin&amp;t Cloud</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudweed"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Hide Point Cloud</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudhide"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>Point Cloud &amp;Manager</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudmanager"/>
             </MenuItem>
@@ -14634,27 +14882,32 @@
           <Alias>OBJECT_MESH</Alias>
           <Name>Mesh</Name>
           <PopMenuItem>
+            <NameRef>&amp;Smooth More</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="meshsmoothmore"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Smooth &amp;Less</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="meshsmoothless"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Refine Mesh</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="meshrefine"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Convert to Solid</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="convtosolid"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Convert &amp;to Surface</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="convtosurface"/>
             </MenuItem>
@@ -14669,22 +14922,26 @@
           <Alias>OBJECT_SWEPTSURFACE</Alias>
           <Name>Surface</Name>
           <PopMenuItem>
+            <NameRef>&amp;Trim</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surftrim"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Extend</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surfextend"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Offset</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surfoffset"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Convert to NURBS</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="convtonurbs"/>
             </MenuItem>
@@ -14694,42 +14951,50 @@
           <Alias>OBJECT_NURBSURFACE</Alias>
           <Name>NURBS Surface</Name>
           <PopMenuItem>
+            <NameRef>&amp;Trim</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surftrim"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Extend</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surfextend"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Offset</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="surfoffset"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
+            <NameRef>&amp;Show CV</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cvshow"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Hide CV</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cvhide"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Add</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cvadd"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Remove</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cvremove"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Re&amp;build</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cvrebuild"/>
             </MenuItem>
@@ -14740,6 +15005,7 @@
           <Alias>OBJECT_CENTERLINE</Alias>
           <Name>Center Mark and Centerline</Name>
           <PopMenuItem>
+            <NameRef>&amp;Reset Centerline</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="centerreset"/>
             </MenuItem>
@@ -14750,63 +15016,72 @@
           <Name>Viewport Objects</Name>
         </PopMenu>
         <PopMenu UID="mnClipboard">
-          <Name>Clipboard</Name>
+          <Name>&amp;Clipboard</Name>
           <PopMenuItem>
+            <NameRef>Cu&amp;t</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cutclip_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Copy</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="copyclip_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Copy with &amp;Base Point</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="copybase"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>C&amp;ut with Base Point</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="cutbase"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Paste</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pasteclip_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Paste as Bloc&amp;k</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pasteblock_2"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Paste to Original Coor&amp;dinates</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pasteorig_2"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
         <PopMenu UID="mnDrawOrder">
-          <Name>Draw Order</Name>
+          <Name>Dra&amp;w Order</Name>
           <PopMenuItem>
+            <NameRef>Bring to &amp;Front</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_f"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>Send to &amp;Back</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_b"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Bring Above Object</NameRef>
+            <NameRef>Bring &amp;Above Object</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_a"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>Send Under Object</NameRef>
+            <NameRef>Send &amp;Under Object</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="draworder_u"/>
             </MenuItem>
@@ -14825,16 +15100,19 @@
         <PopMenu UID="mnIsolate">
           <Name>Isolate</Name>
           <PopMenuItem>
+            <NameRef>&amp;Isolate Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="isolateobjects"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;Hide Objects</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="hideobjects"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
+            <NameRef>&amp;End Object Isolation</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="unisolateobjects"/>
             </MenuItem>

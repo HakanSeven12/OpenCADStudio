@@ -22,8 +22,8 @@ const FILES_MENU_GAP: f32 = 4.0;
 const NARROW_LIST_H: f32 = 300.0;
 
 /// The pages of the rail, by group.
-fn groups() -> [(String, &'static [Tab]); 3] {
-    [
+fn groups() -> Vec<(String, &'static [Tab])> {
+    let mut groups: Vec<(String, &'static [Tab])> = vec![
         (
             crate::tr!("cui", "group-interface"),
             &[
@@ -40,7 +40,12 @@ fn groups() -> [(String, &'static [Tab]); 3] {
             &[Tab::Mouse, Tab::Keyboard, Tab::Aliases],
         ),
         (crate::tr!("cui", "group-objects"), &[Tab::Properties]),
-    ]
+    ];
+    // The browser runs no LISP.
+    if cfg!(not(target_arch = "wasm32")) {
+        groups.push((crate::tr!("cui", "group-programs"), &[Tab::Lisp]));
+    }
+    groups
 }
 
 pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
@@ -56,7 +61,7 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     // window's right edge.
     let margin = if narrow { 16.0 } else { 28.0 };
     let content = match page(&ctx) {
-        // The keys and the aliases: a card of rows in place of the columns.
+        // The aliases: a card of rows in place of the columns.
         Some(page) => container(page).padding([0.0, margin]).into(),
         None => columns(&ctx, narrow, margin),
     };
@@ -65,6 +70,12 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         Some(back) => pl::page_header_over(tab.label(), back),
         None => pl::page_header(tab.label(), tab.hint()),
     };
+    let help = pl::icon_button(
+        pl::art::HELP,
+        crate::tr!("cui", "help"),
+        Some(msg(Msg::ShowHelp)),
+    );
+    let header = row![container(header).width(Length::Fill), help].spacing(10);
     let header = container(header).padding([0.0, margin]);
     let pane = column![
         column![header, content]
@@ -93,11 +104,10 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
     // scroll and a double-click its first click while these come and go.
     let mut catcher = iced::widget::mouse_area(body);
     if state.drag.is_some() {
-        // Let go anywhere: the drag ends (over a tree row, after the drop).
-        catcher = catcher
-            .on_move(|at| msg(Msg::DragMove(at)))
-            .on_release(msg(Msg::DragEnd));
+        catcher = catcher.on_move(|at| msg(Msg::DragMove(at)));
     }
+    // Let go anywhere: the drag ends (over a tree row, after the drop).
+    let catcher = kit::released(catcher, msg(Msg::DragEnd));
     // The rows under a drag show the grabbing hand, not their own pointer.
     // Always wrapped: a new layer round the body would lose the trees'
     // scroll places.
@@ -184,7 +194,11 @@ fn rail<'a>(ctx: &Ctx<'a>, tab: Tab) -> Element<'a, Message> {
 
 /// A narrow window's page list in place of the rail, as Options has.
 fn page_list<'a>(tab: Tab) -> Element<'a, Message> {
-    let choices: Vec<(Tab, String)> = Tab::ALL.iter().map(|t| (*t, t.label())).collect();
+    let choices: Vec<(Tab, String)> = groups()
+        .iter()
+        .flat_map(|(_, pages)| pages.iter())
+        .map(|t| (*t, t.label()))
+        .collect();
     let pick = pl::choice_of(choices, &tab, |tab| msg(Msg::Tab(tab)));
     container(pick)
         .width(Length::Fill)
@@ -235,18 +249,30 @@ fn footer<'a>(ctx: &Ctx<'a>, narrow: bool) -> Element<'a, Message> {
         .into()
 }
 
-/// The Keyboard Shortcuts or Command Aliases page, on those tabs: it fills
-/// the place of the columns.
+/// The right column: its heading and search stay put, its rows scroll.
+fn list_column<'a>(
+    head: Element<'a, Message>,
+    search: Element<'a, Message>,
+    rows: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let rows = look::scroll(rows, pl::side_bar())
+        .id(iced::widget::Id::new(tools::LIST_ID))
+        .on_scroll(|viewport| {
+            msg(Msg::ListScroll(
+                viewport.absolute_offset().y,
+                viewport.bounds().height,
+            ))
+        })
+        .height(Length::Fill);
+    column![head, column![search, rows].spacing(6)]
+        .spacing(8)
+        .into()
+}
+
+/// The Command Aliases or Properties page, on those tabs: it fills the place
+/// of the columns.
 fn page<'a>(ctx: &Ctx<'a>) -> Option<Element<'a, Message>> {
     let page: Element<'a, Message> = match ctx.state.node {
-        Node::Keyboard => {
-            let keys = ctx.keys.as_ref()?;
-            let none = |_: &str| String::new();
-            let does: &dyn Fn(&str) -> String = ctx.does.as_deref().unwrap_or(&none);
-            super::super::shortcuts::page(keys, does, |n| {
-                super::keyed(super::KeyList::Keys, msg(Msg::SelectKey(n)))
-            })
-        }
         Node::Aliases => super::super::alias_editor::page(ctx.aliases.as_ref()?),
         Node::ObjectProps => super::object_props::page(ctx, crate::ui::narrow()),
         _ => return None,
@@ -267,7 +293,23 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     let rows = iced::widget::sensor(rows)
         .on_show(|size| msg(Msg::TreeHeight(size.height)))
         .on_resize(|size| msg(Msg::TreeHeight(size.height)));
-    let tree = column![tree_head(ctx), rows].spacing(8);
+    let keys = ctx.state.node == Node::Keyboard;
+    let rows: Element<'a, Message> = match super::tree_search::none_found(ctx) {
+        Some(words) => pl::empty(words),
+        None => rows.into(),
+    };
+    // Under the rows too, a right-click opens the file's menu.
+    let rows: Element<'a, Message> = match keys {
+        true => iced::widget::mouse_area(rows)
+            .on_right_press(msg(Msg::TreeMenu(TreeTarget::Group)))
+            .into(),
+        false => rows,
+    };
+    let tree = column![
+        tree_head(ctx),
+        column![super::tree_search::field(ctx), rows].spacing(6)
+    ]
+    .spacing(8);
     // The Command List's search stays put at its top; its rows scroll, and
     // only those in view are built (see `tools::list`).
     // Where the picked row takes a panel, a toolbar and the like, the list
@@ -276,22 +318,13 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
         super::pick::Column::Items(of) => super::pick::column_parts(ctx, of),
         _ => (tools::head(ctx), tools::search(ctx), tools::list(ctx)),
     };
-    let rows = look::scroll(rows, pl::side_bar())
-        .id(iced::widget::Id::new(tools::LIST_ID))
-        .on_scroll(|viewport| {
-            msg(Msg::ListScroll(
-                viewport.absolute_offset().y,
-                viewport.bounds().height,
-            ))
-        })
-        .height(Length::Fill);
-    let list: Element<'a, Message> = match super::pick::column_of(ctx.state) {
-        super::pick::Column::Hint => super::pick::hint(),
-        _ => column![head, column![search, rows].spacing(6)]
-            .spacing(8)
-            .into(),
+    let list: Option<Element<'a, Message>> = match super::pick::column_of(ctx.state) {
+        super::pick::Column::None => None,
+        super::pick::Column::Hint => Some(super::pick::hint()),
+        _ => Some(list_column(head, search, rows)),
     };
-    let surface = surface(tree.into(), None, props::view(ctx), list, narrow);
+    let side_w = if keys { km::CUI_KEYS_W } else { km::CUI_TREE_W };
+    let surface = surface(tree.into(), side_w, None, props::view(ctx), list, narrow);
     let surface = container(surface).padding([0.0, margin]);
     let preview = preview(ctx, margin);
     if narrow {
@@ -316,15 +349,17 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     iced::widget::stack![column![room, surface].height(Length::Fill), over].into()
 }
 
-/// One surface with three columns split by thin lines: `side` (a tree),
+/// One surface with three columns split by thin lines: `side` (a tree,
+/// `side_w` wide),
 /// `middle`, which scrolls (under a heading and by an id of its own with
-/// `middle_head`), and `end` (a list). In a narrow window they stack at
+/// `middle_head`), and `end` (a list), if the page has one. In a narrow window they stack at
 /// their own height, for the page to scroll.
 pub(super) fn surface<'a>(
     side: Element<'a, Message>,
+    side_w: f32,
     middle_head: Option<(Element<'a, Message>, &'static str)>,
     middle: Element<'a, Message>,
-    end: Element<'a, Message>,
+    end: Option<Element<'a, Message>>,
     narrow: bool,
 ) -> Element<'a, Message> {
     let [pad, pad_end] = km::CUI_COLUMN_PAD;
@@ -339,18 +374,18 @@ pub(super) fn surface<'a>(
     if narrow {
         let list =
             |content: Element<'a, Message>| container(content).height(Length::Fixed(NARROW_LIST_H));
-        return container(column![
+        let mut stacked = column![
             column_box(list(side).into()),
             pl::rule(),
             column_box(match middle_head {
                 Some((head, _)) => column![head, middle].spacing(8).into(),
                 None => middle,
             }),
-            pl::rule(),
-            column_box(list(end).into()),
-        ])
-        .style(pl::card_style)
-        .into();
+        ];
+        if let Some(end) = end {
+            stacked = stacked.push(pl::rule()).push(column_box(list(end).into()));
+        }
+        return container(stacked).style(pl::card_style).into();
     }
     // The scroll bar runs in the column's right room.
     let middle = container(middle).padding(iced::Padding {
@@ -367,20 +402,21 @@ pub(super) fn surface<'a>(
             .into(),
         None => middle.into(),
     };
-    container(
-        row![
-            column_box(side).width(Length::Fixed(km::CUI_TREE_W)),
-            pl::vertical_rule(),
-            column_box(middle).width(Length::Fill),
-            pl::vertical_rule(),
-            column_box(end).width(Length::Fixed(km::CUI_LIST_W)),
-        ]
-        .height(Length::Fill),
-    )
-    .style(pl::card_style)
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    let mut columns = row![
+        column_box(side).width(Length::Fixed(side_w)),
+        pl::vertical_rule(),
+        column_box(middle).width(Length::Fill),
+    ];
+    if let Some(end) = end {
+        columns = columns
+            .push(pl::vertical_rule())
+            .push(column_box(end).width(Length::Fixed(km::CUI_LIST_W)));
+    }
+    container(columns.height(Length::Fill))
+        .style(pl::card_style)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// The heading of a column: its title, and `buttons` at the right.
@@ -417,23 +453,32 @@ pub(super) fn column_head_in<'a>(
 }
 
 /// The tree's heading: the page's name, then + (a menu of what can be
-/// added), and up, down and delete for the picked row, each enabled as
+/// added, for the keys their dialog), and up, down and delete for the picked row, each enabled as
 /// the row's right-click menu has it.
 fn tree_head<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     let actions = tree_menu::actions(ctx);
-    let add = (!tree_menu::add_items(ctx).is_empty()).then(|| msg(Msg::AddMenu));
-    let buttons = vec![
-        pl::icon_button(pl::art::PLUS, crate::tr!("cui", "add-menu"), add),
-        head_rule(),
-        pl::icon_button(pl::art::UP, crate::tr!("cui", "move-up"), actions.up),
-        pl::icon_button(pl::art::DOWN, crate::tr!("cui", "move-down"), actions.down),
-        pl::icon_button_tinted(
-            pl::art::TRASH,
-            crate::tr!("cui", "delete"),
-            actions.delete,
-            pl::DANGER(),
+    // Only a key can be added there: + asks for its command at once.
+    let (tip, add) = match ctx.state.node {
+        Node::Keyboard => (super::keys::add_label(), Some(super::keys::add())),
+        _ => (
+            crate::tr!("cui", "add-menu"),
+            (!tree_menu::add_items(ctx).is_empty()).then(|| msg(Msg::AddMenu)),
         ),
-    ];
+    };
+    let mut buttons = vec![pl::icon_button(pl::art::PLUS, tip, add), head_rule()];
+    // The keys have no order of their own.
+    if ctx.state.node != Node::Keyboard {
+        buttons.extend([
+            pl::icon_button(pl::art::UP, crate::tr!("cui", "move-up"), actions.up),
+            pl::icon_button(pl::art::DOWN, crate::tr!("cui", "move-down"), actions.down),
+        ]);
+    }
+    buttons.push(pl::icon_button_tinted(
+        pl::art::TRASH,
+        crate::tr!("cui", "delete"),
+        actions.delete,
+        pl::DANGER(),
+    ));
     column_head(ctx.state.node.tab().label(), buttons)
 }
 

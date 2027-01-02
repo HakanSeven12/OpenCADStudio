@@ -982,6 +982,7 @@ impl OpenCADStudio {
                         picked: None,
                         toolbox: String::new(),
                         draft: ToolDraft::default(),
+                        replace: false,
                     });
                 }
             }

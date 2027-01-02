@@ -10,13 +10,14 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | F2 | Command history |
 | F3 | Object snap on/off |
 | F4 | 3D object snap on/off |
-| F5 | Next isoplane |
+| F5, Ctrl+E | Next isoplane |
 | F6 | Dynamic UCS on/off |
-| F7 | Grid on/off |
+| F7, Ctrl+G | Grid on/off |
 | F8, Ctrl+L | Ortho on/off |
 | F9 | Snap on/off |
 | F10 | Polar tracking on/off |
 | F11 | Object snap tracking on/off |
+| Ctrl+I | Coordinates on the status bar: fixed, live or polar |
 | F12 | Dynamic input on/off |
 | Shift+F12 | Quad cursor menu on/off |
 
@@ -45,6 +46,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Ctrl+Shift+X | Cut with base point |
 | Ctrl+V | Paste |
 | Ctrl+Shift+V | Paste as block |
+| Ctrl+Alt+V | Paste special |
 | Ctrl+A | Select all |
 | Ctrl+Shift+L | Select the previous selection again |
 | Delete | Erase the selection |

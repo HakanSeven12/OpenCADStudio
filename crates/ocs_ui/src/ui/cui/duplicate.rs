@@ -1,10 +1,14 @@
 //! Duplicate in the Customize window: a toolbar, menu, right-click menu,
 //! ribbon tab or ribbon panel in effect once more, as the user's own and
-//! under a name of its own. The one it is a copy of stays as it is.
+//! under a name of its own; a command in the file it is in. The one it is a
+//! copy of stays as it is.
 
+use super::command::CommandDef;
 use super::edit::{fresh_menu_alias, fresh_toolbar_uid, top_menu, unique, EditError};
 use super::edit_ribbon::{add_panel_copy, fresh_alias};
-use super::ids::{new_id, toolbar_alias, IdKind};
+use super::edit_toolbox::{order_with, partial_of, set_order, set_partial_order, Files};
+use super::ids::{new_command_id, new_id, toolbar_alias, IdKind};
+use super::merge::group_alias;
 use super::{CuiFile, Menu, MenuItem, Toolbar, ToolbarItem, ToolbarPos};
 
 /// The name of a copy of `title`: `"<title> copy"`, in the user's language.
@@ -150,6 +154,55 @@ pub fn ribbon_panel(
     copy.launcher_anchor = String::new();
     copy.slide_id = String::new();
     Ok(add_panel_copy(user, resolved, &copy))
+}
+
+/// A copy of command `id`, right after it in its toolbox and in its file (one
+/// of OCS's: in the user's): its resolved id. No key and no typed name go
+/// along, as two commands cannot share one.
+pub fn command(files: Files<'_>, resolved: &CuiFile, id: &str) -> Result<String, EditError> {
+    let from = resolved.command(id).ok_or(EditError::Missing)?;
+    let tools = resolved.toolbox_tools(&from.group);
+    let at = tools.iter().position(|c| c.id.eq_ignore_ascii_case(id));
+    let at = at.map(|at| at + 1);
+    let title = if from.name.trim().is_empty() {
+        from.shown_name()
+    } else {
+        from.name.clone()
+    };
+    let mut copy = CommandDef {
+        name: copy_title(&title, |name| {
+            tools.iter().any(|c| c.name.eq_ignore_ascii_case(name))
+        }),
+        cli: String::new(),
+        ..from.clone()
+    };
+    let toolbox = from.group.as_str();
+    let Some((index, own)) = partial_of(files.partials, id) else {
+        let user = files.user;
+        copy.id = new_command_id(id, |id| {
+            resolved.command(id).is_some() || user.command(id).is_some()
+        });
+        let made = copy.id.clone();
+        user.commands.push(copy);
+        if !toolbox.trim().is_empty() {
+            set_order(user, toolbox, order_with(resolved, toolbox, &made, at));
+        }
+        return Ok(made);
+    };
+    let partial = &mut files.partials[index];
+    let group = partial.group.clone();
+    copy.id = new_command_id(own, |id| {
+        resolved.command(&group_alias(&group, id)).is_some() || partial.command(id).is_some()
+    });
+    let made = group_alias(&group, &copy.id);
+    let local = super::merge::without_group(&group, toolbox).unwrap_or(toolbox);
+    copy.group = local.to_string();
+    partial.commands.push(copy);
+    if !local.trim().is_empty() {
+        let order = order_with(resolved, toolbox, &made, at);
+        set_partial_order(partial, local, &order);
+    }
+    Ok(made)
 }
 
 #[cfg(test)]

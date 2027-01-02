@@ -20,6 +20,10 @@ pub fn line() -> f32 {
     crate::ui::icons::hairline()
 }
 
+/// How far the line under a menu row's letter is below the middle of the
+/// row, as a part of the text size: just under the baseline.
+pub const UNDERLINE_BELOW: f32 = 0.45;
+
 /// A dashed outline's dashes and the gaps between them (a drop spot).
 pub const DASH: f32 = 4.0;
 pub const DASH_GAP: f32 = 3.0;
@@ -283,6 +287,10 @@ pub const FORM_BUTTON_RADIUS: f32 = 2.0;
 /// The Customize window's columns: the tree's and the Command List's
 /// widths (the properties take the rest).
 pub const CUI_TREE_W: f32 = 290.0;
+/// The same of the Keyboard shortcuts page, whose rows start with their
+/// keys and which has no Command List, and the room for those keys.
+pub const CUI_KEYS_W: f32 = 440.0;
+pub const CUI_KEY_W: f32 = 132.0;
 pub const CUI_LIST_W: f32 = 270.0;
 /// The Properties page: the width of a column of ticks.
 pub const PROPS_TICK_W: f32 = 72.0;

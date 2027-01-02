@@ -10,6 +10,7 @@ use iced::{Element, Length};
 
 use super::layout::{column_head, column_head_in, head_rule, surface};
 use super::tree::fold_key;
+use super::tree_search::fits;
 use super::{look, msg, Ctx, Msg, TreeTarget};
 use crate::ui::cui::object_props::{self as props, Catalog, Tick, Which, ALL};
 use crate::ui::kit::{self, menu::Item, menu::Mark};
@@ -96,9 +97,15 @@ pub(super) fn page<'a>(ctx: &Ctx<'a>, narrow: bool) -> Element<'a, Message> {
             .width(Length::Fill)
             .height(Length::Fill)
     };
+    let rows: Element<'a, Message> = match super::tree_search::none_found(ctx) {
+        Some(words) => pl::empty(words),
+        None => scrolled(kinds(ctx))
+            .id(iced::widget::Id::new(super::tree::TREE_ID))
+            .into(),
+    };
     let tree = column![
         column_head(ctx.state.node.tab().label(), Vec::new()),
-        scrolled(kinds(ctx)).id(iced::widget::Id::new(super::tree::TREE_ID)),
+        column![super::tree_search::field(ctx), rows].spacing(6),
     ]
     .spacing(8);
     let preview = column![
@@ -108,9 +115,10 @@ pub(super) fn page<'a>(ctx: &Ctx<'a>, narrow: bool) -> Element<'a, Message> {
     .spacing(8);
     let surface = surface(
         tree.into(),
+        km::CUI_TREE_W,
         Some((head(ctx), TABLE_ID)),
         table(ctx, &catalog),
-        preview.into(),
+        Some(preview.into()),
         narrow,
     );
     if narrow {
@@ -137,24 +145,30 @@ fn kinds<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     ctx.new_keyed_tree(super::KeyList::Tree);
     // A heading folds shut; with something the user changed in it, it then
     // says so itself.
-    let folded = |key: &str| ctx.state.folded.contains(&fold_key(key));
+    let needle = &super::tree_search::needle(ctx);
+    let folded = |key: &str| needle.is_empty() && ctx.state.folded.contains(&fold_key(key));
     let head = |key: &str, title: String, changed: bool| {
         let open = !folded(key);
         ctx.row(marked(title, !open && changed))
             .fold(open, msg(Msg::FoldTree(fold_key(key))))
             .view()
     };
-    let mut rows = column![
-        tree_row(ctx, ALL, props::kind_title(ALL), 0)
-            .caret_room()
-            .menu(ctx.row_menu(TreeTarget::ObjectKind(ALL.to_string())))
-            .view(),
-        head(
+    let mut rows = column![];
+    if fits(needle, &props::kind_title(ALL)) {
+        rows = rows.push(
+            tree_row(ctx, ALL, props::kind_title(ALL), 0)
+                .caret_room()
+                .menu(ctx.row_menu(TreeTarget::ObjectKind(ALL.to_string())))
+                .view(),
+        );
+    }
+    if finds_kind(needle) {
+        rows = rows.push(head(
             KINDS_FOLD,
             crate::tr!("cui", "props-kinds"),
-            edited(ctx, ALL)
-        ),
-    ];
+            edited(ctx, ALL),
+        ));
+    }
     if !folded(KINDS_FOLD) {
         for group in by_title(props::groups().map(props::group_key)) {
             rows = group_rows(ctx, &group, rows);
@@ -166,21 +180,47 @@ fn kinds<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         let alone = props::kinds()
             .filter(|kind| *kind != props::OTHER && !grouped.contains(kind))
             .map(str::to_string);
-        for kind in by_title(alone) {
-            rows = kind_rows(ctx, &kind, 1, rows);
+        let other = std::iter::once(props::OTHER.to_string());
+        for kind in by_title(alone).into_iter().chain(other) {
+            if fits(needle, &props::kind_title(&kind)) {
+                rows = kind_rows(ctx, &kind, 1, rows);
+            }
         }
-        rows = kind_rows(ctx, props::OTHER, 1, rows);
     }
     let parts = || props::PARTS.map(|(_, name)| props::group_key(name));
     let of_parts = parts().iter().any(|group| edited(ctx, group));
     let title = crate::tr!("cui", "props-parts");
-    rows = rows.push(head(PARTS_FOLD, title, of_parts));
+    if parts().iter().any(|group| group_fits(needle, group)) {
+        rows = rows.push(head(PARTS_FOLD, title, of_parts));
+    }
     if !folded(PARTS_FOLD) {
         for group in parts() {
             rows = group_rows(ctx, &group, rows);
         }
     }
     rows.into()
+}
+
+/// Whether the search keeps group `group`, by its name or that of a kind in
+/// it.
+fn group_fits(needle: &str, group: &str) -> bool {
+    let mut kinds = props::members(group).unwrap_or_default().into_iter();
+    fits(needle, &props::kind_title(group)) || kinds.any(|k| fits(needle, &props::kind_title(k)))
+}
+
+/// Whether it keeps a kind of object.
+fn finds_kind(needle: &str) -> bool {
+    props::kinds().any(|kind| fits(needle, &props::kind_title(kind)))
+        || fits(needle, &props::kind_title(props::OTHER))
+        || props::groups().any(|group| group_fits(needle, &props::group_key(group)))
+}
+
+/// Whether the search keeps something on the page.
+pub(super) fn finds(needle: &str) -> bool {
+    let mut parts = props::PARTS.iter();
+    fits(needle, &props::kind_title(ALL))
+        || finds_kind(needle)
+        || parts.any(|(_, name)| group_fits(needle, &props::group_key(name)))
 }
 
 /// `picked` in the order of their shown names.
@@ -332,15 +372,21 @@ fn group_rows<'a>(
     group: &str,
     mut rows: Column<'a, Message>,
 ) -> Column<'a, Message> {
+    let needle = &super::tree_search::needle(ctx);
+    if !group_fits(needle, group) {
+        return rows;
+    }
     let (key, open) = unfolds(ctx, group);
     let title = marked(props::kind_title(group), !open && edited(ctx, group));
     let row = tree_row(ctx, group, title, 1)
         .fold(open, msg(Msg::FoldTree(key)))
         .menu(ctx.row_menu(TreeTarget::ObjectKind(group.to_string())));
     rows = rows.push(row.view());
-    if open {
-        let kinds = props::members(group).unwrap_or_default();
-        for kind in by_title(kinds.into_iter().map(str::to_string)) {
+    // Shut, it still shows the kinds the search finds.
+    if open || !needle.is_empty() {
+        let kinds = props::members(group).unwrap_or_default().into_iter();
+        let kinds = kinds.filter(|kind| open || fits(needle, &props::kind_title(kind)));
+        for kind in by_title(kinds.map(str::to_string)) {
             rows = kind_rows(ctx, &kind, 2, rows);
         }
     }

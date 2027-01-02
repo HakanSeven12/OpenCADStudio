@@ -370,7 +370,7 @@ pub(super) fn actions() -> Vec<Action> {
         if let Some(name) = crate::ui::command_table::command_name(command) {
             action.label = crate::t!(&name).into_owned();
             action.description = format!("{} ({command})", action.label);
-            action.icon = crate::ui::command_table::canvas_icon(command);
+            action.icon = crate::ui::command_table::driver_icon(command);
         }
     }
     actions.into_values().collect()

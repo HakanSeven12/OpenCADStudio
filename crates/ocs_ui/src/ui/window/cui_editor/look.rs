@@ -76,12 +76,43 @@ pub(super) fn popover<'a>(
     footer: Option<Element<'a, Message>>,
     width: f32,
 ) -> Element<'a, Message> {
-    let title = text(title.into()).size(16).width(Length::Fill);
+    framed(title.into(), on_close, body.into(), footer, width, false)
+}
+
+/// [`popover`] with a ? that opens the wiki at the dialog (see
+/// [`super::help_of`]).
+pub(super) fn popover_help<'a>(
+    title: impl Into<String>,
+    on_close: Message,
+    body: impl Into<Element<'a, Message>>,
+    footer: Option<Element<'a, Message>>,
+    width: f32,
+) -> Element<'a, Message> {
+    framed(title.into(), on_close, body.into(), footer, width, true)
+}
+
+fn framed<'a>(
+    title: String,
+    on_close: Message,
+    body: Element<'a, Message>,
+    footer: Option<Element<'a, Message>>,
+    width: f32,
+    help: bool,
+) -> Element<'a, Message> {
+    let title = text(title).size(16).width(Length::Fill);
     let title = mouse_area(container(title).width(Length::Fill))
         .on_press(super::msg(super::Msg::DialogGrab))
         .interaction(iced::mouse::Interaction::Grab);
+    let help = help.then(|| {
+        pl::icon_button(
+            pl::art::HELP,
+            crate::tr!("cui", "help"),
+            Some(super::msg(super::Msg::ShowHelp)),
+        )
+    });
     let head = row![
         title,
+        help,
         pl::icon_button(pl::art::CLOSE, crate::tr!("cui", "cancel"), Some(on_close)),
     ]
     .spacing(10)
@@ -126,32 +157,56 @@ pub(super) fn form_surface<'a>(rows: Vec<(String, Element<'a, Message>)>) -> Ele
         .into()
 }
 
-/// The picked tool under the pick list: its picture, name, macro and help.
-pub(super) fn tool_summary<'a>(tool: &super::ToolDraft) -> Element<'a, Message> {
-    let picture = crate::ui::icons::tool(super::tools::draft_picture(tool), 32.0);
-    let mut lines = column![text(tool.shown_title()).size(14)]
-        .spacing(3)
-        .width(Length::Fill);
-    if !tool.command.trim().is_empty() {
-        lines = lines.push(
-            text(tool.command.clone())
-                .size(12)
-                .font(iced::Font::MONOSPACE)
-                .color(pl::MUTED()),
-        );
-    }
-    // Without a help of its own, the text its tooltip shows.
-    let help = if tool.help.trim().is_empty() {
-        crate::ui::ribbon::command_help(&tool.command)
-    } else {
-        Some(tool.help.clone())
+/// The height of [`tool_summary`]: a name, a macro and a line of help.
+const SUMMARY_H: f32 = 78.0;
+
+/// The picked tool under the pick list: its picture, name, macro and help,
+/// each on one line; with none picked, what to do.
+pub(super) fn tool_summary<'a>(tool: Option<&super::ToolDraft>) -> Element<'a, Message> {
+    let line = |words: String| {
+        text(words)
+            .wrapping(text::Wrapping::None)
+            .ellipsis(iced::advanced::text::Ellipsis::End)
+            .width(Length::Fill)
     };
-    if let Some(help) = help {
-        lines = lines.push(text(help).size(12).color(pl::FAINT()));
-    }
-    container(row![picture, lines].spacing(12))
-        .padding([10, 12])
+    let content: Element<'a, Message> = match tool {
+        None => text(crate::tr!("cui", "pick-from-list"))
+            .size(13)
+            .color(pl::FAINT())
+            .into(),
+        Some(tool) => {
+            let picture = crate::ui::icons::tool(super::tools::draft_picture(tool), 32.0);
+            let mut lines = column![line(tool.shown_title()).size(14)]
+                .spacing(3)
+                .width(Length::Fill);
+            if !tool.command.trim().is_empty() {
+                lines = lines.push(
+                    line(tool.command.clone())
+                        .size(12)
+                        .font(iced::Font::MONOSPACE)
+                        .color(pl::MUTED()),
+                );
+            }
+            // Without a help of its own, the text its tooltip shows.
+            let help = if tool.help.trim().is_empty() {
+                crate::ui::ribbon::command_help(&tool.command)
+            } else {
+                Some(tool.help.clone())
+            };
+            if let Some(help) = help {
+                lines = lines.push(line(help).size(12).color(pl::FAINT()));
+            }
+            row![picture, lines]
+                .spacing(12)
+                .align_y(iced::Center)
+                .into()
+        }
+    };
+    container(content)
+        .padding([0, 12])
         .width(Length::Fill)
+        .height(Length::Fixed(SUMMARY_H))
+        .align_y(iced::Center)
         .style(pl::card_style)
         .into()
 }
@@ -176,6 +231,15 @@ pub(super) fn input<'a>(hint: &str, value: &str) -> TextInput<'a, Message> {
         .size(13)
         .padding(FIELD_PAD)
         .style(pl::input_style)
+}
+
+/// What an empty size or position stands for, to show greyed in its field:
+/// the default, with its `value` where that is known.
+pub(super) fn default_hint(value: Option<f32>) -> String {
+    match value {
+        Some(value) => crate::tr!("cui", "value-default-is", value = value.round().to_string()),
+        None => crate::tr!("cui", "value-default"),
+    }
 }
 
 /// [`input`] for the field `which`, of which what is typed waits in `draft`

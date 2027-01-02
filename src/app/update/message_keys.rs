@@ -226,9 +226,24 @@ impl OpenCADStudio {
                     Node::Aliases if self.alias_editor.alias_pending_add => {
                         return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
                     }
-                    Node::Keyboard if self.shortcut_editor.shortcut_pending_add => {
+                    Node::Keyboard
+                        if self.shortcut_editor.shortcut_pending_add
+                            || self.shortcut_editor.shortcut_taken.is_some() =>
+                    {
+                        return self.update(Message::Shortcut(ShortcutMsg::CaptureCancel));
+                    }
+                    // A search is emptied first, too.
+                    Node::Aliases if !self.alias_editor.alias_filter.is_empty() => {
+                        return self.update(Message::Alias(AliasMsg::EditorFilter(String::new())));
+                    }
+                    Node::Keyboard if !self.shortcut_editor.shortcut_filter.is_empty() => {
                         return self
-                            .update(Message::Shortcut(ShortcutMsg::CaptureCancel));
+                            .update(Message::Shortcut(ShortcutMsg::EditorFilter(String::new())));
+                    }
+                    _ if state.tree_searching() => {
+                        return self.update_cui_editor(
+                            crate::ui::window::cui_editor::Msg::TreeSearch(String::new()),
+                        );
                     }
                     _ => {}
                 }

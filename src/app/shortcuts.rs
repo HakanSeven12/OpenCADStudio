@@ -160,6 +160,9 @@ fn push_import_row(
 }
 
 pub(super) use crate::ui::window::shortcuts::normalize_key;
+use crate::ui::window::shortcuts::{
+    built_in_name, cui_action_id, is_built_in, KeyCommands, KeyRow, KeysView,
+};
 /// Keys that used to bypass focused widgets. Clipboard and selection commands
 /// intentionally stay out so text fields retain their native shortcuts.
 pub(super) fn is_global_key(key: &str) -> bool {
@@ -234,6 +237,7 @@ pub(in crate::app) const INPUT_ACTIONS: &[&str] = &[
     "CANCEL",
     "DELETESELECTED",
     "BACKSPACE",
+    "CYCLECOORDS",
     "DYNTAB",
     "DYNTABPREV",
     "HISTORYPREV",
@@ -315,9 +319,17 @@ fn same_key(a: &str, b: &str) -> bool {
 }
 
 /// What a key of `command` runs in the key table: its command's name, when
-/// its macro runs just that command.
-fn command_action(command: &crate::ui::cui::command::CommandDef) -> Option<String> {
-    macro_action(&command.macro_)
+/// its macro runs just that command, else the command by its id. `None` when
+/// its macro types nothing.
+pub(in crate::app) fn command_action(
+    command: &crate::ui::cui::command::CommandDef,
+) -> Option<String> {
+    use crate::ui::cui::xml::macro_rows;
+    macro_action(&command.macro_).or_else(|| {
+        let macro_ = command.macro_.trim();
+        (macro_.starts_with("$M=") || macro_rows(macro_).is_some())
+            .then(|| crate::ui::window::shortcuts::cui_action(&command.id))
+    })
 }
 
 /// The command `macro_` runs, by its plain name, when it runs just that.
@@ -345,17 +357,82 @@ pub(in crate::app) fn commands_by_action(
     out
 }
 
-/// Whether OCS's key action `own` is what `command` does, with more to it:
-/// it also works in the text editor, a list or a running command.
+/// OCS's key actions that do what a command does, with more to it: they also
+/// work in the text editor, a list or a running command.
+const SAME_ACTIONS: [(&str, &str); 4] = [
+    ("SAVE", "QSAVE"),
+    ("UNDO", "U"),
+    ("DELETESELECTED", "ERASE"),
+    ("SELECTALL", "AI_SELALL"),
+];
+
+/// Whether OCS's key action `own` is what `command` does.
 fn same_action(own: &str, command: &str) -> bool {
-    own == command
-        || [
-            ("SAVE", "QSAVE"),
-            ("UNDO", "U"),
-            ("DELETESELECTED", "ERASE"),
-            ("SELECTALL", "AI_SELALL"),
-        ]
-        .contains(&(own, command))
+    own == command || SAME_ACTIONS.contains(&(own, command))
+}
+
+/// What the customization files `cui` say about keys.
+fn key_commands_of(cui: &crate::ui::cui::merge::Cui) -> KeyCommands {
+    let resolved = cui.resolved();
+    let given = |file: &crate::ui::cui::CuiFile| {
+        let mut out: FxHashMap<String, (String, String)> = FxHashMap::default();
+        for key in file.accelerators.iter().filter(|a| !a.key.is_empty()) {
+            // As the command is now, also for what the files below say.
+            let command = resolved.command(&key.command);
+            if let Some((command, action)) = command.and_then(|c| Some((c, command_action(c)?))) {
+                let entry = out.entry(table_key(&key.key));
+                entry.or_insert((action, command.id.clone()));
+            }
+        }
+        out
+    };
+    let below = given(cui.below_user());
+    let in_cui = defaults_in_cui();
+    let mut defaults = FxHashMap::default();
+    for (key, action) in default_bindings() {
+        let now = below.get(&key).filter(|_| in_cui.contains_key(&key));
+        defaults.insert(key, now.map_or(action, |(now, _)| now.clone()));
+    }
+    let mut files = FxHashMap::default();
+    for (key, (action, id)) in &below {
+        let of = |p: &&crate::ui::cui::CuiFile| {
+            crate::ui::cui::merge::without_group(&p.group, id).is_some()
+        };
+        if !defaults.contains_key(key) {
+            if let Some(partial) = cui.partials().iter().find(of) {
+                files.insert(key.clone(), partial.group.clone());
+            }
+            defaults.insert(key.clone(), action.clone());
+        }
+    }
+    KeyCommands {
+        of: cui.revision(),
+        given: given(resolved),
+        by_action: commands_by_action(resolved),
+        defaults,
+        files,
+    }
+}
+
+/// The command of the customization file that `key` runs with `action`, by
+/// its id: none for OCS's built-in actions and a plugin's command.
+fn command_of_key(keys: &KeyCommands, key: &str, action: &str) -> Option<String> {
+    if let Some(id) = cui_action_id(action) {
+        return Some(id.to_string());
+    }
+    if is_built_in(action) {
+        return None;
+    }
+    if let Some((_, id)) = keys
+        .given
+        .get(key)
+        .filter(|(its, _)| same_action(action, its))
+    {
+        return Some(id.clone());
+    }
+    let same = SAME_ACTIONS.iter().find(|(own, _)| *own == action);
+    let same = same.and_then(|(_, command)| keys.by_action.get(*command));
+    keys.by_action.get(action).or(same).cloned()
 }
 
 /// The keys `file` gives its commands, as the key table holds them.
@@ -409,6 +486,141 @@ pub(in crate::app) fn keys_taken_out(
         .filter(|key| !lost || !in_cui.contains_key(*key))
         .cloned()
         .collect()
+}
+
+/// The keys as the Keyboard shortcuts page of Customize User Interface shows
+/// them, in the window's working copy.
+impl OpenCADStudio {
+    /// The customization as the window has it.
+    fn keys_cui(&self) -> &crate::ui::cui::merge::Cui {
+        let draft = self.cui_editor.as_ref().and_then(|s| s.draft.as_ref());
+        draft.map_or(&self.cui, |draft| &draft.cui)
+    }
+
+    /// What the customization files say about keys.
+    pub(in crate::app) fn key_commands(&self) -> std::rc::Rc<KeyCommands> {
+        let cui = self.keys_cui();
+        let Some(state) = self.cui_editor.as_ref() else {
+            return key_commands_of(cui).into();
+        };
+        let mut kept = state.key_commands.borrow_mut();
+        if kept.of != cui.revision() {
+            *kept = key_commands_of(cui).into();
+        }
+        kept.clone()
+    }
+
+    /// The command of the customization file that row `idx` of the page
+    /// runs, by its id.
+    pub(in crate::app) fn key_row_command(&self, idx: usize) -> Option<String> {
+        let (key, action) = self.shortcut_editor.shortcut_editor_rows.get(idx)?;
+        let id = command_of_key(&self.key_commands(), key, action)?;
+        Some(self.keys_cui().resolved().command(&id)?.id.clone())
+    }
+
+    /// The keys of command `id`, those on the page not applied yet too.
+    pub(in crate::app) fn keys_of_command(&self, id: &str) -> Vec<String> {
+        let loaded = self.cui_editor.as_ref().is_some_and(|s| s.keys_loaded);
+        let keys = self.key_commands();
+        let runs = |key: &str, action: &str| {
+            let its = (!key.is_empty()).then(|| command_of_key(&keys, key, action));
+            its.flatten()
+                .is_some_and(|its| its.eq_ignore_ascii_case(id))
+        };
+        let editor = &self.shortcut_editor;
+        let mut out: Vec<String> = if loaded {
+            let rows = editor.shortcut_editor_rows.iter();
+            rows.filter(|(key, action)| runs(key, action))
+                .map(|(key, _)| key.clone())
+                .collect()
+        } else {
+            let rows = editor.shortcut_bindings.iter();
+            rows.filter(|(key, action)| runs(key, action))
+                .map(|(key, _)| key.clone())
+                .collect()
+        };
+        out.sort();
+        out
+    }
+
+    /// The name and the picture of what `key` runs with `action`, and its
+    /// command's id.
+    fn key_shown(
+        &self,
+        keys: &KeyCommands,
+        key: &str,
+        action: &str,
+    ) -> (String, Option<&'static [u8]>, Option<String>) {
+        let id = command_of_key(keys, key, action);
+        if let Some(command) = id.and_then(|id| self.keys_cui().resolved().command(&id)) {
+            let draft = crate::ui::window::cui_editor::tools::command_draft(command);
+            let picture = crate::ui::window::cui_editor::tools::draft_picture(&draft);
+            return (
+                command.shown_name(),
+                Some(picture),
+                Some(command.id.clone()),
+            );
+        }
+        // A plugin's command by the name of its button.
+        let name = built_in_name(action)
+            .or_else(|| {
+                let name = crate::ui::command_table::command_name(action)?;
+                Some(crate::t!(&name).into_owned())
+            })
+            .unwrap_or_else(|| action.to_string());
+        let picture = match action {
+            "TOGGLE3DOSNAP" => crate::ui::icons::builtin_icon("osnap"),
+            "DYNINPUT" => crate::ui::icons::builtin_icon("dyn"),
+            _ if is_built_in(action) => None,
+            _ => crate::ui::command_table::command_icon(action),
+        };
+        (name, picture, None)
+    }
+
+    /// The Keyboard shortcuts page of Customize User Interface.
+    pub(in crate::app) fn keys_view(&self) -> KeysView<'_> {
+        let editor = &self.shortcut_editor;
+        let keys = self.key_commands();
+        let row = |(idx, (key, action)): (usize, &(String, String))| {
+            let (name, picture, command) = self.key_shown(&keys, key, action);
+            let original = editor.original(idx, &keys.defaults);
+            let its_own = original.is_some_and(|its| its == (key.clone(), action.clone()));
+            KeyRow {
+                key: key.clone(),
+                name,
+                picture,
+                command,
+                built_in: is_built_in(action),
+                file: its_own.then(|| keys.files.get(key).cloned()).flatten(),
+                edited: !its_own,
+                unknown: false,
+                list: crate::ui::command_table::is_loaded_list(action),
+            }
+        };
+        let rows = editor.shortcut_editor_rows.iter().enumerate();
+        let mut rows: Vec<KeyRow> = rows.map(row).collect();
+        let odd: Vec<(String, String)> = rows
+            .iter()
+            .zip(&editor.shortcut_editor_rows)
+            .filter(|(row, _)| row.command.is_none() && !row.built_in)
+            .map(|(_, row)| row.clone())
+            .collect();
+        if !odd.is_empty() {
+            let unknown = self.unknown_key_commands(&odd);
+            for (row, (_, action)) in rows.iter_mut().zip(&editor.shortcut_editor_rows) {
+                row.unknown = row.command.is_none() && !row.list && unknown.contains(action.trim());
+            }
+        }
+        let picked = editor.shortcut_selected;
+        let came = picked.is_some_and(|idx| editor.original(idx, &keys.defaults).is_some());
+        let runs = picked.and_then(|idx| editor.shortcut_editor_rows.get(idx));
+        KeysView {
+            rows,
+            editor,
+            came,
+            help: runs.map_or_else(String::new, |(_, action)| self.command_does(action)),
+        }
+    }
 }
 
 impl OpenCADStudio {
@@ -512,30 +724,11 @@ impl OpenCADStudio {
         scene.set_hover_highlight(part.is_none().then_some(handle));
     }
 
-    /// Reset the working rows to the shipped defaults; Apply puts them in
-    /// effect.
+    /// Reset the working rows to what OCS and the loaded files come with;
+    /// Apply puts them in effect.
     pub(super) fn reset_shortcuts_to_defaults(&mut self) {
-        let mut rows: Vec<(String, String)> = default_bindings().into_iter().collect();
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
-        self.shortcut_editor.shortcut_editor_rows = rows;
-        self.shortcut_editor.shortcut_pending_add = false;
-        self.shortcut_editor.shortcut_capture_row = None;
-        self.shortcut_editor.shortcut_reset_confirm = false;
-    }
-
-    /// A pending add finishes successfully once its draft row (row 0) has
-    /// both a key and a command; it then becomes a regular row of the table.
-    /// Called after each edit while a draft is pending.
-    pub(super) fn finish_pending_add(&mut self) {
-        if !self.shortcut_editor.shortcut_pending_add {
-            return;
-        }
-        if let Some((key, command)) = self.shortcut_editor.shortcut_editor_rows.first() {
-            if !key.trim().is_empty() && !command.trim().is_empty() {
-                self.shortcut_editor.shortcut_pending_add = false;
-                self.shortcut_editor.shortcut_capture_row = None;
-            }
-        }
+        let keys = self.key_commands();
+        self.shortcut_editor.show_rows(&keys.defaults);
     }
 
     /// Put imported `keys` in effect: one with an empty command is taken
@@ -561,7 +754,9 @@ impl OpenCADStudio {
         let before = bindings.clone();
         for (key, command) in keys.iter().filter(|(key, _)| !is_button(key)) {
             let (key, command) = (normalize_key(key), command.trim().to_uppercase());
-            if command.is_empty() {
+            let gone = crate::ui::window::shortcuts::cui_action_id(&command)
+                .is_some_and(|id| self.cui.resolved().command(id).is_none());
+            if command.is_empty() || gone {
                 bindings.remove(&key);
             } else if !key.is_empty() {
                 bindings.insert(key, command);
@@ -962,7 +1157,14 @@ impl OpenCADStudio {
 
     /// Shared by keyboard bindings and exported device actions. In particular,
     /// Undo retains its command-local behavior during PLINE and SPLINE.
-    pub(super) fn run_action(&mut self, action: &str) -> Task<Message> {
+    pub(in crate::app) fn run_action(&mut self, action: &str) -> Task<Message> {
+        // A command of the customization file: its macro, as from a menu.
+        if let Some(id) = crate::ui::window::shortcuts::cui_action_id(action) {
+            let macro_ = self.cui.resolved().command(id).map(|c| c.macro_.clone());
+            return macro_.map_or_else(Task::none, |macro_| {
+                self.update(Message::MenuCommand(macro_))
+            });
+        }
         let message = match action {
             "SPACEMOUSEFIT" => {
                 let i = self.active_tab;
@@ -1000,6 +1202,7 @@ impl OpenCADStudio {
             "TOGGLE3DOSNAP" => Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled),
             "TOGGLEDUCS" => Message::StatusBar(StatusBarMsg::ToggleDynamicUcs),
             "OTRACK" => Message::StatusBar(StatusBarMsg::ToggleOTrack),
+            "CYCLECOORDS" => Message::StatusBar(StatusBarMsg::CycleCoordsMode),
             "DYNINPUT" => Message::StatusBar(StatusBarMsg::ToggleDynInput),
             "TOGGLESELECTIONCYCLING" => Message::StatusBar(StatusBarMsg::ToggleSelectionCycling),
             "SELECTIONCYCLE" => {
@@ -1170,6 +1373,7 @@ mod cui_key_tests {
                 .and_then(super::command_action);
             let runs = action.as_ref().is_some_and(|action| {
                 super::INPUT_ACTIONS.contains(&action.as_str())
+                    || crate::ui::window::shortcuts::cui_action_id(action).is_some()
                     || names.iter().any(|name| name.eq_ignore_ascii_case(action))
             });
             let changed = action.and_then(|action| by_action.get(&action));
@@ -1438,263 +1642,6 @@ mod cui_key_tests {
         assert_eq!(apply(with("KEYEDTWO")), [Some("KEYEDTWO".into()), circle.clone()]);
         assert_eq!(apply(CuiFile::default()), [None, circle]);
         let _ = crate::ui::cui::store::save_user(&CuiFile::default());
-    }
-}
-
-#[cfg(test)]
-mod suggestion_tests {
-    use crate::ui::window::shortcuts::ShortcutMsg;
-    use crate::app::{Message, OpenCADStudio};
-    use crate::ui::window::shortcuts::{command_input_id, suggestions, ShortcutField};
-
-    /// Rows of the test table: more than the window shows at once.
-    const ROWS: usize = 40;
-
-    fn key(idx: usize) -> String {
-        format!("ALT+F{}", idx + 1)
-    }
-
-    /// The page open on a full table, `typed` typed into the Command box of
-    /// row `idx`.
-    fn editor_with_typed(idx: usize, typed: &str) -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        let _ = app.update(Message::ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg::Open));
-        app.shortcut_editor.shortcut_editor_rows = (0..ROWS)
-            .map(|row| (key(row), "CIRCLE".to_string()))
-            .collect();
-        if !typed.is_empty() {
-            let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {
-                idx,
-                field: ShortcutField::Command,
-                value: typed.to_string(),
-            }));
-        }
-        app
-    }
-
-    fn offered(app: &OpenCADStudio, typed: &str) -> Vec<String> {
-        suggestions(
-            typed,
-            app.command_line.command_names,
-            &app.command_line.dynamic_commands,
-            &app.command_aliases,
-        )
-    }
-
-    /// Where `label` shows in the drawn window, if it shows.
-    fn shown(app: &OpenCADStudio, label: &str) -> Option<iced::Rectangle> {
-        let mut ui = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(1280.0, 900.0),
-            app.view_main(),
-        );
-        ui.find(label.to_string())
-            .ok()
-            .and_then(|found| found.visible_bounds())
-    }
-
-    /// Where the Command box of row `idx` shows, if it shows.
-    fn box_at(app: &OpenCADStudio, idx: usize) -> Option<iced::Rectangle> {
-        let mut ui = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(1280.0, 900.0),
-            app.view_main(),
-        );
-        ui.find(command_input_id(idx))
-            .ok()
-            .and_then(|found| found.visible_bounds())
-    }
-
-    #[test]
-    fn the_list_is_the_command_lines_and_empty_for_a_finished_name() {
-        let app = OpenCADStudio::new_for_test();
-        let lin = offered(&app, "lin");
-        assert_eq!(lin.first().map(String::as_str), Some("LINE"), "{lin:?}");
-        assert!(lin.iter().all(|name| name.contains("LIN")), "{lin:?}");
-        assert!(offered(&app, "").is_empty());
-        assert!(offered(&app, "no such command").is_empty());
-        // A name nothing else contains has nothing left to offer.
-        let only = crate::ui::command_line::ranked_matches(
-            "LINETYPE",
-            app.command_line.command_names,
-            &app.command_line.dynamic_commands,
-            &app.command_aliases,
-        );
-        if only == ["LINETYPE"] {
-            assert!(offered(&app, "linetype").is_empty());
-        }
-    }
-
-    /// Typing in a Command box shows the list in the drawn window, every row
-    /// of it whole, under the box, and no row of the table moves for it.
-    #[test]
-    fn typing_shows_the_list_and_moves_no_row() {
-        let plain = editor_with_typed(0, "");
-        let below_before = box_at(&plain, 1).expect("the second row shows");
-
-        let typed = editor_with_typed(0, "lin");
-        let wanted = offered(&typed, "lin");
-        assert!(wanted.len() > 1, "{wanted:?}");
-        let box_row = box_at(&typed, 0).expect("the typed row shows");
-        for name in &wanted {
-            let row = shown(&typed, name).unwrap_or_else(|| panic!("{name} does not show"));
-            assert!(row.height > 10.0, "{name} is cut off: {row:?}");
-            assert!(
-                row.y >= box_row.y + box_row.height - 1.0,
-                "{name} {row:?} is not under {box_row:?}"
-            );
-        }
-        assert_eq!(box_at(&typed, 1), Some(below_before), "the next row moved");
-    }
-
-    /// The lowest row the table shows: its list still shows whole, inside
-    /// the window.
-    #[test]
-    fn the_lowest_row_shows_its_whole_list() {
-        let plain = editor_with_typed(0, "");
-        let lowest = (0..ROWS)
-            .filter(|&row| box_at(&plain, row).is_some_and(|at| at.height > 10.0))
-            .last()
-            .expect("a row shows");
-        assert!(lowest > 5 && lowest < ROWS - 1, "the table scrolls: {lowest}");
-
-        let typed = editor_with_typed(lowest, "lin");
-        for name in &offered(&typed, "lin") {
-            let row = shown(&typed, name).unwrap_or_else(|| panic!("{name} does not show"));
-            assert!(
-                row.height > 10.0 && row.y + row.height <= 900.0,
-                "{name} {row:?} is cut off"
-            );
-        }
-    }
-
-    /// A click on a row of the list puts that command in the box and closes
-    /// the list.
-    #[test]
-    fn a_click_on_a_row_fills_the_command() {
-        let mut app = editor_with_typed(0, "lin");
-        let last = offered(&app, "lin").last().expect("a suggestion").clone();
-        let messages: Vec<_> = {
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(1280.0, 900.0),
-                app.view_main(),
-            );
-            ui.click(last.clone()).expect("the last row can be clicked");
-            ui.into_messages().collect()
-        };
-        for message in messages {
-            let _ = app.update(message);
-        }
-        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, last);
-        assert_eq!(app.shortcut_editor.shortcut_editor_rows[1].1, "CIRCLE", "only that row");
-        assert_eq!(app.shortcut_editor.shortcut_suggest, None);
-        assert_eq!(shown(&app, "LINE"), None, "the list is closed");
-    }
-
-    /// The list belongs to the text it was opened for: it is gone when the
-    /// row moved, was removed, or the list was dismissed.
-    #[test]
-    fn the_list_closes_when_its_row_changes() {
-        let mut app = editor_with_typed(1, "lin");
-        assert!(shown(&app, "LINE").is_some());
-        let _ = app.update(Message::Shortcut(ShortcutMsg::EditorRemove(0)));
-        assert_eq!(app.shortcut_editor.shortcut_suggest, None);
-
-        let mut app = editor_with_typed(1, "lin");
-        // Rows replaced behind the editor's back (an import, a reset).
-        app.shortcut_editor.shortcut_editor_rows
-            .insert(0, ("F4".to_string(), "ARC".to_string()));
-        assert_eq!(shown(&app, "LINE"), None, "a moved row shows no list");
-
-        let mut app = editor_with_typed(0, "lin");
-        let _ = app.update(Message::Shortcut(ShortcutMsg::EditorSuggestionDismiss));
-        assert_eq!(shown(&app, "LINE"), None);
-        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, "LIN", "the typed text stays");
-    }
-
-    /// Enter in the box leaves the typed text alone: no row of the list is
-    /// marked until an arrow key marks one. (The arrow and Esc keys are the
-    /// shared list's; pressing them here would set its process-wide capture
-    /// flags under the tests that read them.)
-    #[test]
-    fn enter_alone_keeps_the_typed_text() {
-        let mut app = editor_with_typed(0, "lin");
-        assert!(offered(&app, "lin").len() > 1);
-        let messages: Vec<_> = {
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(1280.0, 900.0),
-                app.view_main(),
-            );
-            let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
-            ui.into_messages().collect()
-        };
-        for message in messages {
-            let _ = app.update(message);
-        }
-        assert_eq!(app.shortcut_editor.shortcut_editor_rows[0].1, "LIN");
-    }
-
-    /// The box being typed in keeps its focus when its list opens and
-    /// closes: the box stays at the same place in the widget tree.
-    #[test]
-    fn the_command_box_keeps_focus_when_its_list_opens_and_closes() {
-        use iced::advanced::widget::{tree, Tree};
-        type InputState = iced::widget::text_input::State<
-            <iced::Renderer as iced::advanced::text::Renderer>::Paragraph,
-        >;
-        fn inputs<'t>(tree: &'t mut Tree, found: &mut Vec<&'t mut InputState>) {
-            if tree.tag == tree::Tag::of::<InputState>() {
-                found.push(tree.state.downcast_mut::<InputState>());
-                return;
-            }
-            for child in &mut tree.children {
-                inputs(child, found);
-            }
-        }
-        /// The last text box of the window: the last row's Command box.
-        fn last_input(tree: &mut Tree) -> &mut InputState {
-            let mut found = Vec::new();
-            inputs(tree, &mut found);
-            found.pop().expect("a command box")
-        }
-
-        let rows = vec![
-            ("F2".to_string(), "CIRCLE".to_string()),
-            ("F3".to_string(), "LIN".to_string()),
-        ];
-        let none = rustc_hash::FxHashSet::default();
-        let list = vec!["LINE".to_string(), "LINETYPE".to_string()];
-        let view = |open: bool| {
-            let page = crate::ui::window::shortcuts::KeysView {
-                rows: &rows,
-                filter: "",
-                capture_row: None,
-                suggest_row: open.then_some(1),
-                suggestions: if open { list.clone() } else { Vec::new() },
-                pending_add: false,
-                reset_confirm: false,
-                duplicate_keys: none.clone(),
-                duplicate_conflicts: Vec::new(),
-                unknown_commands: none.clone(),
-                selected: None,
-            };
-            crate::ui::window::shortcuts::page(&page, &|_| String::new(), |_| Message::Noop)
-        };
-        let mut window = view(false);
-        let mut tree = Tree::new(window.as_widget());
-        tree.diff(window.as_widget_mut());
-        last_input(&mut tree).focus();
-        drop(window);
-        for open in [true, false, true] {
-            let mut window = view(open);
-            tree.diff(window.as_widget_mut());
-            assert!(
-                last_input(&mut tree).is_focused(),
-                "focus lost with the list open={open}"
-            );
-        }
     }
 }
 

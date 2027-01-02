@@ -1732,37 +1732,22 @@ impl OpenCADStudio {
 // How the application handles `ShortcutMsg`, the messages of `crate::ui::window::shortcuts`.
 
 impl OpenCADStudio {
+    /// The page's changes go through its window, which shows what follows
+    /// from them.
     pub(super) fn update_shortcut(&mut self, msg: ShortcutMsg) -> Task<Message> {
-        // Typing in the keys table takes the arrow keys from its rows.
-        if matches!(
-            msg,
-            ShortcutMsg::EditorInput { .. } | ShortcutMsg::EditorFilter(_)
-        ) {
-            if let Some(state) = self.cui_editor.as_mut() {
-                state.list_keys = None;
-            }
+        if self.cui_editor.is_some() && !matches!(msg, ShortcutMsg::Pressed(_)) {
+            return self.update_cui_editor(crate::ui::window::cui_editor::Msg::Key(msg));
         }
         self.update_shortcut_effect(msg)
     }
 
-    fn update_shortcut_effect(&mut self, msg: ShortcutMsg) -> Task<Message> {
+    pub(super) fn update_shortcut_effect(&mut self, msg: ShortcutMsg) -> Task<Message> {
         use crate::ui::window::shortcuts::ShortcutEffect;
         match self.shortcut_editor.update(msg) {
             ShortcutEffect::None => Task::none(),
-            ShortcutEffect::FocusCommand(idx) => {
-                // The box keeps the caret where the typed prefix ended; put
-                // it after the picked name (and keep the box focused after a
-                // mouse pick) so typing continues at the end.
-                let id = crate::ui::window::shortcuts::command_input_id(idx);
-                Task::batch([
-                    iced::widget::operation::focus(id.clone()),
-                    iced::widget::operation::move_cursor_to_end(id),
-                ])
-            }
-            ShortcutEffect::FinishDraft => {
-                // The check button: finish the addition (keep the row in the
-                // working table) without applying it.
-                self.finish_pending_add();
+            ShortcutEffect::Revert(idx) => {
+                let keys = self.key_commands();
+                self.shortcut_editor.revert(idx, &keys.defaults);
                 Task::none()
             }
             ShortcutEffect::ResetToDefaults => {

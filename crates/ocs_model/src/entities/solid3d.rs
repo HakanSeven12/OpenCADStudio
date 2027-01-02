@@ -158,9 +158,9 @@ pub fn acis_sections(
     let mut points = 0usize;
     for wire in wires {
         let index = match wire.wire_type {
-            document::entities::WireType::Silhouette => 1,
-            document::entities::WireType::VisibleEdge => 2,
-            document::entities::WireType::HiddenEdge => 3,
+            document::entities::WireType::Polyline => 1,
+            document::entities::WireType::Circle => 2,
+            document::entities::WireType::Arc => 3,
             document::entities::WireType::Isoline => 4,
             _ => 0,
         };
@@ -244,7 +244,7 @@ pub fn acis_sections(
                 ro(t!("Wires").as_ref(),
                     "acis_wires",
                     format!(
-                        "{} (unknown {}, silhouette {}, visible {}, hidden {}, isoline {}; {} points; {} transformed)",
+                        "{} (unknown {}, polyline {}, circle {}, arc {}, isoline {}; {} points; {} transformed)",
                         wires.len(),
                         wire_types[0],
                         wire_types[1],

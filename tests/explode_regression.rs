@@ -496,6 +496,29 @@ fn apply_explode_replacements_matches_legacy_loop() {
 }
 
 #[test]
+fn explode_region_of_stored_wires_gives_a_circle_and_an_arc() {
+    use document::entities::{Region, Wire, WireType};
+    let p = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+    let wire = |kind, points| {
+        let mut wire = Wire::new();
+        (wire.wire_type, wire.points) = (kind, points);
+        wire
+    };
+    let mut region = Region::new();
+    region.wires = vec![
+        wire(WireType::Circle, vec![p(5.0, 0.0), p(0.0, 5.0), p(-5.0, 0.0)]),
+        wire(WireType::Arc, vec![p(5.0, 0.0), p(0.0, 5.0), p(-5.0, 0.0)]),
+        wire(WireType::Polyline, vec![p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0)]),
+    ];
+    let pieces = explode_entity(&EntityType::Region(Box::new(region)), &Document::new());
+    assert_eq!(pieces.len(), 4);
+    assert!(matches!(&pieces[0], EntityType::Circle(c) if (c.radius - 5.0).abs() < 1e-9));
+    assert!(matches!(&pieces[1], EntityType::Arc(a) if (a.radius - 5.0).abs() < 1e-9
+        && a.start_angle.abs() < 1e-9 && (a.end_angle - std::f64::consts::PI).abs() < 1e-9));
+    assert!(pieces[2..].iter().all(|piece| matches!(piece, EntityType::Line(_))));
+}
+
+#[test]
 fn explode_region_acis_sat_and_binary_sab_with_hole_and_style() {
     use document::entities::acis::{SabWriter, SatDocument};
     use document::entities::{AcisData, Region};

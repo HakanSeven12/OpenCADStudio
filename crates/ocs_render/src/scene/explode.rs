@@ -1694,6 +1694,15 @@ fn explode_region(region: &document::entities::Region) -> Vec<EntityType> {
 
     // Fallback for synthetic/legacy wire-only regions without ACIS payload.
     for wire in &region.wires {
+        // Three points that stand for a circle or an arc, not for two lines.
+        use document::entities::WireType;
+        if matches!(wire.wire_type, WireType::Circle | WireType::Arc) && wire.points.len() == 3 {
+            let mut one = document::entities::Region::new();
+            one.common = common.clone();
+            one.wires = vec![wire.clone()];
+            out.extend(EntityType::Region(Box::new(one)).explode());
+            continue;
+        }
         for pair in wire.points.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             if (b - a).length() <= 1e-12 {

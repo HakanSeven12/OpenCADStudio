@@ -92,6 +92,31 @@ pub fn label(doc: &Document, handle: Handle) -> String {
     }
 }
 
+/// Edit `style`; an arrowhead the edit changes takes its block's name along,
+/// as a name left from the earlier arrowhead would keep that block in use.
+pub fn edit_style(
+    doc: &Document,
+    style: &mut document::tables::DimStyle,
+    edit: impl FnOnce(&mut document::tables::DimStyle),
+) {
+    let before = [style.dimblk, style.dimblk1, style.dimblk2];
+    edit(style);
+    for (before, handle, name) in [
+        (before[0], style.dimblk, &mut style.dimblk_name),
+        (before[1], style.dimblk1, &mut style.dimblk1_name),
+        (before[2], style.dimblk2, &mut style.dimblk2_name),
+    ] {
+        if handle != before {
+            *name = doc
+                .block_records
+                .iter()
+                .find(|b| b.handle == handle)
+                .map(|b| b.name.clone())
+                .unwrap_or_default();
+        }
+    }
+}
+
 /// The picker's choices: the standard arrowheads, then each user arrow
 /// block in `current` (the values shown now), not every block of the
 /// drawing.

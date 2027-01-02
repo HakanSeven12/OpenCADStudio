@@ -406,7 +406,9 @@ impl OpenCADStudio {
         if let Some((_, values)) =
             changed.filter(|(owner, _)| owner.eq_ignore_ascii_case(&current))
         {
-            crate::entities::dim_override::apply_pairs(&mut style, values);
+            crate::entities::arrowheads::edit_style(doc, &mut style, |style| {
+                crate::entities::dim_override::apply_pairs(style, values)
+            });
             // A text style override names its style by handle.
             if let Some(text) =
                 doc.text_styles.iter().find(|text| text.handle == style.dimtxsty_handle)

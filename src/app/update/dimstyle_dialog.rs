@@ -461,7 +461,10 @@ impl OpenCADStudio {
     /// The current style with its overrides laid over it.
     fn ds_overridden(&self) -> Option<DimStyle> {
         let mut style = self.ds_style(&self.ds_current())?.clone();
-        crate::entities::dim_override::apply_pairs(&mut style, &self.ds_overrides());
+        let doc = &self.tabs[self.active_tab].scene.session.document;
+        crate::entities::arrowheads::edit_style(doc, &mut style, |style| {
+            dim_override::apply_pairs(style, &self.ds_overrides())
+        });
         Some(style)
     }
 
@@ -1465,41 +1468,42 @@ impl OpenCADStudio {
         let Some(e) = self.style_dialogs.dsd.edit.as_mut() else {
             return;
         };
-        let d = &mut e.draft;
-        // A tick size overrides the arrow blocks. (#3679)
-        if slot < 2 {
-            d.dimtsz = 0.0;
-        }
-        match slot {
-            // The first arrowhead sets the second too while they match; a
-            // second that differs stays.
-            0 if d.dimsah => {
-                d.dimblk1 = handle;
-                if handle == d.dimblk2 {
+        crate::entities::arrowheads::edit_style(doc, &mut e.draft, |d| {
+            // A tick size overrides the arrow blocks. (#3679)
+            if slot < 2 {
+                d.dimtsz = 0.0;
+            }
+            match slot {
+                // The first arrowhead sets the second too while they match; a
+                // second that differs stays.
+                0 if d.dimsah => {
+                    d.dimblk1 = handle;
+                    if handle == d.dimblk2 {
+                        d.dimblk = handle;
+                        d.dimsah = false;
+                    }
+                }
+                0 => {
                     d.dimblk = handle;
-                    d.dimsah = false;
-                }
-            }
-            0 => {
-                d.dimblk = handle;
-                d.dimblk1 = handle;
-                d.dimblk2 = handle;
-            }
-            1 => {
-                let first = if d.dimsah { d.dimblk1 } else { d.dimblk };
-                if handle == first {
-                    d.dimblk = first;
-                    d.dimblk1 = first;
-                    d.dimblk2 = first;
-                    d.dimsah = false;
-                } else {
-                    d.dimblk1 = first;
+                    d.dimblk1 = handle;
                     d.dimblk2 = handle;
-                    d.dimsah = true;
                 }
+                1 => {
+                    let first = if d.dimsah { d.dimblk1 } else { d.dimblk };
+                    if handle == first {
+                        d.dimblk = first;
+                        d.dimblk1 = first;
+                        d.dimblk2 = first;
+                        d.dimsah = false;
+                    } else {
+                        d.dimblk1 = first;
+                        d.dimblk2 = handle;
+                        d.dimsah = true;
+                    }
+                }
+                _ => d.dimldrblk = handle,
             }
-            _ => d.dimldrblk = handle,
-        }
+        });
     }
 
     fn ds_set_linetype(&mut self, field: &str, value: &str) {
@@ -1595,7 +1599,9 @@ impl OpenCADStudio {
                         .cloned()
                         .collect();
                     for mut member in members {
-                        dim_override::apply_pairs(&mut member, &pairs);
+                        crate::entities::arrowheads::edit_style(doc, &mut member, |member| {
+                            dim_override::apply_pairs(member, &pairs)
+                        });
                         let mut member_extras = dim_style_extras(doc, member.handle);
                         if extras.jog_height != old_extras.jog_height {
                             member_extras.jog_height = extras.jog_height;
@@ -2026,6 +2032,20 @@ mod typed_unit_tests {
         assert!((ds.dimtxt - 2.5).abs() < 1e-9, "{}", ds.dimtxt);
         assert!((ds.dimscale - 1.5).abs() < 1e-9, "{}", ds.dimscale);
         assert!((ds.dimjogang.to_degrees() - 45.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn another_arrowhead_lets_go_of_the_earlier_block() {
+        let (mut app, name) = modify_face();
+        app.ds_set_arrow(0, "_ArchTick");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+        assert_eq!(style(&app, &name).dimblk_name, "_ArchTick");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Modify));
+        app.ds_set_arrow(0, "");
+        let _ = app.update(Message::DimStyleDlg(DsMsg::Ok));
+        let ds = style(&app, &name);
+        assert!(ds.dimblk.is_null() && ds.dimblk1.is_null() && ds.dimblk2.is_null());
+        assert_eq!([&ds.dimblk_name, &ds.dimblk1_name, &ds.dimblk2_name], ["", "", ""]);
     }
 
     #[test]

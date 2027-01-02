@@ -1368,6 +1368,14 @@
       </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Architecture">
+      <MenuMacro UID="arch_style_manager">
+        <Macro>
+          <Name>Style Manager</Name>
+          <Command>^C^C_STYLEMANAGER</Command>
+          <Image ID="arch/arch_style_manager"/>
+          <CLICommand>STYLEMANAGER</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="arch_section_line">
         <Macro>
           <Name>Section Line</Name>
@@ -23133,6 +23141,7 @@
                 <RibbonCommandButton MenuMacroID="arch_mass_barrel_vault"/>
                 <RibbonCommandButton MenuMacroID="arch_drape"/>
               </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="arch_style_manager" ButtonStyle="LargeWithText" KeyTip="SM"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpArchitectureSection" Text="Section &amp; Elevation" KeyTip="SE">

@@ -113,6 +113,7 @@ In All Tools. The panel **Building** has one large button for each kind of build
 | Column Grid | Column Grid `COLUMNGRIDADD`, Enhanced Custom Grid `CUSTOMGRIDADD`, Custom Grid Convert `CUSTOMGRIDCONVERT`, Structural Column `COLUMNADD`, Custom Column `CUSTOMCOLUMNADD`, Beam `BEAMADD`, Brace `BRACEADD` |
 | Ceiling Grid | `CEILINGGRIDADD` |
 | Box | The mass elements of `MASSELEMENTADD`, and Drape `DRAPEADD`, a mesh over contours |
+| Style Manager | `STYLEMANAGER`: the styles of building parts |
 
 The panel **Section & Elevation** draws the lines sections and elevations are taken from, and their pictures.
 

@@ -255,6 +255,7 @@ impl OpenCADStudio {
             Message::SurfaceElevations(msg) => self.update_surface_elevations(msg),
             Message::ShrinkWrap(msg) => self.update_shrink_wrap(msg),
             Message::SurfaceOffset(msg) => self.update_surface_offset(msg),
+            Message::ArchStyles(msg) => self.update_arch_styles(msg),
             Message::CutFillMap(msg) => self.update_cutfill_map(msg),
             Message::ChangeElevation(msg) => self.update_change_elevation(msg),
             Message::CorridorProperties(msg) => self.update_corridor_properties(msg),

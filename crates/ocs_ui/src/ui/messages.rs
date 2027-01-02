@@ -350,6 +350,8 @@ pub enum ModalKind {
     SurfaceElevations,
     /// SURFACEOFFSET: a surface offset inside boundaries.
     SurfaceOffset,
+    /// STYLEMANAGER: the styles of architectural objects.
+    ArchStyles,
     /// CUTFILLMAP: the cut/fill map of two surfaces.
     CutFillMap,
     /// CHANGEELEVATION: levels from a surface, to a level, or up and down.

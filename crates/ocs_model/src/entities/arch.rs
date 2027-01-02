@@ -20,11 +20,12 @@ mod plant;
 mod sections;
 mod shape;
 mod stairs;
+pub mod styles;
 mod walls;
 
 pub use body::{bodies, block_body, body, body_edges, has_body, model_block, Body};
 pub use carry::{settle_copies, Carried, Copy, Table};
-pub use edit::{adopt_copies, follows, held_by, redraw_neighbours, seat_at, tags_held_by, transform, wall_outline, Seat, Written};
+pub use edit::{adopt_copies, follows, held_by, opening_middle, redraw_neighbours, seat_at, tags_held_by, transform, wall_outline, Seat, Written};
 pub use kinds::draped;
 pub use look::{Look, Paint};
 pub use sections::{section_line, sectioned_by, SectionLine};
@@ -375,6 +376,9 @@ const SIZES: [Size; 11] = [
     Size { row: "arch_scale_z", field: "z_scale", allowed: |v| v != 0.0 },
 ];
 
+/// The Properties row that holds the style of an architectural object.
+pub const STYLE: &str = "arch_style";
+
 /// Whether the Properties row `row` is a size of an architectural object.
 pub fn is_size(row: &str) -> bool {
     SIZES.iter().any(|size| size.row == row)
@@ -405,8 +409,15 @@ pub fn properties(entity: &EntityType, document: &Document) -> Vec<crate::entiti
         return Vec::new();
     };
     let mut props = facts::of(document, handle, &record);
-    if let Some(name) = body.reference("style").and_then(|style| listed_name(document, style)) {
-        props.push(ro_prop(crate::t!("Style").as_ref(), "arch_style", name));
+    let style = body.reference("style");
+    if let Some((selected, options)) = style.and_then(|style| styles::choice(document, style)) {
+        props.push(crate::entities::object::Property {
+            label: crate::t!("Style").into_owned(),
+            field: STYLE,
+            value: crate::entities::object::PropValue::Choice { selected, options },
+        });
+    } else if let Some(name) = style.and_then(|style| listed_name(document, style)) {
+        props.push(ro_prop(crate::t!("Style").as_ref(), STYLE, name));
     }
     if let Some(name) = body.reference("definition").and_then(|definition| listed_name(document, definition)) {
         props.push(ro_prop(crate::t!("Name").as_ref(), "arch_definition", name));

@@ -47,6 +47,8 @@ pub enum Message {
     SurfaceElevations(crate::ui::window::surface_elevations::SurfaceElevationsMsg),
     /// The SURFACEOFFSET panel.
     SurfaceOffset(crate::ui::window::surface_offset::SurfaceOffsetMsg),
+    /// The Style Manager of architectural objects.
+    ArchStyles(crate::ui::window::arch_styles::ArchStylesMsg),
     /// The CUTFILLMAP panel.
     CutFillMap(crate::ui::window::cutfill_map::CutFillMsg),
     /// The CHANGEELEVATION window.

@@ -173,6 +173,7 @@ mod linetype_manager_tests;
 mod measurement;
 mod measurement_labels;
 mod model_ops;
+mod arch_styles;
 mod building;
 mod building_sections;
 mod toolset_mechanical;

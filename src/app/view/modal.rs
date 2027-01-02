@@ -46,7 +46,7 @@ impl DialogFamily {
             | K::CorridorPoints | K::PointBlocks | K::BlockDuplicate | K::DuplicatePoint
             | K::PointSettings | K::PointGroup | K::TraverseSettings | K::TraverseUnsaved
             | K::TraverseNotice | K::TraverseAdjust | K::TraverseAdjustSettings => Self::Parcel,
-            K::StyleImport | K::ScaleManager | K::AnnoObjectScale | K::Plotstyle | K::TextStyle
+            K::StyleImport | K::ArchStyles | K::ScaleManager | K::AnnoObjectScale | K::Plotstyle | K::TextStyle
             | K::LinetypeManager | K::MlStyle | K::TableStyle | K::MLeaderStyle | K::DimStyle
             | K::PointStyle | K::VisualStyles => Self::Style,
             K::BlockEditorSettings | K::BlockCycleOrder | K::BlockDefinition | K::BlockEditPicker

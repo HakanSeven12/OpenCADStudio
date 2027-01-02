@@ -415,6 +415,8 @@ pub(crate) struct DialogStates {
     pub(crate) surface_elevations_dialog: Option<crate::ui::window::surface_elevations::State>,
     /// The SURFACEOFFSET panel.
     pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
+    /// The Style Manager of architectural objects.
+    pub(crate) arch_styles_dialog: Option<crate::ui::window::arch_styles::State>,
     /// The CUTFILLMAP panel.
     pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
     /// The CHANGEELEVATION window.

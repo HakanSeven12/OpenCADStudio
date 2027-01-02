@@ -150,6 +150,9 @@ impl OpenCADStudio {
         if matches!(field, crate::entities::civil::PARCEL_STYLE | crate::entities::civil::PARCEL_AREA_LABEL_STYLE | crate::entities::civil::PARCEL_PINNED | crate::entities::civil::PARCEL_SHOW_TOOLTIPS) {
             return Some(self.write_parcel_property(field, value.to_string()));
         }
+        if field == crate::entities::arch::STYLE {
+            return Some(self.write_arch_style(value));
+        }
         if field == crate::entities::civil::SURFACE_STYLE {
             return Some(self.write_surface_style(value.to_string()));
         }

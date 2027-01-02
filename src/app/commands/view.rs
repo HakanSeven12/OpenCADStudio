@@ -1113,6 +1113,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SurfaceElevations => "SURFACEELEVATIONS",
         ModalKind::ShrinkWrap => "SHRINKWRAP",
         ModalKind::SurfaceOffset => "SURFACEOFFSET",
+        ModalKind::ArchStyles => "STYLEMANAGER",
         ModalKind::CutFillMap => "CUTFILLMAP",
         ModalKind::ChangeElevation => "CHANGEELEVATION",
         ModalKind::CorridorProperties => "EDITCORRIDORPROPERTIES",

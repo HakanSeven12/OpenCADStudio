@@ -5,7 +5,7 @@
 use super::kinds;
 use super::openings::Opening;
 use super::walls::{keep_plans, modifiers_follow, wall_shift, walls_redrawn, Path};
-use super::{arch_entity, arch_object, entity_record, extents, lines, object_record, on_wall, own_mut, Frame, Line};
+use super::{arch_entity, arch_object, entity_record, extents, lines, object_record, on_wall, own, own_mut, Frame, Line};
 use crate::entities::bounds::civil_drawn_cache;
 use crate::entities::proxy_graphics::{decode, encode, Decoded, ProxyPolyline};
 use crate::entities::transform::EntityTransform;
@@ -936,4 +936,93 @@ pub(super) fn resize(document: &mut Document, handles: &[Handle], field: &str, v
     let records: Records = anchors.into_iter().chain(changed).collect();
     (!sized.is_empty()).then_some(())?;
     Some((sized, write(document, records, None)?))
+}
+
+/// Makes the reference `name` of `body` point to `to`, as the kind of
+/// reference it is.
+pub(super) fn own_reference(body: &mut AecRecord, name: &str, to: Handle) -> bool {
+    match body.fields.iter_mut().find(|field| field.name == name).map(|field| &mut field.value) {
+        Some(AecValue::Reference(handle, _)) => {
+            *handle = to;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Where each opening of `handles` that a wall holds is on it.
+fn seats(document: &Document, handles: &[Handle]) -> FxHashMap<Handle, DVec3> {
+    let seat = |handle: Handle| {
+        let data = arch_entity(document, handle).filter(|data| is_opening(&data.dxf_name))?;
+        let record = data.native_record().ok()?;
+        let host = host_of(document, record.body()?)?;
+        Some((handle, seat_of(&Opening::of(&data.dxf_name, record.body()?, document, Some(host.width))?, &host)))
+    };
+    handles.iter().filter_map(|handle| seat(*handle)).collect()
+}
+
+fn host_of(document: &Document, opening: &AecRecord) -> Option<Host> {
+    let (wall, _) = on_wall(opening, document)?;
+    Host::read(arch_entity(document, wall)?.native_record().ok()?.body()?)
+}
+
+/// The middle of an opening on the wall that holds it: along the wall, across
+/// it from its middle, and up.
+pub fn opening_middle(document: &Document, opening: Handle) -> Option<DVec3> {
+    seats(document, &[opening]).remove(&opening)
+}
+
+/// Writes `records` with every opening of `seats` in the place it had: a
+/// frame of another size leaves its middle where it was.
+fn reseated(document: &mut Document, records: Records, seats: &FxHashMap<Handle, DVec3>) -> Option<Written> {
+    let mut changed: FxHashMap<Handle, AecRecord> = records.into_iter().collect();
+    for (&handle, &at) in seats {
+        let class = arch_entity(document, handle)?.dxf_name.clone();
+        let Some(body) = changed.get_mut(&handle).and_then(AecRecord::body_mut) else { continue };
+        if let Some(host) = host_of(document, &*body) {
+            seat(&class, body, document, (&host, at.x), (&host, at))?;
+        }
+    }
+    let anchors: Records = seats.keys().filter_map(|handle| anchored(document, *handle, &changed, None)).collect();
+    write(document, anchors.into_iter().chain(changed).collect(), None)
+}
+
+/// Gives each object the style beside it, and returns those that took it.
+pub(super) fn restyle(document: &mut Document, styled: &[(Handle, Handle)]) -> Option<(Vec<Handle>, Written)> {
+    let mut records = Records::new();
+    for &(handle, style) in styled {
+        let Some(entity) = document.get_entity(handle) else { continue };
+        // A picture that cannot be drawn again would show the old style.
+        let drawn = entity.common().graphic_data.as_deref().is_some_and(civil_drawn_cache);
+        if drawn && lines(entity, document).is_none() {
+            continue;
+        }
+        let Some(mut record) = entity_record(document, handle) else { continue };
+        if own_mut(&mut record).is_some_and(|body| own_reference(body, "style", style)) {
+            records.push((handle, record));
+        }
+    }
+    let took: Vec<Handle> = records.iter().map(|(handle, _)| *handle).collect();
+    let seats = seats(document, &took);
+    (!took.is_empty()).then_some(())?;
+    Some((took, reseated(document, records, &seats)?))
+}
+
+/// Writes `record` as the style `style`, and draws the objects that have it
+/// again. Nothing is written when the record does not fit its class.
+pub(super) fn edit_style(document: &mut Document, style: Handle, record: AecRecord) -> Option<Written> {
+    let having = |handle: Handle| {
+        arch_entity(document, handle)?;
+        let record = entity_record(document, handle)?;
+        (own(&record)?.reference("style")? == style).then_some((handle, record))
+    };
+    let users: Records = document.entities().filter_map(|entity| having(entity.common().handle)).collect();
+    let handles: Vec<Handle> = users.iter().map(|(handle, _)| *handle).collect();
+    keep_plans(document, &handles);
+    let seats = seats(document, &handles);
+    let before = document.objects.get(&style).cloned();
+    set_native_records(document, &[(style, record)]).ok()?;
+    let mut written = if users.is_empty() { Written::default() } else { reseated(document, users, &seats)? };
+    written.objects.push((style, before));
+    Some(written)
 }

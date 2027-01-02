@@ -259,6 +259,7 @@ impl DialogStates {
             surface_elevations_dialog: None,
             shrink_wrap_dialog: None,
             surface_offset_dialog: None,
+            arch_styles_dialog: None,
             cutfill_map_dialog: None,
             change_elevation_dialog: None,
             change_elevation_job: None,

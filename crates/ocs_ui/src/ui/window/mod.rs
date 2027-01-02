@@ -86,6 +86,7 @@ pub mod surface_elevations;
 pub mod shrink_wrap;
 pub mod surface_offset;
 pub mod cutfill_map;
+pub mod arch_styles;
 pub mod change_elevation;
 pub mod corridor_properties;
 pub mod corridor_section;

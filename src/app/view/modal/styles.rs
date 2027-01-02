@@ -10,6 +10,7 @@ impl OpenCADStudio {
     pub(super) fn style_dialog_title(&self, kind: K) -> String {
         match kind {
             K::StyleImport => t!("Import Styles").into_owned(),
+            K::ArchStyles => t!("Style Manager").into_owned(),
             K::ScaleManager => crate::tr!("modal", "scale-manager"),
             K::AnnoObjectScale => crate::tr!("modal", "annotation-object-scale"),
             K::Plotstyle => crate::tr!("modal", "plot-style-editor"),
@@ -43,6 +44,10 @@ impl OpenCADStudio {
                         flow,
                     )
                 })
+            }
+            K::ArchStyles => {
+                let state = self.dialogs.arch_styles_dialog.as_ref()?;
+                super::automatic_flow(ex, |flow| crate::ui::window::arch_styles::view_window(state, flow))
             }
             K::ScaleManager => self.scale_manager_content(ex),
             K::AnnoObjectScale => self.anno_object_scale_content(ex)?,

@@ -115,6 +115,7 @@
 
 * **Your own viewport scales:** The scale menu of the status bar has a **Custom…** field for a viewport: type a ratio such as `1:33` and press Enter. The scale joins the drawing's list, so other viewports can use it too. **Manage...** opens that list from a layout as well, and the viewport scales on a toolbar are the drawing's own (#6240).
 * **Layout tabs in one row:** With many layouts, tick **Tabs in one row** in the ☰ menu of the status bar or in a tab's right-click menu. **Model** stays in place, the other tabs scroll beside it with the mouse wheel, and the current layout is always in view (#6245).
+* **Duplicate a layout:** the row **Copy** in the right-click menu of a layout tab is called **Duplicate**, as it makes the new layout at once. *([@travisjhughes](https://github.com/travisjhughes), #6543)*
 
 ## Property sets
 
@@ -507,3 +508,6 @@
 - **Plugins:** a single row of a list or tree can have a tooltip of its own (plugin API v120) (#6477).
 - **Arrays with replaced items:** `ARRAYEDIT` → **REPlace** now writes the list of the replaced items that AutoCAD keeps, so **Reset** there brings the source back, also in a copy of the array (#6467).
 - **Dimension styles:** **None** and **Background** can be chosen again as the **Fill color** of the text; the choice was ignored, so a color once set stayed (#6480).
+- **Saving as R12 to 2000:** a table stays in a DXF R12 drawing, arrowheads of dimension styles stay in R12 and R14, and solids saved as R14 or 2000 are written in the release those programs read (hakanaktt/acadrust#2065, hakanaktt/acadrust#2055, hakanaktt/acadrust#2071).
+- **Dimension styles:** when a style gets another arrowhead, `PURGE` can remove the block of the earlier one.
+- **Traditional Chinese:** the corridor messages are translated. *([@city-1921](https://github.com/city-1921), #6542)*

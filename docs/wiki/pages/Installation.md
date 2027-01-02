@@ -62,7 +62,19 @@ flatpak override --user --filesystem=home io.github.HakanSeven12.OpenCadStudio
 
 ## Updating
 
-The desktop program checks for a newer release when it starts and tells you when one is available. Install the new package over the old one; your settings, aliases and shortcuts are kept.
+The desktop program checks for a newer release when it starts and tells you when one is available; **Help › Check for Updates** asks at any time. Your settings, aliases and shortcuts are kept.
+
+**Install Update** in the notice depends on how the program was installed:
+
+| Installed as | What it does |
+|---|---|
+| Windows installer (`.msi`) | Downloads the new installer and starts it, for the folder the program is in. |
+| Windows `portable.exe`, Linux AppImage | Replaces the file. The new version opens at the next start. |
+| Windows `portable-lisp.zip` | Replaces the program and its OpenCAD LISP plugin. Other plugins in the folder stay. |
+| macOS app from the `.dmg` | Replaces the app. The new version opens at the next start. |
+| Flatpak, snap, Homebrew | Not offered: update it the way you installed it. |
+
+Each download is compared with the checksum the release lists before anything is replaced. When there is no checksum, the notice has only **Open Release Page**.
 
 ## Where your settings live
 

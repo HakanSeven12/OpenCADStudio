@@ -670,7 +670,7 @@ impl OpenCADStudio {
             .iter()
             .any(|addon| addon.release != crate::io::update_check::AddonRelease::Ready);
         self.lifecycle.update_notice_version = Some(info.version);
-        self.lifecycle.update_notice_asset = info.asset_url;
+        self.lifecycle.update_notice_asset = info.asset;
     }
 
     pub(super) fn update_app_update(&mut self, msg: UpdateMsg) -> Task<Message> {
@@ -728,7 +728,7 @@ impl OpenCADStudio {
                 if self.lifecycle.update_progress.is_some() {
                     return Task::none();
                 }
-                let Some(url) = self.lifecycle.update_notice_asset.clone() else {
+                let Some(asset) = self.lifecycle.update_notice_asset.clone() else {
                     return Task::none();
                 };
                 let version = self.lifecycle.update_notice_version.clone().unwrap_or_default();
@@ -743,7 +743,7 @@ impl OpenCADStudio {
                 self.refit_tool_window(super::super::ModalKind::UpdateNotice);
                 Task::perform(
                     async move {
-                        let result = crate::io::update_check::install_update(url, progress).await;
+                        let result = crate::io::update_check::install_update(asset, progress).await;
                         drop(job);
                         result
                     },

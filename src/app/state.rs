@@ -16,7 +16,7 @@ pub(crate) struct Lifecycle {
     /// shipped without notes.
     pub(super) update_notice_body: Option<String>,
     /// The release file this install can update itself from, when it can.
-    pub(super) update_notice_asset: Option<String>,
+    pub(super) update_notice_asset: Option<crate::io::update_check::UpdateAsset>,
     /// An add-on installed here has no release for the version above yet, so
     /// the notice puts waiting first.
     pub(super) update_notice_wait: bool,

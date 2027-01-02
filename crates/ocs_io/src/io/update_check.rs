@@ -24,13 +24,22 @@ pub struct UpdateInfo {
     /// when the release was published without notes.
     pub body: String,
     /// The release file this install can put in place of itself, when it
-    /// can (an AppImage, the Windows portable program or the installer).
-    pub asset_url: Option<String>,
+    /// can (an AppImage, a Windows portable program or the installer).
+    pub asset: Option<UpdateAsset>,
     /// The plugin wire schema the release's host writes, from its
     /// `-plugin-compat.json` asset; none when the release has none.
     pub plugin_wire_schema: Option<String>,
     /// The add-ons installed here that the release will not load as they are.
     pub addons: Vec<AddonUpdate>,
+}
+
+/// A release file to update from. One the release lists no checksum for is
+/// never made into this, so nothing unchecked can be installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateAsset {
+    pub url: String,
+    /// The `sha256` hex digest the release lists for the file, in lower case.
+    pub sha256: String,
 }
 
 /// An installed add-on that a newer release will not load as it is.
@@ -56,8 +65,12 @@ pub enum AddonRelease {
 enum SelfUpdate {
     /// Put the downloaded program over this file (AppImage, portable exe).
     Replace(std::path::PathBuf),
-    /// Run the downloaded Windows installer.
-    Installer,
+    /// Unpack the downloaded portable ZIP over this program and the
+    /// `plugins` folder beside it.
+    Portable(std::path::PathBuf),
+    /// Run the downloaded Windows installer, for the folder the program was
+    /// installed in when that is known.
+    Installer(Option<std::path::PathBuf>),
     /// Copy the application out of the downloaded macOS disk image over this
     /// `.app` bundle (#5582).
     Bundle(std::path::PathBuf),
@@ -87,26 +100,124 @@ fn self_update_target() -> Option<(SelfUpdate, &'static str)> {
         return Some((SelfUpdate::Bundle(bundle), suffix));
     }
     if cfg!(target_os = "linux") {
-        let appimage = std::env::var_os("APPIMAGE")?;
+        let appimage = own_appimage(
+            &std::env::current_exe().ok()?,
+            std::env::var_os("APPDIR")?.as_ref(),
+            std::env::var_os("APPIMAGE")?.into(),
+        )?;
         let suffix = if arm { "-linux-aarch64.AppImage" } else { "-linux-x86_64.AppImage" };
-        return Some((SelfUpdate::Replace(appimage.into()), suffix));
+        return Some((SelfUpdate::Replace(appimage), suffix));
     }
     if !cfg!(target_os = "windows") {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
-    // The installer puts the program under Program Files.
-    let installed = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+    let program_files: Vec<std::path::PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
         .iter()
         .filter_map(std::env::var_os)
-        .any(|dir| exe.starts_with(dir));
-    if installed {
-        let suffix = if arm { "-windows-arm64-installer.msi" } else { "-windows-x86_64-installer.msi" };
-        Some((SelfUpdate::Installer, suffix))
-    } else {
-        let suffix = if arm { "-windows-arm64-portable.exe" } else { "-windows-x86_64-portable.exe" };
-        Some((SelfUpdate::Replace(exe), suffix))
+        .map(Into::into)
+        .collect();
+    let how = windows_update(exe, installer_program().as_deref(), &program_files);
+    let suffix = match (&how, arm) {
+        (SelfUpdate::Installer(_), false) => "-windows-x86_64-installer.msi",
+        (SelfUpdate::Installer(_), true) => "-windows-arm64-installer.msi",
+        (SelfUpdate::Portable(_), false) => "-windows-x86_64-portable-lisp.zip",
+        (SelfUpdate::Portable(_), true) => "-windows-arm64-portable-lisp.zip",
+        (_, false) => "-windows-x86_64-portable.exe",
+        (_, true) => "-windows-arm64-portable.exe",
+    };
+    Some((how, suffix))
+}
+
+/// The AppImage file this program runs from. `APPIMAGE` and `APPDIR` are
+/// inherited: started from another AppImage (an editor's terminal, say) they
+/// name that one, which must not be written over. The program is its own only
+/// when it runs from inside `appdir`, where the AppImage is mounted.
+#[cfg(not(target_arch = "wasm32"))]
+fn own_appimage(
+    exe: &std::path::Path,
+    appdir: &std::path::Path,
+    appimage: std::path::PathBuf,
+) -> Option<std::path::PathBuf> {
+    let exe = exe.canonicalize().ok()?;
+    let appdir = appdir.canonicalize().ok()?;
+    (exe.starts_with(appdir) && appimage.is_file()).then_some(appimage)
+}
+
+/// How the Windows program `exe` is updated. `installed` is the program the
+/// installer registered, in whichever folder the user chose for it.
+#[cfg(not(target_arch = "wasm32"))]
+fn windows_update(
+    exe: std::path::PathBuf,
+    installed: Option<&std::path::Path>,
+    program_files: &[std::path::PathBuf],
+) -> SelfUpdate {
+    if installed.is_some_and(|installed| same_file(installed, &exe)) {
+        return SelfUpdate::Installer(exe.parent().map(Into::into));
     }
+    if program_files.iter().any(|dir| exe.starts_with(dir)) {
+        return SelfUpdate::Installer(None);
+    }
+    // The portable ZIP: its plugin is built with the program and has to
+    // change along with it.
+    let bundled = exe
+        .with_file_name("plugins")
+        .join("opencad.lisp_and_ide")
+        .join("plugin.toml");
+    if bundled.is_file() {
+        SelfUpdate::Portable(exe)
+    } else {
+        SelfUpdate::Replace(exe)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// The program in an "open" command: `"D:\Apps\OpenCADStudio.exe" "%1"`.
+#[cfg(any(windows, test))]
+fn program_of_command(command: &str) -> Option<std::path::PathBuf> {
+    let program = command.trim_start().strip_prefix('"')?.split('"').next()?;
+    (!program.is_empty()).then(|| program.into())
+}
+
+/// The program the Windows installer registered for all users
+/// (`packaging/windows/main.wxs`). The portable program registers itself for
+/// the current user only, so it is never found here.
+#[cfg(windows)]
+fn installer_program() -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let key: Vec<u16> = r"SOFTWARE\Classes\Applications\OpenCADStudio.exe\shell\open\command"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut buffer = vec![0u16; 4096];
+    let mut bytes = (buffer.len() * 2) as u32;
+    // SAFETY: the key is NUL-terminated, a null name asks for its default
+    // value, and `buffer` / `bytes` describe the writable buffer exactly.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            std::ptr::null(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    program_of_command(&String::from_utf16_lossy(&buffer[..len]))
+}
+
+#[cfg(all(not(windows), not(target_arch = "wasm32")))]
+fn installer_program() -> Option<std::path::PathBuf> {
+    None
 }
 
 /// Whether an update this install takes in is put in place while the program
@@ -116,7 +227,7 @@ fn self_update_target() -> Option<(SelfUpdate, &'static str)> {
 pub fn installs_in_place() -> bool {
     matches!(
         self_update_target(),
-        Some((SelfUpdate::Replace(_) | SelfUpdate::Bundle(_), _))
+        Some((SelfUpdate::Replace(_) | SelfUpdate::Portable(_) | SelfUpdate::Bundle(_), _))
     )
 }
 
@@ -137,41 +248,41 @@ async fn off_executor<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stat
     rx.await.ok()
 }
 
-/// Download `url` and put it in place: over this program, or as the
+/// Download `asset` and put it in place: over this program, or as the
 /// installer it starts. `Ok(true)` when the installer was started,
 /// `Ok(false)` when the new program waits for the next start. `progress`
 /// is the percent downloaded so far.
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn install_update(url: String, progress: Arc<AtomicU16>) -> Result<bool, String> {
-    off_executor(move || install_update_blocking(&url, &progress))
+pub async fn install_update(asset: UpdateAsset, progress: Arc<AtomicU16>) -> Result<bool, String> {
+    off_executor(move || install_update_blocking(&asset, &progress))
         .await
         .unwrap_or_else(|| Err("the download stopped".into()))
 }
 
 #[cfg(target_arch = "wasm32")]
 #[allow(dead_code)]
-pub async fn install_update(_url: String, _progress: Arc<AtomicU16>) -> Result<bool, String> {
+pub async fn install_update(_asset: UpdateAsset, _progress: Arc<AtomicU16>) -> Result<bool, String> {
     Err("the web app always runs the latest release".into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, String> {
-    let (how, _) = self_update_target().ok_or("this install is updated by its package")?;
+fn install_update_blocking(asset: &UpdateAsset, progress: &AtomicU16) -> Result<bool, String> {
+    let (how, suffix) = self_update_target().ok_or("this install is updated by its package")?;
+    // What is on disk may have changed since the check: never put one kind of
+    // file in place of another.
+    if !asset.url.ends_with(suffix) {
+        return Err("this install needs another file of the release; check for updates again".into());
+    }
     let download = match &how {
         // Next to the program, so the final rename stays on one disk.
         SelfUpdate::Replace(target) => target.with_extension("download"),
-        SelfUpdate::Installer => std::env::temp_dir().join("OpenCADStudio-update.msi"),
+        SelfUpdate::Portable(target) => target.with_extension("download"),
+        SelfUpdate::Installer(_) => std::env::temp_dir().join("OpenCADStudio-update.msi"),
         SelfUpdate::Bundle(_) => std::env::temp_dir().join("OpenCADStudio-update.dmg"),
     };
-    // The checksum the release gives for the file, to compare the download
-    // against before anything is replaced.
-    let digest = asset_digest(url);
-    if digest.is_none() && matches!(how, SelfUpdate::Bundle(_)) {
-        return Err("the release gives no checksum to check the download against".into());
-    }
     let agent = crate::network::agent(std::time::Duration::from_secs(30 * 60));
     let mut response = agent
-        .get(url)
+        .get(&asset.url)
         .header("User-Agent", crate::network::USER_AGENT)
         .call()
         .map_err(|e| e.to_string())?;
@@ -183,11 +294,9 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
         let _ = std::fs::remove_file(&download);
         return Err(e.to_string());
     }
-    if let Some(expected) = digest {
-        if sha256_hex(&download).as_deref() != Some(expected.as_str()) {
-            let _ = std::fs::remove_file(&download);
-            return Err("the download does not match the release's checksum".into());
-        }
+    if sha256_hex(&download).as_deref() != Some(asset.sha256.as_str()) {
+        let _ = std::fs::remove_file(&download);
+        return Err("the download does not match the release's checksum".into());
     }
     match how {
         SelfUpdate::Bundle(bundle) => {
@@ -195,12 +304,24 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
             let _ = std::fs::remove_file(&download);
             placed.map(|()| false)
         }
-        SelfUpdate::Installer => {
-            std::process::Command::new("msiexec")
-                .arg("/i")
-                .arg(&download)
-                .spawn()
-                .map_err(|e| e.to_string())?;
+        SelfUpdate::Portable(target) => {
+            let placed = replace_portable(&download, &target);
+            let _ = std::fs::remove_file(&download);
+            placed.map(|()| false)
+        }
+        SelfUpdate::Installer(folder) => {
+            let mut installer = std::process::Command::new(msiexec());
+            installer.arg("/i").arg(&download);
+            // The installer does not remember the folder chosen for the
+            // version it replaces; without this it goes to Program Files.
+            #[cfg(windows)]
+            if let Some(folder) = folder {
+                use std::os::windows::process::CommandExt;
+                installer.raw_arg(installer_folder(&folder));
+            }
+            #[cfg(not(windows))]
+            let _ = folder;
+            installer.spawn().map_err(|e| e.to_string())?;
             Ok(true)
         }
         SelfUpdate::Replace(target) => {
@@ -228,25 +349,159 @@ fn install_update_blocking(url: &str, progress: &AtomicU16) -> Result<bool, Stri
     }
 }
 
-/// The `sha256` hex digest the latest release lists for the file at `url`.
+/// The `msiexec` property for the install folder. Its value is quoted rather
+/// than the whole argument, which is how Windows Installer reads spaces.
+#[cfg(any(windows, test))]
+fn installer_folder(folder: &std::path::Path) -> String {
+    let mut folder = folder.display().to_string();
+    // A last backslash (a drive's root) would stand before the closing quote
+    // and could be read as escaping it. Doubled, it names the same folder
+    // however it is read.
+    if folder.ends_with('\\') {
+        folder.push('\\');
+    }
+    format!("APPLICATIONROOTDIRECTORY=\"{folder}\"")
+}
+
+/// Windows Installer by its full path. A bare name is looked for beside this
+/// program first, and an installed program's folder can be one that any user
+/// may write to.
 #[cfg(not(target_arch = "wasm32"))]
-fn asset_digest(url: &str) -> Option<String> {
-    let agent = crate::network::agent(std::time::Duration::from_secs(15));
-    let body = agent
-        .get(RELEASES_API)
-        .header("User-Agent", crate::network::USER_AGENT)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .ok()?
-        .body_mut()
-        .read_to_string()
-        .ok()?;
-    let metadata: serde_json::Value = serde_json::from_str(&body).ok()?;
-    metadata.get("assets")?.as_array()?.iter().find_map(|asset| {
-        (asset.get("browser_download_url")?.as_str()? == url).then_some(())?;
-        let digest = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
-        Some(digest.to_ascii_lowercase())
+fn msiexec() -> std::path::PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(|root| std::path::PathBuf::from(root).join("System32").join("msiexec.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| "msiexec".into())
+}
+
+/// The file of `release` (GitHub's JSON) whose name ends with `suffix`, when
+/// the release lists a checksum for it.
+#[cfg(not(target_arch = "wasm32"))]
+fn release_asset(release: &serde_json::Value, suffix: &str) -> Option<UpdateAsset> {
+    let asset = release
+        .get("assets")?
+        .as_array()?
+        .iter()
+        .find(|asset| {
+            asset
+                .get("name")
+                .and_then(|name| name.as_str())
+                .is_some_and(|name| name.ends_with(suffix))
+        })?;
+    let sha256 = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+    Some(UpdateAsset {
+        url: asset.get("browser_download_url")?.as_str()?.to_string(),
+        sha256: sha256.to_ascii_lowercase(),
     })
+}
+
+/// Put the program and the plugins of the portable ZIP `archive` in place of
+/// `exe` and the `plugins` folder beside it. Other plugins there stay. All
+/// files change or, when one cannot, none does.
+#[cfg(not(target_arch = "wasm32"))]
+fn replace_portable(archive: &std::path::Path, exe: &std::path::Path) -> Result<(), String> {
+    let folder = exe.parent().ok_or("the program has no folder")?;
+    // Unpacked beside the program, so the renames stay on one disk.
+    let staged = folder.join(".OpenCADStudio-update");
+    let _ = std::fs::remove_dir_all(&staged);
+    let placed = unpack_portable(archive, &staged).and_then(|files| {
+        // The user may have renamed the program.
+        let files = files.into_iter().map(|file| {
+            let target = if file.as_os_str() == PORTABLE_PROGRAM {
+                exe.to_path_buf()
+            } else {
+                folder.join(&file)
+            };
+            (staged.join(file), target)
+        });
+        swap_files(files.collect())
+    });
+    let _ = std::fs::remove_dir_all(&staged);
+    placed
+}
+
+/// The program's name in the portable ZIP.
+#[cfg(not(target_arch = "wasm32"))]
+const PORTABLE_PROGRAM: &str = "OpenCADStudio.exe";
+
+/// Unpack `archive` into `staged`: the files it held, by their path in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn unpack_portable(
+    archive: &std::path::Path,
+    staged: &std::path::Path,
+) -> Result<Vec<std::path::PathBuf>, String> {
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).map_err(|e| e.to_string())?;
+        let path = entry
+            .enclosed_name()
+            .ok_or("the download holds a file outside its folder")?;
+        if entry.is_dir() {
+            continue;
+        }
+        let target = staged.join(&path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        files.push(path);
+    }
+    if !files.iter().any(|file| file.as_os_str() == PORTABLE_PROGRAM) {
+        return Err("the download holds no program".into());
+    }
+    Ok(files)
+}
+
+/// Move each new file over its target. Windows lets a file in use (the running
+/// program, a loaded plugin) be renamed but not overwritten, so the old one
+/// steps aside as `<name>.old` first; one still in use goes at the next update.
+/// When a file cannot be moved, those before it are put back.
+#[cfg(not(target_arch = "wasm32"))]
+fn swap_files(files: Vec<(std::path::PathBuf, std::path::PathBuf)>) -> Result<(), String> {
+    /// `Ok(true)` when `target` was there before and now waits as `old`.
+    fn swap(new: &std::path::Path, target: &std::path::Path, old: &std::path::Path) -> std::io::Result<bool> {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let _ = std::fs::remove_file(old);
+        let had_old = target.exists();
+        if had_old {
+            std::fs::rename(target, old)?;
+        }
+        if let Err(e) = std::fs::rename(new, target) {
+            if had_old {
+                let _ = std::fs::rename(old, target);
+            }
+            return Err(e);
+        }
+        Ok(had_old)
+    }
+    // Each file in place, with the one it took the place of.
+    let mut done: Vec<(std::path::PathBuf, Option<std::path::PathBuf>)> = Vec::new();
+    for (new, target) in files {
+        let mut old = target.clone().into_os_string();
+        old.push(".old");
+        let old = std::path::PathBuf::from(old);
+        match swap(&new, &target, &old) {
+            Ok(had_old) => done.push((target, had_old.then_some(old))),
+            Err(e) => {
+                for (target, old) in done.iter().rev() {
+                    let _ = std::fs::remove_file(target);
+                    if let Some(old) = old {
+                        let _ = std::fs::rename(old, target);
+                    }
+                }
+                return Err(format!("{}: {e}", target.display()));
+            }
+        }
+    }
+    for old in done.into_iter().filter_map(|(_, old)| old) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -429,13 +684,7 @@ fn fetch_latest_if_outdated() -> Option<UpdateInfo> {
         .and_then(|value| value.as_str())
         .unwrap_or_default()
         .to_string();
-    let asset_url = self_update_target().and_then(|(_, own)| {
-        metadata.get("assets")?.as_array()?.iter().find_map(|asset| {
-            asset.get("name")?.as_str()?.ends_with(own).then(|| {
-                asset.get("browser_download_url")?.as_str().map(str::to_string)
-            })?
-        })
-    });
+    let asset = self_update_target().and_then(|(_, own)| release_asset(&metadata, own));
     // The plugin compatibility asset says which wire schema the new host
     // writes, so the notice can name the add-ons it will not load (#3898).
     let plugin_wire_schema = metadata
@@ -463,7 +712,7 @@ fn fetch_latest_if_outdated() -> Option<UpdateInfo> {
     Some(UpdateInfo {
         version: latest,
         body: notes,
-        asset_url,
+        asset,
         plugin_wire_schema,
         addons: Vec::new(),
     })
@@ -551,5 +800,147 @@ mod tests {
         assert!(is_newer("2026.41", "2026.40.1"));
         assert!(!is_newer("0.9.8", "2026.35"));
         assert!(!is_newer("invalid", "2026.35"));
+    }
+
+    fn write(path: &std::path::Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(path: &std::path::Path) -> String {
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    /// The portable ZIP as the release makes it.
+    fn portable_zip(path: &std::path::Path, files: &[(&str, &str)]) {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (name, text) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn only_the_appimage_the_program_runs_from_is_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mounted = dir.path().join("mount/usr/bin/OpenCADStudio");
+        let built = dir.path().join("target/release/OpenCADStudio");
+        let image = dir.path().join("Some.AppImage");
+        for file in [&mounted, &built, &image] {
+            write(file, "");
+        }
+        let appdir = dir.path().join("mount");
+        assert_eq!(own_appimage(&mounted, &appdir, image.clone()), Some(image.clone()));
+        // Started from another AppImage's terminal, whose variables it got.
+        assert_eq!(own_appimage(&built, &appdir, image), None);
+        assert_eq!(own_appimage(&mounted, &appdir, dir.path().join("gone.AppImage")), None);
+    }
+
+    #[test]
+    fn a_windows_install_is_told_from_a_portable_program_in_any_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = |folder: &str| {
+            let exe = dir.path().join(folder).join("OpenCADStudio.exe");
+            write(&exe, "");
+            exe
+        };
+        let program_files = [dir.path().join("Program Files")];
+        let chosen = exe("Apps/Open CAD Studio");
+        let usual = exe("Program Files/Open CAD Studio");
+        let single = exe("usb");
+        let with_lisp = exe("tools");
+        write(&dir.path().join("tools/plugins/opencad.lisp_and_ide/plugin.toml"), "");
+
+        let kind = |exe: &std::path::PathBuf, installed: Option<&std::path::Path>| {
+            windows_update(exe.clone(), installed, &program_files)
+        };
+        // Installed in a folder of the user's choice: that folder is kept.
+        assert!(matches!(kind(&chosen, Some(&chosen)),
+            SelfUpdate::Installer(Some(folder)) if folder == chosen.parent().unwrap()));
+        assert!(matches!(kind(&usual, None), SelfUpdate::Installer(None)));
+        // Portable, also with another copy installed.
+        assert!(matches!(kind(&single, Some(&usual)), SelfUpdate::Replace(exe) if exe == single));
+        assert!(matches!(kind(&with_lisp, Some(&usual)), SelfUpdate::Portable(exe) if exe == with_lisp));
+    }
+
+    #[test]
+    fn the_installer_is_given_its_folder_with_the_value_quoted() {
+        let program = program_of_command(r#""D:\My Apps\OpenCADStudio.exe" "%1""#).unwrap();
+        assert_eq!(program.to_string_lossy(), r"D:\My Apps\OpenCADStudio.exe");
+        assert_eq!(program_of_command(""), None);
+        assert_eq!(
+            installer_folder(r"D:\My Apps".as_ref()),
+            r#"APPLICATIONROOTDIRECTORY="D:\My Apps""#
+        );
+        assert_eq!(installer_folder(r"D:\".as_ref()), r#"APPLICATIONROOTDIRECTORY="D:\\""#);
+    }
+
+    #[test]
+    fn a_release_file_without_a_checksum_is_not_offered() {
+        let release = serde_json::json!({ "assets": [
+            { "name": "x-a.msi", "browser_download_url": "https://e/x-a.msi", "digest": "sha256:AB12" },
+            { "name": "x-b.msi", "browser_download_url": "https://e/x-b.msi", "digest": null },
+            { "name": "x-c.msi", "browser_download_url": "https://e/x-c.msi" },
+        ]});
+        let found = release_asset(&release, "-a.msi").unwrap();
+        assert_eq!((found.url.as_str(), found.sha256.as_str()), ("https://e/x-a.msi", "ab12"));
+        for suffix in ["-b.msi", "-c.msi", "-d.msi"] {
+            assert_eq!(release_asset(&release, suffix), None, "{suffix}");
+        }
+    }
+
+    #[test]
+    fn a_portable_update_takes_its_plugin_along_and_leaves_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        let exe = root.join("My CAD.exe");
+        let lisp = root.join("plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dll");
+        let other = root.join("plugins/mine/mine.dll");
+        for file in [&exe, &lisp, &other] {
+            write(file, "old");
+        }
+        let archive = dir.path().join("update.zip");
+        portable_zip(&archive, &[
+            ("OpenCADStudio.exe", "new"),
+            ("plugins/opencad.lisp_and_ide/opencad.lisp_and_ide.dll", "new"),
+            ("plugins/opencad.lisp_and_ide/tutorials/more.html", "new"),
+        ]);
+        replace_portable(&archive, &exe).unwrap();
+        assert_eq!((read(&exe), read(&lisp), read(&other)), ("new".into(), "new".into(), "old".into()));
+        assert!(root.join("plugins/opencad.lisp_and_ide/tutorials/more.html").is_file());
+        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["My CAD.exe", "plugins"]);
+    }
+
+    #[test]
+    fn a_portable_update_that_fails_puts_everything_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        let exe = root.join("OpenCADStudio.exe");
+        write(&exe, "old");
+        // A file where the archive needs a folder: the second move fails.
+        write(&root.join("plugins"), "in the way");
+        let archive = dir.path().join("update.zip");
+        portable_zip(&archive, &[
+            ("OpenCADStudio.exe", "new"),
+            ("readme.txt", "new"),
+            ("plugins/a/a.dll", "new"),
+        ]);
+        assert!(replace_portable(&archive, &exe).is_err());
+        assert_eq!((read(&exe), read(&root.join("plugins"))), ("old".into(), "in the way".into()));
+        // A file the program did not have before is taken out again.
+        let mut left: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["OpenCADStudio.exe", "plugins"]);
+
+        portable_zip(&archive, &[("plugins/a/a.dll", "new")]);
+        assert!(replace_portable(&archive, &exe).is_err());
+        portable_zip(&archive, &[("OpenCADStudio.exe", "new"), ("../outside.dll", "new")]);
+        assert!(replace_portable(&archive, &exe).is_err());
+        assert_eq!(read(&exe), "old");
+        assert!(!dir.path().join("outside.dll").exists());
     }
 }

@@ -100,12 +100,7 @@ pub fn register(env: &mut Env) {
         let repl = expect_str(&args[1])?;
         let text = expect_str(&args[2])?;
         let ignore_case = args.get(3).is_some_and(|v| !v.is_nil());
-        // Taking the expression literally would give a wrong answer without a word.
-        if args.get(4).is_some_and(|v| !v.is_nil()) {
-            return Err(LispError::Eval(
-                "acet-str-replace: regular expressions are not supported".into(),
-            ));
-        }
+        let use_regex = args.get(4).is_some_and(|v| !v.is_nil());
         // A count of 0 is the same as none: all of them.
         let max_count: Option<usize> = match args.get(5) {
             None | Some(Value::Nil | Value::Int(0)) => None,
@@ -117,6 +112,16 @@ pub fn register(env: &mut Env) {
                 })
             }
         };
+        if use_regex {
+            let out = crate::builtins::acet_regex::replace_regex(
+                find,
+                repl,
+                text,
+                ignore_case,
+                max_count,
+            )?;
+            return Ok(Value::Str(out));
+        }
         if find.is_empty() {
             return Ok(Value::Str(text.to_string()));
         }

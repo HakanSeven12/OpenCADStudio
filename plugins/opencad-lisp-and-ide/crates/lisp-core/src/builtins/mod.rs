@@ -1,4 +1,5 @@
 pub mod acet;
+mod acet_regex;
 pub mod clipboard;
 pub mod io;
 pub mod list;

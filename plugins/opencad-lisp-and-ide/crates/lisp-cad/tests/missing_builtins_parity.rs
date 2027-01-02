@@ -1173,12 +1173,15 @@ fn missing_standard_builtins_and_acet_utilities() {
         r#"("a" "b" "c")"#
     );
     assert_eq!(eval_str(r#"(acet-str-to-list "," "")"#, &mut env).unwrap(), Value::Nil);
-    // A count of 0 is all of them; an expression is refused, not taken literally.
+    // A count of 0 is all of them; reg-exp T evaluates POSIX-BRE / Emacs-style regexes.
     assert_eq!(
         eval_str(r#"(acet-str-replace "a" "X" "banana" nil nil 0)"#, &mut env).unwrap(),
         Value::Str("bXnXnX".into())
     );
-    assert!(eval_str(r#"(acet-str-replace "a." "X" "banana" nil T)"#, &mut env).is_err());
+    assert_eq!(
+        eval_str(r#"(acet-str-replace "a." "X" "banana" nil T)"#, &mut env).unwrap(),
+        Value::Str("bXXa".into())
+    );
     assert_eq!(
         eval_str(r#"(acet-str-lr-trim " []" " [hello] ")"#, &mut env).unwrap(),
         Value::Str("hello".into())

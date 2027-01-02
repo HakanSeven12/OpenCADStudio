@@ -25,7 +25,9 @@
 //!     `SENTINEL_PROOF_DELAY` marks the sentinel survived, so a later kill
 //!     (Task Manager, OOM, power cut) costs the user nothing;
 //!   - if no hardware backend passes, one software-adapter probe (`--gpu-probe
-//!     sw`, e.g. WARP / llvmpipe / SwiftShader) is tried: slow but alive;
+//!     sw`, e.g. WARP / llvmpipe / SwiftShader) is tried: slow but alive. On
+//!     Linux it is tried again with Mesa told to draw on the CPU, which is
+//!     the only way to llvmpipe while a GPU is there but too old (#6558);
 //!   - the winning probe also reports adapter limits, so the packed
 //!     compatibility renderer is enabled automatically on GPUs without
 //!     shader storage buffers.
@@ -37,7 +39,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// Hidden child-process flag: `--gpu-probe <dx12|vulkan|gl|sw>`.
+/// Hidden child-process flag: `--gpu-probe <dx12|vulkan|gl|sw|swgl>`.
 pub const PROBE_ARG: &str = "--gpu-probe";
 /// Per-backend probe timeout: broken drivers can hang enumeration, so never
 /// block boot long on a single backend.
@@ -89,6 +91,8 @@ pub enum BackendChoice {
     Dx12,
     Vulkan,
     Gl,
+    /// Mesa on the CPU, for a GPU that is too old or draws wrongly.
+    Software,
 }
 
 impl BackendChoice {
@@ -103,16 +107,21 @@ impl BackendChoice {
             v.push(BackendChoice::Vulkan);
             v.push(BackendChoice::Gl);
         }
+        if cfg!(target_os = "linux") {
+            v.push(BackendChoice::Software);
+        }
         v
     }
 
-    /// The `WGPU_BACKEND` value, or `None` for automatic.
+    /// The name in the settings file, or `None` for automatic. Also the
+    /// `WGPU_BACKEND` value, but for `Software`, which is no backend.
     pub fn as_str(self) -> Option<&'static str> {
         match self {
             BackendChoice::Auto => None,
             BackendChoice::Dx12 => Some("dx12"),
             BackendChoice::Vulkan => Some("vulkan"),
             BackendChoice::Gl => Some("gl"),
+            BackendChoice::Software => Some("software"),
         }
     }
 
@@ -121,6 +130,8 @@ impl BackendChoice {
             "dx12" => BackendChoice::Dx12,
             "vulkan" => BackendChoice::Vulkan,
             "gl" => BackendChoice::Gl,
+            // Settings carried over from Linux: no such choice elsewhere.
+            "software" if cfg!(target_os = "linux") => BackendChoice::Software,
             _ => BackendChoice::Auto,
         }
     }
@@ -137,6 +148,7 @@ impl BackendChoice {
             BackendChoice::Dx12 => "DirectX 12",
             BackendChoice::Vulkan => "Vulkan",
             BackendChoice::Gl => "OpenGL",
+            BackendChoice::Software => "Software (CPU)",
         }
     }
 }
@@ -738,10 +750,17 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
     // A saved backend choice acts like `--backend`, except when it is the
     // backend that took down the previous run: the user must never be locked
     // into a setting that cannot start.
+    // The software renderer runs on one of the backends, so any of them counts.
+    let says_backend = cli_backend.is_some() || env_backend.is_some() || safe_mode;
+    if prefs.backend == BackendChoice::Software && excluded.is_empty() && !says_backend {
+        if let Some(caps) = probe_mesa_on_cpu() {
+            return use_software(caps);
+        }
+    }
     let saved = prefs
         .backend
         .as_str()
-        .filter(|b| !excluded.iter().any(|e| e == b));
+        .filter(|b| prefs.backend != BackendChoice::Software && !excluded.iter().any(|e| e == b));
     let origin = if cli_backend.is_some() {
         "--backend"
     } else if env_backend.is_some() {
@@ -788,7 +807,7 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         results.push(("gl".to_string(), gl));
     }
     let sw = if results.iter().all(|(_, c)| c.is_none()) {
-        run_probe_for("sw")
+        probe_software()
     } else {
         None
     };
@@ -853,6 +872,67 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         backend_value: d.backend_value,
         reason: d.reason,
         compat_renderer: d.compat_renderer,
+    }
+}
+
+/// The software-adapter probe of the automatic choice.
+fn probe_software() -> Option<ProbeCaps> {
+    run_probe_for("sw").or_else(probe_mesa_on_cpu)
+}
+
+/// The probe of Mesa's llvmpipe on OpenGL. With a GPU there, EGL names only
+/// that one, so Mesa is told to draw on the CPU, and glvnd to take Mesa and
+/// not the library of the NVIDIA driver. When the probe passes, this process
+/// keeps both settings, so that the window opens on the same adapter.
+fn probe_mesa_on_cpu() -> Option<ProbeCaps> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    const MESA_EGL: &str = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+    let mut settings = vec![("LIBGL_ALWAYS_SOFTWARE", "1")];
+    if std::path::Path::new(MESA_EGL).exists() {
+        settings.push(("__EGL_VENDOR_LIBRARY_FILENAMES", MESA_EGL));
+    }
+    // What the user set stays as it is.
+    settings.retain(|(name, _)| std::env::var_os(name).is_none());
+    for (name, value) in &settings {
+        std::env::set_var(name, value);
+    }
+    let caps = run_probe_for("swgl");
+    if caps.is_none() {
+        for (name, _) in &settings {
+            std::env::remove_var(name);
+        }
+    }
+    caps
+}
+
+/// The resolution of a run with the software renderer chosen in the options.
+fn use_software(caps: ProbeCaps) -> GpuResolution {
+    std::env::set_var("WGPU_BACKEND", &caps.backend);
+    eprintln!("[gpu] backend: {} ({}), chosen in the options", caps.backend, caps.adapter);
+    record_active(ActiveGpu {
+        backend: Some(caps.backend.clone()),
+        adapter: Some(caps.adapter),
+        driver: caps.driver,
+        origin: "Graphics options".to_string(),
+        legacy: caps.legacy,
+    });
+    GpuResolution {
+        backend_value: Some(caps.backend),
+        reason: None,
+        compat_renderer: true,
+    }
+}
+
+/// Puts a backend pinned in the options back to automatic when it found
+/// nothing to draw with: the program runs on without a drawing area then, so
+/// no crash tells the next launch to choose another one.
+pub fn unpin_backend_without_renderer(prefs: &mut GraphicsPrefs) {
+    if active_gpu().origin == "Graphics options" && prefs.backend != BackendChoice::Auto {
+        eprintln!("[gpu] the backend pinned in the options cannot draw here; the next launch chooses by itself");
+        prefs.backend = BackendChoice::Auto;
+        save_prefs(*prefs);
     }
 }
 
@@ -975,7 +1055,7 @@ pub fn prefer_gl(candidates: &[String]) -> Vec<String> {
     out
 }
 
-/// Child-process entry point for `--gpu-probe <backend|sw>`: exercise one
+/// Child-process entry point for `--gpu-probe <backend|sw|swgl>`: exercise one
 /// backend the way the canvas does (device + staging-style mapped upload +
 /// render pipeline creation + offscreen render + readback). Prints one JSON
 /// line on success and exits 0; any failure (including a driver abort panics)
@@ -986,12 +1066,12 @@ pub fn run_probe_child(which: &str) -> ! {
             println!("{}", caps.to_json_line());
             0
         }),
-        "sw" => probe_software_adapters().map_or(1, |caps| {
+        "sw" | "swgl" => probe_software_adapters(which == "swgl").map_or(1, |caps| {
             println!("{}", caps.to_json_line());
             0
         }),
         _ => {
-            eprintln!("[gpu-probe] unknown backend '{which}' (want dx12|vulkan|gl|sw)");
+            eprintln!("[gpu-probe] unknown backend '{which}' (want dx12|vulkan|gl|sw|swgl)");
             2
         }
     };
@@ -1128,9 +1208,13 @@ fn probe_single_backend(name: &str) -> Option<ProbeCaps> {
     None
 }
 
-fn probe_software_adapters() -> Option<ProbeCaps> {
+fn probe_software_adapters(only_gl: bool) -> Option<ProbeCaps> {
     use iced::wgpu;
-    let backends = wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::GL;
+    let backends = if only_gl {
+        wgpu::Backends::GL
+    } else {
+        wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::GL
+    };
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backends;
     let instance = wgpu::Instance::new(desc);
@@ -1812,6 +1896,13 @@ mod tests {
         let caps = ProbeCaps::from_json_line(line).expect("old probe output parses");
         assert!(!caps.legacy);
         assert!(caps.driver.is_empty());
+    }
+
+    #[test]
+    fn every_offered_backend_is_read_back_from_its_name() {
+        for choice in BackendChoice::available() {
+            assert_eq!(BackendChoice::parse(choice.as_str().unwrap_or("auto")), choice);
+        }
     }
 
     #[test]

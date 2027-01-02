@@ -121,6 +121,8 @@ impl OpenCADStudio {
                     "[gpu] no adapter: wgpu found nothing to draw with; the interface is on \
                      iced's software renderer and the scene is not drawn at all",
                 );
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::gpu_backend::unpin_backend_without_renderer(&mut self.gpu.graphics_prefs);
                 self.command_line
                     .push_warning(&crate::tr!("gpu", "command-line-no-renderer"));
             }

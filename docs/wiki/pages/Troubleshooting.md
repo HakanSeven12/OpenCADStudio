@@ -7,6 +7,7 @@ The program draws with the graphics card. Most display problems come from the gr
 1. Update the graphics driver from the card maker's site.
 2. Choose another backend under **Options › Graphics › Graphics backend**, then restart. The available backends depend on the system (Vulkan, DirectX 12, Metal or OpenGL).
 3. On Linux with a dedicated card, check that its driver is loaded; the program falls back to software drawing otherwise, which is slow.
+4. On Linux, **Software (CPU)** in the same list draws without the graphics card. It is slow on large drawings, but it works with a card that is too old or draws wrongly. With **Automatic**, the program takes it by itself when no card can draw.
 
 Very old integrated graphics chips (around ten years old and more) do not offer the features the program needs. On such computers, use the [web app](https://www.opencadstudio.com) in a current browser.
 

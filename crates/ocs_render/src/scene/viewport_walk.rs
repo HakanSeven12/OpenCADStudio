@@ -337,6 +337,7 @@ impl Scene {
         lt: Option<ViewportLt>,
         wires: &Arc<Vec<WireModel>>,
     ) {
+        let started = crate::perf::enabled().then(iced::time::Instant::now);
         self.note_viewport_set(viewport, spec, lt, wires);
         let wanted = self.tessellation.walks_wanted.take().filter(|(of, _)| *of == viewport);
         let mut all = self.tessellation.walks_ahead.borrow_mut();
@@ -396,7 +397,11 @@ impl Scene {
             }
         }
         if crate::perf::enabled() {
-            crate::perf_record!("[perf] walks-ahead references={}", jobs.len());
+            crate::perf_record!(
+                "[perf] walks-ahead {:.1}ms references={}",
+                crate::perf::elapsed_ms(started),
+                jobs.len()
+            );
         }
         let ahead = WalksAhead {
             bake,

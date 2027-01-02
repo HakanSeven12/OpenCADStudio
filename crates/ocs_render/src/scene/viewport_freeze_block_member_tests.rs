@@ -207,6 +207,36 @@ fn freezing_a_layer_no_block_line_is_on_takes_no_hold_on_the_set() {
     );
 }
 
+/// A viewport whose frozen layers hide nothing follows an edit without a
+/// search of the whole model, 200 ms on a sheet of a million lines (#6142).
+#[test]
+fn an_edit_is_followed_without_a_search_where_nothing_is_hidden() {
+    let (mut scene, _) = sheet_over_a_block_with_a_line_on_green();
+    let mut layer = Layer::new("HIDDEN");
+    layer.handle = scene.session.document.allocate_handle();
+    scene.session.document.layers.add(layer).unwrap();
+    let hidden = scene.session.document.layers.get("HIDDEN").unwrap().handle;
+    let viewport = viewport_at(&mut scene, 0.0, 40.0, vec![hidden]);
+    let add = |scene: &mut Scene, layer: &str, y: f64| {
+        scene.set_current_layout("Model".to_string());
+        scene.add_entity(line_on(layer, y));
+        scene.set_current_layout("Sheet".to_string());
+    };
+    let scans = |scene: &Scene| scene.caches.frozen_member_scans.get();
+
+    assert_eq!(layers_seen(&scene, viewport), ["GREEN", "REF"]);
+    let first = scans(&scene);
+    for y in 2..5 {
+        add(&mut scene, "REF", f64::from(y));
+        assert_eq!(layers_seen(&scene, viewport), ["GREEN", "REF"]);
+    }
+    assert_eq!(scans(&scene), first, "nothing to leave out, nothing to search");
+    // The first object it does hide.
+    add(&mut scene, "HIDDEN", 6.0);
+    assert_eq!(layers_seen(&scene, viewport), ["GREEN", "REF"]);
+    assert_eq!(scans(&scene), first + 1);
+}
+
 /// What sits on HIDE inside the block of the reference placed on REF.
 #[derive(Clone, Copy)]
 enum OnHide {

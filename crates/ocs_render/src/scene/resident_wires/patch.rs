@@ -934,8 +934,9 @@ impl Scene {
                 to.saturating_sub(from).as_secs_f64() * 1000.0
             };
             crate::perf_record!(
-                "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} finish={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} made_ahead={made_ahead} from_memo={} capacity={}->{}",
+                "[perf] resident-patch {:>7.1}ms [start={:.1} blk_cache={:.1} tess={:.1} finish={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} made_ahead={made_ahead} from_memo={} capacity={}->{}",
                 t_patch.elapsed().as_secs_f64() * 1000.0,
+                tess_started.as_secs_f64() * 1000.0,
                 block_cache_time.as_secs_f64() * 1000.0,
                 ms(tess_started + block_cache_time, fresh.done),
                 ms(fresh.done, tess_done),

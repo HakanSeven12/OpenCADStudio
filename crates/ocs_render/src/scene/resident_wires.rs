@@ -418,6 +418,7 @@ impl Scene {
         }
         c.stub_expansion_cache.get_mut().take();
         c.viewport_frozen_member_cache.get_mut().clear();
+        c.frozen_hides_nothing.get_mut().clear();
         c.derived_points.get_mut().clear();
         c.frozen_hatch_cache.get_mut().clear();
         c.frozen_wipeout_cache.get_mut().clear();
@@ -435,7 +436,9 @@ impl Scene {
     }
 
     pub(in crate::scene) fn record_view_memory(&self) {
-        if !crate::perf::enabled() {
+        // Counting takes 40 ms on a sheet of a million lines: in a pan it would
+        // be the stutter the log is asked about (#6142).
+        if !crate::perf::enabled() || self.navigating_lod() {
             return;
         }
         let now = iced::time::Instant::now();

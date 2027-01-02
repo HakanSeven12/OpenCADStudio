@@ -1579,6 +1579,11 @@ pub struct RenderCaches {
     /// The latest filtered wire set per viewport. Keep the source weak so
     /// geometry changes can still patch a resident set in place.
     pub(super) viewport_frozen_member_cache: RefCell<HashMap<Handle, ViewportFrozenWires>>,
+    /// Contents, each with the signature of frozen layers that hide nothing of it.
+    pub(super) frozen_hides_nothing: RefCell<std::collections::VecDeque<(u64, u64)>>,
+    /// How often a whole set was searched for what a viewport hides.
+    #[cfg(test)]
+    pub(super) frozen_member_scans: std::cell::Cell<usize>,
     /// Tables taken from others for display ([`Scene::derived_points`]).
     pub(super) derived_points: RefCell<Vec<DerivedPoints>>,
 }
@@ -1687,6 +1692,9 @@ impl RenderCaches {
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
             viewport_frozen_member_cache: RefCell::new(HashMap::default()),
+            frozen_hides_nothing: RefCell::default(),
+            #[cfg(test)]
+            frozen_member_scans: std::cell::Cell::new(0),
             derived_points: RefCell::new(Vec::new()),
         }
     }

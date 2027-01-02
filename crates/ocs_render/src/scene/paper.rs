@@ -1388,6 +1388,23 @@ impl Scene {
                 cache.insert(viewport, shared);
                 return shown;
             }
+            // These layers hid nothing of the content the patch starts from,
+            // and hide nothing of what it changes.
+            if patch.as_ref().is_some_and(|(base, patch)| {
+                self.caches.frozen_hides_nothing.borrow().contains(&(*base, signature))
+                    && self.patch_hides_nothing(source_gen, patch)
+            }) {
+                self.note_hides_nothing(source_gen, signature);
+                cache.retain(|_, entry| entry.source.strong_count() > 0);
+                cache.insert(viewport, ViewportFrozenWires {
+                    signature,
+                    source,
+                    shown: None,
+                    source_gen,
+                    layout: None,
+                });
+                return wires;
+            }
             // The source moved on by an edit this viewport's set can follow:
             // patch the changed objects' runs into it instead of copying the
             // whole model again (100 ms per edit on a 100k-object sheet).
@@ -1426,6 +1443,8 @@ impl Scene {
             }
             known
         };
+        #[cfg(test)]
+        self.caches.frozen_member_scans.set(self.caches.frozen_member_scans.get() + 1);
         let filter_started = crate::perf::enabled().then(iced::time::Instant::now);
         // An object's wires carry its handle as their name.
         let hidden: Vec<bool> = wires
@@ -1458,6 +1477,10 @@ impl Scene {
                 kept.as_ref().map_or(wires.len(), |kept| kept.len()),
             );
         }
+        // Only a set the scene numbers and keeps can be the base of a patch.
+        if kept.is_none() && self.is_resident_set(source_gen, &wires) {
+            self.note_hides_nothing(source_gen, signature);
+        }
         let mut cache = self.caches.viewport_frozen_member_cache.borrow_mut();
         // Keep other viewports' displayed results so their frame can finish.
         // Repeated freeze/thaw replaces this viewport's previous result.
@@ -1474,6 +1497,41 @@ impl Scene {
             layout,
         });
         kept.unwrap_or(wires)
+    }
+
+    /// The layers of `signature` hide nothing of the content `gen`.
+    fn note_hides_nothing(&self, gen: u64, signature: u64) {
+        // Enough for the viewports of a sheet and the edits between two frames.
+        const KEPT: usize = 64;
+        let mut known = self.caches.frozen_hides_nothing.borrow_mut();
+        if known.contains(&(gen, signature)) {
+            return;
+        }
+        if known.len() == KEPT {
+            known.pop_front();
+        }
+        known.push_back((gen, signature));
+    }
+
+    /// Whether `wires` is the resident set of the content `gen`.
+    fn is_resident_set(&self, gen: u64, wires: &Arc<Vec<WireModel>>) -> bool {
+        self.tessellation
+            .resident_wire_sets
+            .borrow()
+            .values()
+            .any(|set| set.gen == gen && Arc::ptr_eq(&set.wires, wires))
+    }
+
+    /// Whether `patch`, the edit that led to the source content `gen` as a
+    /// viewport sees it, leaves nothing of that edit out.
+    fn patch_hides_nothing(&self, gen: u64, patch: &WireGpuPatch) -> bool {
+        self.peek_model_wire_patch(gen).is_some_and(|(_, whole)| {
+            patch.runs.len() == whole.runs.len()
+                && patch
+                    .runs
+                    .iter()
+                    .all(|(handle, run)| whole.runs.get(handle).is_some_and(|all| Arc::ptr_eq(run, all)))
+        })
     }
 
     /// A viewport that freezes other layers than before shows the same model

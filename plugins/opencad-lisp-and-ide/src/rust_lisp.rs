@@ -12887,9 +12887,9 @@ pub fn auto_load_lisp_scripts(host: &mut dyn HostApi) -> usize {
         let _ = load_lisp_file(&path.to_string_lossy(), host);
     }
     let _ = crate::appload::auto_load_startup_scripts(host);
-    let _ = eval_lisp_expr(RUN_S_STARTUP, host);
     crate::customization::forget(tab_id);
     crate::customization::sync(host);
+    let _ = eval_lisp_expr(RUN_S_STARTUP, host);
     let after_count = get_registered_commands()
         .lock()
         .unwrap()
@@ -12958,9 +12958,9 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
         let _ = load_lisp_file_headless(&path);
     }
     let _ = crate::appload::auto_load_startup_scripts_headless();
-    run_s_startup_headless();
     crate::customization::forget(tab_id);
     crate::customization::sync_headless();
+    run_s_startup_headless();
     let after_count = get_registered_commands()
         .lock()
         .unwrap()

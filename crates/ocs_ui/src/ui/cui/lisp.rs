@@ -307,18 +307,20 @@ pub fn commands_in(text: &str) -> Vec<String> {
             }
         } else if word.eq_ignore_ascii_case("autoload") {
             let mut depth = 1;
-            // The first text is the file.
-            let mut file = true;
+            // The file comes first, as a text or worked out; the names second.
+            let mut argument = 0;
             for token in &tokens[at + 2..] {
+                if depth == 1 && *token != Token::Close {
+                    argument += 1;
+                }
                 match token {
                     Token::Open => depth += 1,
                     Token::Close => depth -= 1,
-                    Token::Text(_) if file => file = false,
-                    Token::Text(name) => {
+                    Token::Text(name) if argument == 2 => {
                         let bare = name.get(..2).filter(|s| s.eq_ignore_ascii_case("c:"));
                         add(bare.map_or(name.as_str(), |_| &name[2..]));
                     }
-                    Token::Word(_) => {}
+                    Token::Text(_) | Token::Word(_) => {}
                 }
                 if depth == 0 {
                     break;
@@ -432,10 +434,12 @@ mod tests {
             (defun helper () nil)
             (defun c:WALL () nil)
             (autoload "tools\\roof" '("roof" "C:gutter"))
+            (autoload file '("ridge"))
+            (autoload (strcat dir "eaves.lsp") (list "eaves"))
             (defun c:last () nil)"#;
         assert_eq!(
             commands_in(text),
-            ["WALL", "DOOR", "ROOF", "GUTTER", "LAST"]
+            ["WALL", "DOOR", "ROOF", "GUTTER", "RIDGE", "EAVES", "LAST"]
         );
     }
 

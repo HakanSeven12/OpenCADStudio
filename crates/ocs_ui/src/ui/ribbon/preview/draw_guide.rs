@@ -1,6 +1,131 @@
-//! Construction steps in the ARC flyout. Numbered crosses are picks, boxed
-//! values are example numeric inputs, and the arrow follows the new arc.
+//! Construction steps for the Draw panel. Crosses mark picks, boxes are
+//! typed values and grey lines show measurements or existing objects.
 use super::{Color, Message, Point, Rectangle, Renderer, Size, Theme, canvas, mouse};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum DrawGuide {
+    Line,
+    Polyline,
+    Radius,
+    Diameter,
+    TwoPoints,
+    ThreePoints,
+    TwoTangents,
+    ThreeTangents,
+    Arc(ArcGuide),
+}
+
+impl DrawGuide {
+    pub(super) fn for_command(command: &str) -> Option<Self> {
+        use DrawGuide::*;
+        Some(match crate::ui::cui::xml::plain_line(command) {
+            "LINE" => Line,
+            "PLINE" => Polyline,
+            "CIRCLE" => Radius,
+            "CIRCLE_CD" => Diameter,
+            "CIRCLE_2P" => TwoPoints,
+            "CIRCLE_3P" => ThreePoints,
+            "CIRCLE_TTR" => TwoTangents,
+            "CIRCLE_TTT" => ThreeTangents,
+            other => Arc(ArcGuide::for_command(other)?),
+        })
+    }
+
+    fn diagram(self, d: &mut Diagram) {
+        use DrawGuide::*;
+        match self {
+            Arc(guide) => guide.diagram(d),
+            Line => {
+                let points = [
+                    Point::new(30., 104.),
+                    Point::new(98., 39.),
+                    Point::new(162., 99.),
+                    Point::new(230., 34.),
+                ];
+                for pair in points.windows(2) {
+                    let (a, b) = (pair[0], pair[1]);
+                    d.line(a, b, INK, 1.8);
+                    let v = b - a;
+                    d.arrow(a + v * 0.6, (-v.y).atan2(v.x).to_degrees(), INK);
+                }
+                for (i, p) in points.into_iter().enumerate() {
+                    d.pick(i as u8 + 1, p, 0., if i % 2 == 0 { 16. } else { -16. });
+                }
+            }
+            Polyline => {
+                // Line, tangent quarter circle, then back to line mode.
+                let arc = Circle::new(107., 37., 72.);
+                let (a, b) = (Point::new(27., 109.), Point::new(231., 37.));
+                d.line(a, arc.at(-90.), INK, 1.8);
+                d.arc(arc, -90., 0.);
+                d.line(arc.at(0.), b, INK, 1.8);
+                d.pick(1, a, 0., 16.);
+                d.pick(2, arc.at(-90.), 0., 16.);
+                d.pick(3, arc.at(0.), 0., -16.);
+                d.pick(4, b, 0., -16.);
+            }
+            Radius | Diameter => {
+                // The second pick measures R or the full diameter from the
+                // center. In diameter mode it lies beyond the circumference.
+                let diameter = self == Diameter;
+                let circle = Circle::new(if diameter { 97. } else { 124. }, 74., 54.);
+                let end = Point::new(circle.c.x + if diameter { 108. } else { 54. }, 74.);
+                d.circle(circle);
+                d.line(circle.c, end, AUX, 1.3);
+                d.arrow(Point::new(end.x - 6., end.y), 0., AUX);
+                d.label(end.x - 26., 59., if diameter { "Ø" } else { "R" }, AUX, 15.);
+                d.pick(1, circle.c, -12., 12.);
+                d.pick(2, end, 15., 0.);
+            }
+            TwoPoints => {
+                let circle = Circle::new(130., 74., 54.);
+                let (a, b) = (circle.at(210.), circle.at(30.));
+                d.circle(circle);
+                d.line(a, b, AUX, 1.2);
+                d.dot(circle.c);
+                d.pick(1, a, -15., 6.);
+                d.pick(2, b, 15., -6.);
+            }
+            ThreePoints => {
+                let circle = Circle::new(130., 77., 50.);
+                d.circle(circle);
+                d.pick(1, circle.at(217.), -14., 7.);
+                d.pick(2, circle.at(323.), 14., 7.);
+                d.pick(3, circle.at(90.), 0., -14.);
+            }
+            TwoTangents => {
+                let circle = Circle::new(107., 68., 49.);
+                let corner = Point::new(58., 117.);
+                d.line(corner, Point::new(58., 12.), AUX, 1.7);
+                d.line(corner, Point::new(220., 117.), AUX, 1.7);
+                d.circle(circle);
+                d.pick(1, circle.at(180.), -15., 0.);
+                d.pick(2, circle.at(270.), 0., 15.);
+                d.dot(circle.c);
+                d.line(circle.c, circle.at(0.), AUX, 1.2);
+                d.arrow(circle.at(0.), 0., AUX);
+                d.value(210., 68., "30");
+            }
+            ThreeTangents => {
+                // The incircle of a 3:4:5 triangle touches its hypotenuse
+                // along the unit normal (3/5, -4/5) in screen coordinates.
+                let (a, b, c) = (
+                    Point::new(52., 125.),
+                    Point::new(52., 8.),
+                    Point::new(208., 125.),
+                );
+                for (start, end) in [(a, b), (a, c), (b, c)] {
+                    d.line(start, end, AUX, 1.7);
+                }
+                let circle = Circle::new(91., 86., 39.);
+                d.circle(circle);
+                d.pick(1, circle.at(180.), -15., 0.);
+                d.pick(2, circle.at(270.), 0., 12.);
+                d.pick(3, circle.at(0.8_f32.asin().to_degrees()), 10., -13.);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum ArcGuide {
@@ -18,9 +143,9 @@ pub(super) enum ArcGuide {
 }
 
 impl ArcGuide {
-    pub(super) fn for_command(command: &str) -> Option<Self> {
+    fn for_command(command: &str) -> Option<Self> {
         use ArcGuide::*;
-        Some(match crate::ui::cui::xml::plain_line(command) {
+        Some(match command {
             "ARC" | "ARC_3P" => Three,
             "ARC_SCE" => StartCenterEnd,
             "ARC_SCA" => StartCenterAngle,
@@ -118,7 +243,7 @@ impl ArcGuide {
     }
 }
 
-const ARC: Color = Color::from_rgb(0.88, 0.10, 0.14);
+const INK: Color = Color::from_rgb(0.88, 0.10, 0.14);
 const PICK: Color = Color::from_rgb(0.0, 0.49, 0.14);
 const AUX: Color = Color::from_rgb(0.29, 0.34, 0.39);
 
@@ -180,10 +305,17 @@ impl Diagram<'_> {
         );
     }
 
+    fn circle(&mut self, circle: Circle) {
+        self.0.stroke(
+            &canvas::Path::circle(circle.c, circle.r),
+            canvas::Stroke::default().with_width(1.8).with_color(INK),
+        );
+    }
+
     fn arc(&mut self, circle: Circle, a: f32, b: f32) {
-        self.curve(circle, a, b, ARC, 1.8);
+        self.curve(circle, a, b, INK, 1.8);
         let t = a + (b - a) * 0.77;
-        self.arrow(circle.at(t), t + 88., ARC);
+        self.arrow(circle.at(t), t + 88., INK);
     }
 
     fn label(&mut self, x: f32, y: f32, label: &str, ink: Color, size: f32) {
@@ -230,7 +362,7 @@ impl Diagram<'_> {
     }
 }
 
-impl canvas::Program<Message> for ArcGuide {
+impl canvas::Program<Message> for DrawGuide {
     type State = ();
 
     fn draw(
@@ -246,5 +378,41 @@ impl canvas::Program<Message> for ArcGuide {
         frame.scale((bounds.width / 260.).min(bounds.height / 148.));
         self.diagram(&mut Diagram(&mut frame));
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draw_buttons_and_cui_macros_have_distinct_guides() {
+        let mut seen = Vec::new();
+        for name in [
+            "LINE",
+            "PLINE",
+            "CIRCLE",
+            "CIRCLE_CD",
+            "CIRCLE_2P",
+            "CIRCLE_3P",
+            "CIRCLE_TTR",
+            "CIRCLE_TTT",
+        ] {
+            let guide = DrawGuide::for_command(name).unwrap();
+            assert!(!seen.contains(&guide), "{name}");
+            seen.push(guide);
+            let cui = format!("^C^C_{name}");
+            assert_eq!(DrawGuide::for_command(&cui), Some(guide));
+            assert!(super::super::illustrated(&cui));
+        }
+        assert_eq!(DrawGuide::for_command("SPLINE"), None);
+        assert_eq!(
+            DrawGuide::for_command("CIRCLE_3P"),
+            Some(DrawGuide::ThreePoints)
+        );
+        assert_eq!(
+            DrawGuide::for_command("^C^C_ARC_3P"),
+            Some(DrawGuide::Arc(ArcGuide::Three))
+        );
     }
 }

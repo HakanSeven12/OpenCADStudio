@@ -73,10 +73,11 @@ impl Scene {
 
     pub(super) fn base_images_arc(&self) -> Arc<Vec<ImageModel>> {
         let target_block = self.content_render_block_handle();
+        let key = (target_block, self.view_walk_sig(target_block));
         {
             let reuse = {
                 let cache = self.caches.image_cache.borrow();
-                match cache.get(&target_block) {
+                match cache.get(&key) {
                     Some((cached_epoch, arc))
                         if self.category_cache_valid(
                             *cached_epoch,
@@ -92,7 +93,7 @@ impl Scene {
             if let Some(arc) = reuse {
                 // No image changed since — keep it warm, just advance the sync
                 // epoch so the next replay window stays short.
-                if let Some((e, _)) = self.caches.image_cache.borrow_mut().get_mut(&target_block) {
+                if let Some((e, _)) = self.caches.image_cache.borrow_mut().get_mut(&key) {
                     *e = self.epochs.geometry_epoch;
                 }
                 return arc;
@@ -112,7 +113,7 @@ impl Scene {
         ));
         self.caches.image_cache
             .borrow_mut()
-            .insert(target_block, (self.epochs.geometry_epoch, Arc::clone(&arc)));
+            .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
         arc
     }
 

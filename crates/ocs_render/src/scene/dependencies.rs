@@ -1609,6 +1609,22 @@ impl Scene {
         self.session.clear_other_space_layer_walks(space);
         self.session.set_space_layer_walk(space, visible);
         self.refresh_model_shown();
+        self.layer_walk_changed();
+    }
+
+    /// The walk is another one now. The lists made for earlier walks go, or
+    /// stepping through the layers would keep one for each; those without a
+    /// walk stay for when it ends.
+    fn layer_walk_changed(&mut self) {
+        let caches = &mut self.caches;
+        caches.hatch_cache.get_mut().retain(|key, _| key.2 == 0);
+        caches
+            .wipeout_cache
+            .get_mut()
+            .retain(|(key, _), _| key.2 == 0);
+        caches.mesh_cache.get_mut().retain(|key, _| key.2 == 0);
+        caches.image_cache.get_mut().retain(|key, _| key.1 == 0);
+        self.memos.hatch_hosts.get_mut().retain(|key, _| key.2 == 0);
         self.invalidate_view_visibility();
     }
 
@@ -1616,7 +1632,7 @@ impl Scene {
         if self.session.layer_walk_active() {
             self.session.clear_all_layer_walks();
             self.refresh_model_shown();
-            self.invalidate_view_visibility();
+            self.layer_walk_changed();
         }
     }
 
@@ -1638,7 +1654,7 @@ impl Scene {
             return;
         }
         self.session.visibility.model_shown = shown;
-        self.invalidate_view_visibility();
+        self.layer_walk_changed();
         // Without names it only lets go of selected objects that are not shown
         // any more, which the next command would change unseen.
         self.invalidate_layer_visibility(&[]);

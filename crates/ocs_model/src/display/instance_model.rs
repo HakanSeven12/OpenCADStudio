@@ -255,6 +255,79 @@ pub fn without_objects_and_layers(
     Some(chunks.concat())
 }
 
+/// [`without_layers`] that keeps every stub a stub: what it copies is filtered
+/// once for all the copies, so thousands of references to a block with a
+/// member on a hidden layer stay as cheap as they were.
+pub fn without_layers_in_copies(
+    wires: &[WireModel],
+    hidden: impl Fn(&str) -> bool,
+) -> Option<Vec<WireModel>> {
+    filter_copies(
+        wires,
+        &|wire| shown_on_a_hidden_layer(wire, &hidden),
+        &mut Default::default(),
+    )
+}
+
+/// The filtered prototypes, by the address of the whole one; `None` for one
+/// that holds nothing to leave out.
+type FilteredPrototypes =
+    std::collections::HashMap<*const Vec<WireModel>, Option<Arc<Vec<WireModel>>>>;
+
+fn filter_copies(
+    wires: &[WireModel],
+    own: &dyn Fn(&WireModel) -> bool,
+    filtered: &mut FilteredPrototypes,
+) -> Option<Vec<WireModel>> {
+    // Filled from the first wire that changes on.
+    let mut kept: Option<Vec<WireModel>> = None;
+    for (index, wire) in wires.iter().enumerate() {
+        let changed = match wire.stub() {
+            None => own(wire).then_some(None),
+            Some(stub) => {
+                let key = Arc::as_ptr(&stub.prototype);
+                let prototype = match filtered.get(&key) {
+                    Some(known) => known.clone(),
+                    None => {
+                        let made = filter_copies(&stub.prototype, own, filtered).map(Arc::new);
+                        filtered.insert(key, made.clone());
+                        made
+                    }
+                };
+                prototype.map(|prototype| {
+                    (!prototype.is_empty()).then(|| copy_of(wire, stub, prototype))
+                })
+            }
+        };
+        match changed {
+            None => {
+                if let Some(kept) = &mut kept {
+                    kept.push(wire.clone());
+                }
+            }
+            Some(left) => kept
+                .get_or_insert_with(|| wires[..index].to_vec())
+                .extend(left),
+        }
+    }
+    kept
+}
+
+/// The stub `wire` as a copy of `prototype` in place of its own.
+fn copy_of(wire: &WireModel, stub: &InstanceStub, prototype: Arc<Vec<WireModel>>) -> WireModel {
+    let mut copy = wire.clone();
+    if stub.linear.is_none() {
+        copy.aabb = translated_aabb(prototype_aabb(&prototype), stub.delta);
+    }
+    copy.set_stub(Some(Arc::new(InstanceStub {
+        prototype,
+        delta: stub.delta,
+        depth_delta: stub.depth_delta,
+        linear: stub.linear,
+    })));
+    copy
+}
+
 /// Append the translated copies a stub wire stands for.
 pub fn expand_stub_into(stub_wire: &WireModel, out: &mut Vec<WireModel>) {
     expand_stub_near_into(stub_wire, None, out);

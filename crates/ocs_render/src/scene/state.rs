@@ -8,9 +8,13 @@ pub(super) type AtEpoch<T> = (u64, Arc<T>);
 /// A value, the geometry epoch it stands at and the signature of the other
 /// inputs it was built from.
 pub(super) type AtEpochFor<T> = (u64, u64, Arc<T>);
-/// Block, and the annotation scale and layout part of the key.
-pub(super) type FillKey = (Handle, String);
-/// A [`FillKey`] with the signature of the layers frozen in the viewport.
+/// Block, layout, and the signature of the layer walk the block is shown
+/// through. A walk names no changed object, so a list kept without it would
+/// still pass as current and leave the walked-out layers on screen.
+pub(super) type FillKey = (Handle, String, u64);
+/// A [`FillKey`] with [`Scene::paper_mask_sig`].
+type MaskKey = (FillKey, u64);
+/// Block, layout and the signature of the layers frozen in the viewport.
 pub(super) type FrozenFillKey = (Handle, String, u64);
 type FrozenImageKey = (Handle, u64);
 /// Weak link to the fill list, and the host of each of its fills.
@@ -24,7 +28,11 @@ type DisplayPlotStyles =
     HashMap<(String, String), Option<Arc<crate::catalog::plot_style::PlotStyleTable>>>;
 type OffPlanHandles = ((u64, Handle), SharedHandles);
 type OutlineViewKey = (Handle, Option<usize>);
-type LastSdfText = (u64, u64, Arc<crate::scene::pipeline::text_set::TextSet>);
+type LastSdfText = (
+    u64,
+    (u64, u64),
+    Arc<crate::scene::pipeline::text_set::TextSet>,
+);
 type GroupMembers = (Handle, Arc<Vec<Handle>>);
 type GroupsSnapshot = (u64, bool, Arc<Vec<GroupMembers>>);
 type ViewportInteractionSets = (
@@ -1326,10 +1334,10 @@ pub struct RenderCaches {
     /// Cached wipeout fill models, keyed by target block and geometry_epoch. Same
     /// reasoning as `hatch_cache`.
     /// The last part is [`Scene::paper_mask_sig`].
-    pub(super) wipeout_cache: RefCell<HashMap<FrozenFillKey, AtEpoch<Vec<HatchModel>>>>,
-    /// Cached image models, keyed by target block and geometry_epoch. No camera
-    /// key needed here.
-    pub(super) image_cache: RefCell<HashMap<Handle, AtEpoch<Vec<ImageModel>>>>,
+    pub(super) wipeout_cache: RefCell<HashMap<MaskKey, AtEpoch<Vec<HatchModel>>>>,
+    /// Cached image models, keyed by target block, layer walk and
+    /// geometry_epoch. No camera key needed here.
+    pub(super) image_cache: RefCell<HashMap<FrozenImageKey, AtEpoch<Vec<ImageModel>>>>,
     /// The root entities of a block an image or fill walk visits
     /// (`content_walk_targets`), with the geometry epoch and entity count they
     /// were found at.

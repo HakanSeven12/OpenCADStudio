@@ -349,6 +349,7 @@ impl Scene {
         let sheet_frozen = self
             .sheet_frozen_layers()
             .map_or(0, |frozen| Self::frozen_layers_sig(&frozen));
+        let layer_walk = self.view_walk_sig(self.current_layout_block_handle());
         let reuse = {
             let cache = self.caches.paper_sheet_render_cache.borrow();
             if let Some(cache) = cache.get(&self.session.current_layout) {
@@ -357,6 +358,7 @@ impl Scene {
                 let hatch_memo = std::cell::RefCell::new(std::collections::HashMap::new());
                 if cache.layout == self.session.current_layout
                     && cache.sheet_frozen == sheet_frozen
+                    && cache.layer_walk == layer_walk
                     && cache.selected == selected
                     && cache.paper_bg == self.view_state.paper_bg_color
                     && cache.annotation_scale == annotation_scale
@@ -416,6 +418,7 @@ impl Scene {
             self.session.current_layout.clone(),
             PaperSheetRenderCache {
                 epoch: self.epochs.geometry_epoch,
+                layer_walk,
                 layout: self.session.current_layout.clone(),
                 selected,
                 paper_bg: self.view_state.paper_bg_color,

@@ -141,6 +141,12 @@ impl Scene {
         (block == self.interaction_block_handle()).then_some(walk)
     }
 
+    /// Signature of the walk `block` itself is shown through, outside any
+    /// viewport: the part of a list's key that tells walks apart.
+    pub(super) fn view_walk_sig(&self, block: Handle) -> u64 {
+        Self::layer_walk_sig(self.render_space_layer_walk(block, None))
+    }
+
     /// Public handle on the key the LAYWALK state is stored under (see
     /// `interaction_space_base_key`): stable with and without an active walk,
     /// so the app can set / clear / compare space identities.
@@ -195,6 +201,51 @@ impl Scene {
     pub fn current_space_walk_visible(&self) -> Option<HashSet<Handle>> {
         self.session.space_layer_walk(self.interaction_space_base_key())
             .cloned()
+    }
+
+    /// `wires` without what blocks draw on the layers `walk` leaves out. A
+    /// block definition is shared by every space, so the walk cannot be built
+    /// into it and its lines on those layers come along with each reference.
+    pub(super) fn without_walked_out_members(
+        &self,
+        wires: Vec<WireModel>,
+        walk: &HashSet<Handle>,
+    ) -> Vec<WireModel> {
+        let layers = &self.session.document.layers;
+        let known = RefCell::new(HashMap::<String, bool>::default());
+        let walked_out = |layer: &str| {
+            // Layer 0 defers to the layer of the reference, as in
+            // `block_member_layer_hidden`.
+            if crate::scene::view::render::is_effective_layer_zero(layer) {
+                return false;
+            }
+            if let Some(&out) = known.borrow().get(layer) {
+                return out;
+            }
+            let out = layers
+                .get(layer)
+                .is_some_and(|record| !walk.contains(&record.handle));
+            known.borrow_mut().insert(layer.to_string(), out);
+            out
+        };
+        let shown = |wires: &[WireModel]| {
+            crate::scene::model::instance_model::without_layers_in_copies(wires, walked_out)
+        };
+        if self.session.visibility.revealed.is_empty() {
+            return shown(&wires).unwrap_or(wires);
+        }
+        // What the Selection Sets palette reveals shows whatever the walk says.
+        wires
+            .chunk_by(|a, b| a.name == b.name)
+            .flat_map(|run| {
+                let revealed = Self::handle_from_wire_name(&run[0].name)
+                    .is_some_and(|handle| self.session.is_revealed(handle));
+                (!revealed)
+                    .then(|| shown(run))
+                    .flatten()
+                    .unwrap_or_else(|| run.to_vec())
+            })
+            .collect()
     }
 
     /// True when the current space's walk hides this layer — the predicate

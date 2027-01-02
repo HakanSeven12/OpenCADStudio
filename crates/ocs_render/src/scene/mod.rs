@@ -578,6 +578,8 @@ struct PaperViewportCache {
 
 struct PaperSheetRenderCache {
     epoch: u64,
+    /// Signature of the layer walk the sheet is shown through.
+    layer_walk: u64,
     layout: String,
     selected: u64,
     paper_bg: [f32; 4],

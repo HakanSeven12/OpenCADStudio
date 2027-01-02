@@ -641,6 +641,9 @@ impl Scene {
         };
 
         self.section_displayed_wires(&filter, &build, only, &mut wires);
+        if let Some(walk) = filter.layer_walk {
+            wires = self.without_walked_out_members(wires, walk);
+        }
         report.build_ms = crate::perf::elapsed_ms(t_build);
 
         // Resolve display colours for the live background. Memo hits were

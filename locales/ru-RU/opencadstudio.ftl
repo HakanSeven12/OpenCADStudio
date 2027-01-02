@@ -10643,7 +10643,6 @@ ribbon-customize =
     .add-alias = Add alias
     .key = Key
     .command = Command
-    .does = Определяет
 
 user-commands =
     .hint = Ваши собственные команды. Изменения сохраняются сразу. Разместить их на ленте можно в разделе «Панели».

@@ -80,8 +80,9 @@ fn in_scripts_folder(path: &Path) -> bool {
                 .is_ok_and(|code| code.to_lowercase().contains("defun")))
 }
 
-/// What drawing `tab_id` has to load now, or why a file cannot be.
-fn due(tab_id: u64) -> Vec<Result<Listed, String>> {
+/// What drawing `tab_id` has to load now, each with its text as it was
+/// checked, or why a file cannot be.
+fn due(tab_id: u64) -> Vec<Result<(Listed, String), String>> {
     let text = std::fs::read_to_string(list_file()).unwrap_or_default();
     let mut drawings = drawings().lock().unwrap_or_else(|e| e.into_inner());
     let drawing = drawings.entry(tab_id).or_default();
@@ -115,7 +116,7 @@ fn due(tab_id: u64) -> Vec<Result<Listed, String>> {
             continue;
         }
         drawing.loaded.insert(file.path.clone());
-        out.push(Ok(file));
+        out.push(Ok((file, crate::rust_lisp::decode_lsp_bytes(&bytes))));
     }
     out
 }
@@ -150,8 +151,8 @@ pub fn sync(host: &mut dyn HostApi) {
     for file in due(host.tab_id()) {
         match file {
             // It reports its own errors.
-            Ok(file) => {
-                if crate::rust_lisp::load_lisp_file(&file.path.to_string_lossy(), host) {
+            Ok((file, code)) => {
+                if crate::rust_lisp::load_lisp_text(&file.path, code, host) {
                     loaded.push(file);
                 }
             }
@@ -168,7 +169,7 @@ pub fn sync_headless() {
     let mut loaded = Vec::new();
     for file in due(crate::context::get_active_tab_id()) {
         let failed = match file {
-            Ok(file) => match crate::rust_lisp::load_lisp_file_headless(&file.path) {
+            Ok((file, code)) => match crate::rust_lisp::load_lisp_text_headless(&file.path, code) {
                 Ok(()) => {
                     loaded.push(file);
                     continue;

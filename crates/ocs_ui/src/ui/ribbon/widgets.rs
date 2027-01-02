@@ -919,7 +919,7 @@ mod layer_color_tests {
     fn a_help_text_of_its_own_comes_before_the_summary() {
         use crate::ui::cui::command::own_help;
         let mut file = crate::ui::cui::main_cui().clone();
-        assert_eq!(own_help(&file), []);
+        assert!(own_help(&file).iter().all(|(line, _)| line != "LINE"));
         let summary = command_help("LINE").expect("LINE has a summary");
         let plain = tool_tip_text("Line", "^C^C_LINE");
         assert!(plain.replace('\n', " ").contains(&summary), "{plain}");

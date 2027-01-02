@@ -102,6 +102,7 @@ pub(in crate::app) fn viewport_context_menu_overlay(
                         label,
                         crate::ui::popup::context_menu::header_letter(label, *mnemonic),
                         false,
+                        enabled,
                     ),
                     iced::widget::Space::new().width(Fill),
                     caret,
@@ -195,39 +196,52 @@ pub(in crate::app) fn viewport_context_menu_overlay(
     .into()
 }
 
-/// A row's label with the letter that picks it underlined.
-fn context_menu_label(label: &str, letter: Option<char>, bold: bool) -> Element<'static, Message> {
-    let font = iced::Font {
-        weight: if bold {
-            iced::font::Weight::Bold
-        } else {
-            iced::font::Weight::Normal
-        },
-        ..iced::Font::DEFAULT
-    };
+/// A row's label with the letter that picks it underlined, by a line of its
+/// own: the label stays one text, which is found by its words.
+fn context_menu_label(
+    label: &str,
+    letter: Option<char>,
+    bold: bool,
+    enabled: bool,
+) -> Element<'static, Message> {
+    use crate::ui::style::text_metrics::width;
     // Rows have a fixed height: a long label must not wrap onto the next
     // row (#2170).
-    let Some(at) = crate::ui::popup::context_menu::letter_at(label, letter) else {
-        return text(label.to_string())
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .wrapping(iced::widget::text::Wrapping::None)
-            .font(font)
-            .into();
-    };
-    let end = at + label[at..].chars().next().map_or(0, char::len_utf8);
-    let part = |part: &str| iced::widget::span(part.to_string());
-    let spans: Vec<iced::widget::text::Span<'static, ()>> = vec![
-        part(&label[..at]),
-        part(&label[at..end]).underline(true),
-        part(&label[end..]),
-    ];
-    iced::widget::rich_text(spans)
+    let words = text(label.to_string())
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .wrapping(iced::widget::text::Wrapping::None)
-        .font(font)
-        .into()
+        .font(iced::Font {
+            weight: if bold {
+                iced::font::Weight::Bold
+            } else {
+                iced::font::Weight::Normal
+            },
+            ..iced::Font::DEFAULT
+        });
+    let Some(at) = crate::ui::popup::context_menu::letter_at(label, letter) else {
+        return words.into();
+    };
+    let end = at + label[at..].chars().next().map_or(0, char::len_utf8);
+    let before = width(&label[..at], ui_text::UI, bold);
+    let wide = width(&label[..end], ui_text::UI, bold) - before;
+    let line = container(iced::widget::Space::new())
+        .width(Length::Fixed(wide))
+        .height(Length::Fixed(km::line()))
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(if enabled {
+                chrome::text(theme)
+            } else {
+                chrome::muted(theme)
+            })),
+            ..Default::default()
+        });
+    let line = container(line).padding(iced::Padding {
+        top: ui_text::snap_px(ui_text::UI_LINE / 2.0 + ui_text::UI * km::UNDERLINE_BELOW),
+        left: before,
+        ..iced::Padding::ZERO
+    });
+    crate::ui::kit::marked(words, line)
 }
 
 /// One menu row: label (bold for the default row), the keyword hint
@@ -236,8 +250,8 @@ fn context_menu_label(label: &str, letter: Option<char>, bold: bool) -> Element<
 /// aligned with the others. Disabled rows render without a press handler and
 /// with faded text and icons.
 fn context_menu_row(item: &MenuItem, indent: f32, highlighted: bool) -> Element<'static, Message> {
-    let label_text = context_menu_label(&item.label, item.mnemonic, item.default);
     let enabled = item.enabled;
+    let label_text = context_menu_label(&item.label, item.mnemonic, item.default, enabled);
     let mut content = row![context_menu_gutter(item.icon, enabled), label_text]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);

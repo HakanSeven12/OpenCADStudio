@@ -84,40 +84,28 @@ impl OpenCADStudio {
                         .is_some()
                 }),
             single_xref: tab.scene.session.selection_set.selected.len() == 1
-                && tab
-                    .scene
-                    .session
-                    .selection_set
-                    .selected
-                    .iter()
-                    .all(
-                        |handle| match tab.scene.session.document.get_entity(*handle) {
-                            Some(document::EntityType::Insert(insert)) => tab
-                                .scene
-                                .session
-                                .document
-                                .block_records
-                                .get(&insert.block_name)
-                                .is_some_and(|record| {
-                                    record.flags.is_xref || record.flags.is_xref_overlay
-                                }),
-                            _ => false,
-                        },
-                    ),
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
+                    match tab.scene.session.document.get_entity(*handle) {
+                        Some(document::EntityType::Insert(insert)) => tab
+                            .scene
+                            .session
+                            .document
+                            .block_records
+                            .get(&insert.block_name)
+                            .is_some_and(|record| {
+                                record.flags.is_xref || record.flags.is_xref_overlay
+                            }),
+                        _ => false,
+                    }
+                }),
             single_ole: tab.scene.session.selection_set.selected.len() == 1
-                && tab
-                    .scene
-                    .session
-                    .selection_set
-                    .selected
-                    .iter()
-                    .all(|handle| {
-                        matches!(
-                            tab.scene.session.document.get_entity(*handle),
-                            Some(document::EntityType::Ole2Frame(ole))
-                                if crate::io::ole_embed::has_extractable_ole_file(ole)
-                        )
-                    }),
+                && tab.scene.session.selection_set.selected.iter().all(|handle| {
+                    matches!(
+                        tab.scene.session.document.get_entity(*handle),
+                        Some(document::EntityType::Ole2Frame(ole))
+                            if crate::io::ole_embed::has_extractable_ole_file(ole)
+                    )
+                }),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self
@@ -1406,7 +1394,9 @@ impl OpenCADStudio {
             .quad_panels
             .iter()
             .enumerate()
-            .filter(|(idx, panel)| !panel.items.is_empty() && (*idx > 0 || !panel.label.is_empty()))
+            .filter(|(idx, panel)| {
+                !panel.items.is_empty() && (*idx > 0 || !panel.label.is_empty())
+            })
             .map(|(idx, _)| idx)
             .collect();
         if tabs.iter().all(|&idx| idx == 0) {
@@ -1562,10 +1552,7 @@ impl OpenCADStudio {
 
 /// The kind of object `entity` is, as an object menu's alias names it
 /// (`LINE`, `LWPOLYLINE`, `BLOCKREF`, `XREF`, `ACAD_TABLE`, …).
-pub(in crate::app) fn object_kind(
-    doc: &document::Document,
-    entity: &document::EntityType,
-) -> &'static str {
+pub(in crate::app) fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
     use document::entities::{
         CenterLineAssociation, CenterMarkAssociation, ExtendedEntityData, SurfaceKind, UnderlayType,
     };
@@ -2237,12 +2224,7 @@ mod quad_tests {
                 assert!(!app.quad_cycle_tabs(1));
             }
             // Its Recent tab is one of the round (#6143): forth and back.
-            let tabs = app
-                .quad_menu
-                .quad_panels
-                .iter()
-                .filter(|p| !p.items.is_empty())
-                .count();
+            let tabs = app.quad_menu.quad_panels.iter().filter(|p| !p.items.is_empty()).count();
             assert!(tabs > 1 && app.quad_menu.quad_panels[0].label == "Recent");
             for step in [1, -1] {
                 let mut seen = Vec::new();

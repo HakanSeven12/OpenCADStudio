@@ -1097,6 +1097,9 @@ impl Ctx<'_> {
 /// Says what a command does.
 pub type Describe<'a> = Box<dyn Fn(&str) -> String + 'a>;
 
+/// The keys of a command, by its id.
+pub type KeysOf<'a> = Box<dyn Fn(&str) -> Vec<String> + 'a>;
+
 /// What the window reads.
 pub struct Ctx<'a> {
     pub state: &'a State,
@@ -1151,7 +1154,7 @@ pub struct Ctx<'a> {
     /// The Command Aliases rows, on that tab.
     pub aliases: Option<super::alias_editor::AliasView<'a>>,
     /// The keys of a command, by its id, as the keys page has them now.
-    pub keys_of: Option<Box<dyn Fn(&str) -> Vec<String> + 'a>>,
+    pub keys_of: Option<KeysOf<'a>>,
     /// The lines of the tree being built: [`Ctx::new_tree`] starts a tree's
     /// own.
     pub guides: std::cell::RefCell<kit::Guides>,

@@ -504,7 +504,7 @@ impl Build<'_> {
         let (title, ticked, greyed) = crate::ui::menu_bar::marks_of(title, value);
         let text = menu_title(&cui::command::plain_name(&title));
         Label {
-            letter: crate::ui::menu_bar::access_letter(&cui::xml::without_key(&title), &text),
+            letter: crate::ui::menu_bar::access_letter(cui::xml::without_key(&title), &text),
             text,
             ticked,
             greyed,

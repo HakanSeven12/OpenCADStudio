@@ -486,6 +486,13 @@ mod tests {
             let circle = |e: &&document::EntityType| matches!(e, document::EntityType::Circle(_));
             document.entities().filter(circle).count()
         };
+        // Another page: nothing waits for a key any more.
+        let _ = app.update(Message::Shortcut(ShortcutMsg::CaptureStart(0)));
+        assert!(app.shortcut_editor.capturing());
+        let _ = app.update_cui_editor(Msg::Tab(crate::ui::window::cui_editor::Tab::Toolbars));
+        assert!(!app.shortcut_editor.capturing());
+        let _ = app.update_cui_editor(Msg::Tab(crate::ui::window::cui_editor::Tab::Keyboard));
+
         let run = |app: &mut OpenCADStudio, key: &str| {
             let task = app.run_shortcut(key);
             app.drive_headless_task(task).expect("the key runs");

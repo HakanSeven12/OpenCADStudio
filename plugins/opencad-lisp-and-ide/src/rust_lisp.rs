@@ -331,6 +331,8 @@ enum LispTask {
     },
     Load {
         path: PathBuf,
+        /// What the file holds, when it was read already.
+        code: Option<String>,
         resp: std::sync::mpsc::Sender<Result<(), String>>,
         worker_tx: std::sync::mpsc::Sender<WorkerMsg>,
     },
@@ -1116,14 +1118,14 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                                     &tab_bridge,
                                 );
                             }
-                            LispTask::Load { path, resp, worker_tx } => {
+                            LispTask::Load { path, code, resp, worker_tx } => {
                                 DEBUG_PAUSED_DURING_TASK.store(false, std::sync::atomic::Ordering::SeqCst);
                                 crate::ide::server::clear_debug_command_queue();
                                 tab_bridge.lock().unwrap_or_else(|e| e.into_inner()).reset_stream();
                                 LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner()).clear();
                                 crate::context::set_worker_tx(Some(worker_tx));
                                 begin_command_batch(&tab_bridge);
-                                let eval_res: Result<Value, LispError> = match read_lsp_text(&path) {
+                                let eval_res: Result<Value, LispError> = match code.map_or_else(|| read_lsp_text(&path), Ok) {
                                     Ok(content) => lisp_core::eval_file(&content, &path.to_string_lossy(), &mut env),
                                     Err(e) => Err(LispError::Io(e.to_string())),
                                 };
@@ -12932,10 +12934,16 @@ pub fn auto_load_lisp_scripts_headless() -> usize {
 
 /// Load an OpenCAD LISP `.lsp` file into the active tab's environment without requiring a direct `HostApi` ref.
 pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
-    if let Ok(content) = read_lsp_text(path) {
-        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
-        cache_script_keys(&mut map, &path.to_string_lossy(), &content);
-    }
+    load_headless(path, None)
+}
+
+/// As `load_lisp_file_headless`, for a file whose text was read already: that text runs.
+pub(crate) fn load_lisp_text_headless(path: &Path, code: String) -> Result<(), String> {
+    load_headless(path, Some(code))
+}
+
+fn load_headless(path: &Path, code: Option<String>) -> Result<(), String> {
+    cache_script(path, code.as_deref());
     let tab_id = crate::context::get_active_tab_id();
     let (tx, rx) = std::sync::mpsc::channel();
     let (worker_tx, worker_rx) = std::sync::mpsc::channel();
@@ -12943,6 +12951,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
         tab_id,
         task: Box::new(LispTask::Load {
             path: path.to_path_buf(),
+            code,
             resp: tx,
             worker_tx,
         }),
@@ -13116,11 +13125,34 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
             }
             return ok;
         }
-    } else if let Ok(content) = read_lsp_text(&resolved) {
-        let mut map = LOADED_LISP_SCRIPTS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cache_script_keys(&mut map, &resolved.to_string_lossy(), &content);
+    }
+    load_in_worker(&resolved, None, host)
+}
+
+/// Load the file at `path`, whose text was read already: that text runs, whatever the file holds by now.
+pub(crate) fn load_lisp_text(path: &Path, code: String, host: &mut dyn HostApi) -> bool {
+    let tab_id = host.tab_id();
+    crate::context::set_thread_tab_id(Some(tab_id));
+    if tab_id != 0 {
+        crate::context::set_active_tab_id(tab_id);
+    }
+    load_in_worker(path, Some(code), host)
+}
+
+/// Keep the text of the script at `path` in memory: `code`, or what the file holds.
+fn cache_script(path: &Path, code: Option<&str>) {
+    let read = if code.is_none() { read_lsp_text(path).ok() } else { None };
+    if let Some(content) = code.or(read.as_deref()) {
+        let mut map = LOADED_LISP_SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
+        cache_script_keys(&mut map, &path.to_string_lossy(), content);
+    }
+}
+
+/// Have the worker run the file at `path`, or `code` as its text, in the drawing of `host`.
+fn load_in_worker(path: &Path, code: Option<String>, host: &mut dyn HostApi) -> bool {
+    let tab_id = host.tab_id();
+    if code.is_some() || path.is_file() {
+        cache_script(path, code.as_deref());
     }
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -13128,7 +13160,8 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
     let task = LispTask::WithTab {
         tab_id,
         task: Box::new(LispTask::Load {
-            path: resolved.clone(),
+            path: path.to_path_buf(),
+            code,
             resp: tx,
             worker_tx,
         }),
@@ -13156,13 +13189,13 @@ pub fn load_lisp_file(path_str: &str, host: &mut dyn HostApi) -> bool {
         }
         match rx.try_recv() {
             Ok(Ok(_)) => {
-                host.push_info(&format!("Loaded OpenCAD LISP file: {}", resolved.display()));
+                host.push_info(&format!("Loaded OpenCAD LISP file: {}", path.display()));
                 return true;
             }
             Ok(Err(err)) => {
                 push_cad_error_and_notify_ide(
                     host,
-                    &format!("OpenCAD LISP Load Error in {}", resolved.display()),
+                    &format!("OpenCAD LISP Load Error in {}", path.display()),
                     &err,
                 );
                 return false;

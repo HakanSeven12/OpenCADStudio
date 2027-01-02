@@ -137,7 +137,11 @@ pub fn find(path: &str, folder: Option<&Path>) -> Option<PathBuf> {
         return Some(found);
     }
     let name = name_of(path);
+    #[cfg(not(target_arch = "wasm32"))]
     let config = crate::config::config_dir();
+    // The browser has no folders.
+    #[cfg(target_arch = "wasm32")]
+    let config: Option<PathBuf> = None;
     let own = |name: &str| config.as_ref().map(|dir| dir.join(name));
     [
         folder.map(Path::to_path_buf),
@@ -147,6 +151,55 @@ pub fn find(path: &str, folder: Option<&Path>) -> Option<PathBuf> {
     .into_iter()
     .flatten()
     .find_map(|dir| there(&dir.join(name)))
+}
+
+/// A LISP file that goes along with a customization file saved elsewhere.
+#[derive(Clone, Debug)]
+pub struct Copied {
+    pub source: Source,
+    /// Where it was found, and where its copy goes.
+    pub from: String,
+    pub to: PathBuf,
+    /// The print of the copy; an error when there is none.
+    pub print: Result<String, String>,
+}
+
+/// Copy the file at `from` to `to` and give its print. A file there with
+/// other contents stays.
+pub fn copy(from: &str, to: &Path) -> Result<String, String> {
+    use std::io::ErrorKind;
+    let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
+    match std::fs::read(to) {
+        Ok(there) if there == bytes => {}
+        Ok(_) => return Err(std::io::Error::from(ErrorKind::AlreadyExists).to_string()),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            std::fs::write(to, &bytes).map_err(|e| e.to_string())?;
+        }
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(print_of(&bytes))
+}
+
+/// The LISP files of `file` saved in another folder without those at
+/// `left`: each is listed by where it is, since its name alone is not found
+/// from there, or finds another file.
+pub fn list_by_path(file: &mut super::CuiFile, left: &[(Source, String)]) {
+    for (source, at) in left.iter().rev() {
+        match &source.listed {
+            Listed::File(name) => {
+                if let Some(one) = file.lisp_files.iter_mut().find(|one| one.is(name)) {
+                    one.path.clone_from(at);
+                }
+            }
+            // It goes by the name of the customization file, and loads
+            // before its list.
+            Listed::Mnl(_) => {
+                if !file.lisp_files.iter().any(|one| one.is(at)) {
+                    file.lisp_files.insert(0, LispFile::new(at.clone()));
+                }
+            }
+        }
+    }
 }
 
 /// The `.mnl` with the name of the customization file `cui` in its folder,
@@ -301,6 +354,11 @@ impl Trust {
             Some(Some(allowed)) => allowed == print,
             None => false,
         }
+    }
+
+    /// The file at `path` may not run any more; whether it might.
+    pub fn forget(&mut self, path: &str) -> bool {
+        self.0.remove(path).is_some()
     }
 
     /// Whether the user allowed it before: not allowed now, it changed.

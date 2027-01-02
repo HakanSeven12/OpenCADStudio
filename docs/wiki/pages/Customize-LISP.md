@@ -30,9 +30,9 @@ Part of the Customize window, opened with [`CUI`](CUI-Command). On the **LISP** 
 - Pick a command to see under **Used in** which toolbars, menus, ribbon panels and keys run it. Double-click a place to go to it.
 - A LISP command with the name of a command of OCS replaces it. The page says which.
 - LISP files you add yourself load without a question. For those of a partial file you load, OCS asks first, and again when such a file has changed: LISP can run any command in your drawings and load other files. What you do not allow stays in the list, with **Allow…** in its properties.
-- A file loads once in a drawing. When you change a LISP file, the drawing has the new version after you close and open it again. After **Remove**, its commands work until the drawing closes.
+- A file loads once in a drawing. When you change a LISP file, the drawing has the new version after you close and open it again. After **Remove**, its commands work until the drawing closes. When a removed file comes back with a customization file, you are asked about it again.
 - A file that is also in the startup list of `APPLOAD` loads once. That list stays as it is.
 - A file is looked for at its path, then beside the customization file, then in the `Support` and `scripts` folders of your settings.
-- **Save partial file as…** to another folder offers to copy its LISP files there. A file there with the same name and other contents is not overwritten.
+- **Save partial file as…** to another folder offers to copy its LISP files there. A file there with the same name and other contents is not overwritten. A file that stays behind is listed by its full path.
 
 The files in the picture, `ART.lsp`, `GRSC.lsp` and `WeldSymOCS.lsp`, are from [OCS_tools by BeeBeeSix](https://github.com/BeeBeeSix/OCS_tools/tree/main/OCS-Lisp) (licence GPL-3.0).

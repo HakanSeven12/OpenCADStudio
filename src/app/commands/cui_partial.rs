@@ -254,7 +254,7 @@ impl OpenCADStudio {
     /// earlier version kept of `group` in the user's file in the partial
     /// file: as it is to be saved. Not when the changes cannot be applied
     /// (the window says why).
-    fn ready_partial(&mut self, group: &str) -> bool {
+    pub(in crate::app) fn ready_partial(&mut self, group: &str) -> bool {
         if !self.apply_open_customize() {
             return false;
         }
@@ -328,10 +328,7 @@ impl OpenCADStudio {
                 self.after_partial(&group, then)
             }
             (Some(Dialog::CopyLisp(group, path, then, files)), Some(copy)) => {
-                if copy {
-                    self.copy_lisp_beside(&files, &path);
-                }
-                self.write_partial_file(&group, &path, then)
+                self.save_with_lisp(group, path, then, &files, copy)
             }
             _ => Task::none(),
         }
@@ -700,11 +697,21 @@ mod tests {
         let _ = app.update_cui_editor(Msg::SavePartialTo("PSAVE".into(), to.clone(), Then::Stay));
         assert!(matches!(dialog(&app), Some(Dialog::CopyLisp(..))));
         let _ = app.view_main();
-        let _ = app.update_cui_editor(Msg::PartialAnswer(Some(true)));
+        let task = app.update_cui_editor(Msg::PartialAnswer(Some(true)));
+        app.drive_headless_task(task).expect("copied");
         assert!(std::path::Path::new(&to).exists());
         let there = |name: &str| std::fs::read_to_string(other.join(name)).unwrap();
         assert_eq!(there("one.lsp"), "(defun c:psave () nil)");
         assert_eq!(there("two.lsp"), "theirs");
+        // The one that stayed behind is listed by its path, not by a name
+        // that finds the other file.
+        let listed = |app: &OpenCADStudio| {
+            let files = &app.cui.partial("PSAVE").unwrap().lisp_files;
+            files.iter().map(|f| f.path.clone()).collect::<Vec<_>>()
+        };
+        let two = folder.join("two.lsp").display().to_string();
+        assert_eq!(listed(&app), ["one.lsp", two.as_str()]);
+        assert!(std::fs::read_to_string(&to).unwrap().contains(&two));
         let _ = store::save_partials(&[]);
         let _ = std::fs::remove_dir_all(folder);
     }

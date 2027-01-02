@@ -336,9 +336,6 @@ const TAIL_SIZE: f32 = ui_text::UI;
 const ROW_SPACING: f32 = 8.0;
 const ROW_PAD: f32 = km::MENU_PAD_X;
 const TAIL_GAP: f32 = 8.0;
-/// How far a letter's underline is below the middle of its row, as a part
-/// of the text size: just under the baseline.
-const UNDERLINE_BELOW: f32 = 0.45;
 const ARROW: f32 = km::CARET;
 /// The menus the Start tab keeps: it has no drawing for the others.
 const START_MENUS: [&str; 3] = ["mnfile", "mnwindow", "mnhelp"];
@@ -927,7 +924,7 @@ fn letter(label: &str, marked: Option<usize>) -> Option<Letter> {
         key: own.to_uppercase().next()?,
         x: ROW_PAD + ICON + ROW_SPACING + before,
         width: width(&label[..end], LABEL_SIZE, false) - before,
-        below: LABEL_SIZE * UNDERLINE_BELOW,
+        below: LABEL_SIZE * km::UNDERLINE_BELOW,
     })
 }
 

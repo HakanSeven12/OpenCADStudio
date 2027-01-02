@@ -135,10 +135,7 @@ pub enum MenuAction {
     DropBlock,
     /// A plugin's own entry (plugin API v53): hand the pick of `entry` with
     /// the selection to plugin `plugin`.
-    Plugin {
-        plugin: String,
-        entry: String,
-    },
+    Plugin { plugin: String, entry: String },
 }
 
 /// One selectable row.
@@ -378,9 +375,7 @@ impl ContextMenu {
             match row {
                 MenuRow::Item(_) => y += MENU_ROW_H,
                 MenuRow::Separator => y += MENU_SEP_H,
-                MenuRow::Submenu {
-                    open: true, items, ..
-                } if !items.is_empty() => return Some(y),
+                MenuRow::Submenu { open: true, items, .. } if !items.is_empty() => return Some(y),
                 MenuRow::Submenu { open, items, .. } => {
                     y += MENU_ROW_H;
                     if *open {
@@ -503,11 +498,8 @@ pub enum MenuContext {
 /// Customize window on the menu.
 pub fn customize_row() -> MenuRow {
     MenuRow::Item(
-        MenuItem::new(
-            crate::tr!("context-menu", "customize"),
-            MenuAction::Customize,
-        )
-        .icon(MenuIcon::Chrome(crate::ui::icons::GEAR)),
+        MenuItem::new(crate::tr!("context-menu", "customize"), MenuAction::Customize)
+            .icon(MenuIcon::Chrome(crate::ui::icons::GEAR)),
     )
 }
 
@@ -869,11 +861,7 @@ mod tests {
             .rows
             .iter()
             .find_map(|r| match r {
-                MenuRow::Submenu {
-                    id: SubmenuId::RecentInput,
-                    items,
-                    ..
-                } => items.get(1).cloned(),
+                MenuRow::Submenu { id: SubmenuId::RecentInput, items, .. } => items.get(1).cloned(),
                 _ => None,
             })
             .unwrap();
@@ -1156,10 +1144,7 @@ mod tests {
             .iter()
             .position(|s| s.action == MenuAction::Command("PEDIT".into()))
             .expect("Edit Polyline");
-        let erase = sel
-            .iter()
-            .position(|s| s.action == MenuAction::DeleteSelected)
-            .unwrap();
+        let erase = sel.iter().position(|s| s.action == MenuAction::DeleteSelected).unwrap();
         assert!(edit < erase);
         assert!(!sel[edit].enabled);
 
@@ -1263,18 +1248,9 @@ pub fn plugin_rows(entries: Vec<(String, String, String)>) -> Vec<MenuRow> {
 /// The menu a selection dropped by a right-button drag opens.
 pub fn drop_rows() -> Vec<MenuRow> {
     let mut rows = vec![
-        MenuRow::Item(
-            MenuItem::new(t!("Move Here").into_owned(), MenuAction::DropMove)
-                .command_icon("MOVE")
-                .default(),
-        ),
-        MenuRow::Item(
-            MenuItem::new(t!("Copy Here").into_owned(), MenuAction::DropCopy).command_icon("COPY"),
-        ),
-        MenuRow::Item(
-            MenuItem::new(t!("Paste as Block").into_owned(), MenuAction::DropBlock)
-                .command_icon("PASTEBLOCK"),
-        ),
+        MenuRow::Item(MenuItem::new(t!("Move Here").into_owned(), MenuAction::DropMove).command_icon("MOVE").default()),
+        MenuRow::Item(MenuItem::new(t!("Copy Here").into_owned(), MenuAction::DropCopy).command_icon("COPY")),
+        MenuRow::Item(MenuItem::new(t!("Paste as Block").into_owned(), MenuAction::DropBlock).command_icon("PASTEBLOCK")),
         MenuRow::Separator,
         MenuRow::Item(MenuItem::new(t!("Cancel").into_owned(), MenuAction::Cancel).hint("Esc")),
     ];
@@ -1301,3 +1277,4 @@ fn tidy_separators(rows: Vec<MenuRow>) -> Vec<MenuRow> {
     }
     tidy
 }
+

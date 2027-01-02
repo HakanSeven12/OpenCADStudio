@@ -352,6 +352,61 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
     }
 }
 
+/// The right-click menu of toolbar `alias`.
+fn toolbar_items(ctx: &Ctx<'_>, alias: &str) -> Vec<Item> {
+    let shipped = ctx.below_user.toolbar(alias).is_some();
+    let edited = ctx.user.toolbar(alias).is_some();
+    let mut out = vec![
+        item!(dialog "add-tool", add_tool()),
+        item!(dialog "add-flyout", pick(PickInto::Flyout)),
+        item!(dialog "add-control", pick(PickInto::Control)),
+        item!("add-separator", Msg::AppendSeparator),
+        Item::Separator,
+        item!("duplicate", Msg::Duplicate),
+    ];
+    if shipped {
+        out.push(item!("revert", Msg::Revert).enabled(edited));
+    }
+    let what = What::Toolbar(alias.to_string());
+    out.push(to_partial(ctx, what, alias, !shipped));
+    // A partial file's goes from that file.
+    out.push(item!("delete", Msg::Delete));
+    out
+}
+
+/// The right-click menu of menu `top`, or of its row at `path`.
+fn menu_row_items(ctx: &Ctx<'_>, top: &str, path: &[usize]) -> Vec<Item> {
+    // A right-click menu draws one level of submenus.
+    let shortcut = ctx.cui.menu(top).is_none() && ctx.cui.shortcut_menu(top).is_some();
+    let mut out = vec![item!(dialog "add-tool", add_tool())];
+    if !shortcut || path.is_empty() {
+        out.push(item!(dialog "add-submenu", title_dialog(TitleFor::Submenu)));
+    }
+    out.push(item!("add-separator", Msg::AppendMenuSeparator));
+    if path.is_empty() {
+        let shipped = ctx.main.menu(top).is_some() || ctx.main.shortcut_menu(top).is_some();
+        let edited =
+            (ctx.user.menu(top).is_some() || ctx.user.shortcut_menu(top).is_some()) && shipped;
+        out.push(Item::Separator);
+        out.push(item!("duplicate", Msg::Duplicate));
+        out.push(item!("revert", Msg::Revert).enabled(edited));
+        let (what, below) = if shortcut {
+            let below = ctx.below_user.shortcut_menu(top).is_some();
+            (What::ShortcutMenu(top.to_string()), below)
+        } else {
+            let below = ctx.below_user.menu(top).is_some();
+            (What::Menu(top.to_string()), below)
+        };
+        out.push(to_partial(ctx, what, top, !below));
+        out.push(item!("delete", Msg::Delete));
+    } else {
+        let entry = crate::ui::cui::edit::menu_entry(ctx.cui, &(top.to_string(), path.to_vec()));
+        let runs = matches!(entry, Some(crate::ui::cui::MenuItem::Item(_)));
+        edits(&mut out, replace_command(runs));
+    }
+    out
+}
+
 pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     let page = super::ribbon::menu_items(ctx, target)
         .or_else(|| super::workspaces::menu_items(ctx, target))
@@ -408,26 +463,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         TreeTarget::ShortcutKind(..) | TreeTarget::RibbonNode(Node::DoubleClick, _) => {
             page_items(ctx, target)
         }
-        TreeTarget::Toolbar(alias) => {
-            let shipped = ctx.below_user.toolbar(alias).is_some();
-            let edited = ctx.user.toolbar(alias).is_some();
-            let mut out = vec![
-                item!(dialog "add-tool", add_tool()),
-                item!(dialog "add-flyout", pick(PickInto::Flyout)),
-                item!(dialog "add-control", pick(PickInto::Control)),
-                item!("add-separator", Msg::AppendSeparator),
-                Item::Separator,
-                item!("duplicate", Msg::Duplicate),
-            ];
-            if shipped {
-                out.push(item!("revert", Msg::Revert).enabled(edited));
-            }
-            let what = What::Toolbar(alias.clone());
-            out.push(to_partial(ctx, what, alias, !shipped));
-            // A partial file's goes from that file.
-            out.push(item!("delete", Msg::Delete));
-            out
-        }
+        TreeTarget::Toolbar(alias) => toolbar_items(ctx, alias),
         TreeTarget::ToolbarItem(..) | TreeTarget::QatItem(_) => {
             let mut out = vec![
                 item!(dialog "add-tool", add_tool()),
@@ -454,38 +490,7 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             edits(&mut out, replace);
             out
         }
-        TreeTarget::Menu((top, path)) => {
-            // A right-click menu draws one level of submenus.
-            let shortcut = ctx.cui.menu(top).is_none() && ctx.cui.shortcut_menu(top).is_some();
-            let mut out = vec![item!(dialog "add-tool", add_tool())];
-            if !shortcut || path.is_empty() {
-                out.push(item!(dialog "add-submenu", title_dialog(TitleFor::Submenu)));
-            }
-            out.push(item!("add-separator", Msg::AppendMenuSeparator));
-            if path.is_empty() {
-                let shipped = ctx.main.menu(top).is_some() || ctx.main.shortcut_menu(top).is_some();
-                let edited = (ctx.user.menu(top).is_some()
-                    || ctx.user.shortcut_menu(top).is_some())
-                    && shipped;
-                out.push(Item::Separator);
-                out.push(item!("duplicate", Msg::Duplicate));
-                out.push(item!("revert", Msg::Revert).enabled(edited));
-                let (what, below) = if shortcut {
-                    let below = ctx.below_user.shortcut_menu(top).is_some();
-                    (What::ShortcutMenu(top.clone()), below)
-                } else {
-                    let below = ctx.below_user.menu(top).is_some();
-                    (What::Menu(top.clone()), below)
-                };
-                out.push(to_partial(ctx, what, top, !below));
-                out.push(item!("delete", Msg::Delete));
-            } else {
-                let entry = crate::ui::cui::edit::menu_entry(ctx.cui, &(top.clone(), path.clone()));
-                let runs = matches!(entry, Some(crate::ui::cui::MenuItem::Item(_)));
-                edits(&mut out, replace_command(runs));
-            }
-            out
-        }
+        TreeTarget::Menu((top, path)) => menu_row_items(ctx, top, path),
         TreeTarget::RibbonTab(_)
         | TreeTarget::RibbonTabPanel(..)
         | TreeTarget::RibbonPanel(_)

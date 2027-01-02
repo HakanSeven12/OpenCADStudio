@@ -24,23 +24,8 @@ impl OpenCADStudio {
                 return self.stop_tds_import(state);
             }
         }
-        // The multileader style window's ✕ closes its topmost face.
-        if self.active_modal == Some(crate::app::ModalKind::MLeaderStyle)
-            && self.mleader_style_close_face()
-        {
-            return Task::none();
-        }
-        if self.active_modal == Some(crate::app::ModalKind::DimStyle)
-            && self.dim_style_close_face()
-        {
-            return Task::none();
-        }
-        if self.active_modal == Some(crate::app::ModalKind::TextStyle)
-            && self.style_manager.style_parent_stage.is_none()
-        {
-            if let Some(task) = self.close_text_style_card() {
-                return task;
-            }
+        if let Some(task) = self.close_style_face() {
+            return task;
         }
         // EXTENDGRADE's plan preview goes with its panel.
         if self.active_modal == Some(crate::app::ModalKind::ExtendGrade) {
@@ -166,6 +151,28 @@ impl OpenCADStudio {
         } else {
             Task::none()
         }
+    }
+
+    /// The ✕ of a style window with a face of its own on top: that closes,
+    /// and the window stays. `None` when there is none.
+    fn close_style_face(&mut self) -> Option<Task<Message>> {
+        // The multileader style window's ✕ closes its topmost face.
+        if self.active_modal == Some(crate::app::ModalKind::MLeaderStyle)
+            && self.mleader_style_close_face()
+        {
+            return Some(Task::none());
+        }
+        if self.active_modal == Some(crate::app::ModalKind::DimStyle)
+            && self.dim_style_close_face()
+        {
+            return Some(Task::none());
+        }
+        if self.active_modal == Some(crate::app::ModalKind::TextStyle)
+            && self.style_manager.style_parent_stage.is_none()
+        {
+            return self.close_text_style_card();
+        }
+        None
     }
 
     /// The text style window's ✕ closes a card first, and asks

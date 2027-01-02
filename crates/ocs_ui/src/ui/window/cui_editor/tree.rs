@@ -629,33 +629,7 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                 }
             }
             // The Quick Access Toolbar and the ribbon: the main group's.
-            Node::Qat if group.is_none() => {
-                let items = ctx
-                    .cui
-                    .qat
-                    .as_ref()
-                    .map(|q| q.items.as_slice())
-                    .unwrap_or_default();
-                for (index, item) in items.iter().enumerate() {
-                    let label = item_label(ctx.cui, item);
-                    if !fits(&needle, &label) {
-                        continue;
-                    }
-                    rows.push(drop_target(
-                        ctx,
-                        ctx.row(label)
-                            .depth(ctx.indent(2))
-                            .caret_room()
-                            .icon(item_icon(ctx.cui, item))
-                            .selected(ctx.state.qat_item == Some(index))
-                            .active(ctx.active)
-                            .on_press(msg(Msg::SelectQat(index)))
-                            .menu(ctx.row_menu(TreeTarget::QatItem(index)))
-                            .view(),
-                        TreeTarget::QatItem(index),
-                    ));
-                }
-            }
+            Node::Qat if group.is_none() => qat_rows(ctx, rows),
             Node::Workspaces => super::workspaces::tree_rows(ctx, group, rows),
             Node::ShortcutMenus => shortcut_rows(ctx, group, rows),
             Node::RibbonTabs | Node::RibbonPanels => {
@@ -667,6 +641,36 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
             }
             Node::Qat => {}
         }
+    }
+}
+
+/// The entries of the Quick Access Toolbar.
+fn qat_rows<'a>(ctx: &Ctx<'a>, rows: &mut Vec<Element<'a, Message>>) {
+    let needle = needle(ctx);
+    let items = ctx
+        .cui
+        .qat
+        .as_ref()
+        .map(|q| q.items.as_slice())
+        .unwrap_or_default();
+    for (index, item) in items.iter().enumerate() {
+        let label = item_label(ctx.cui, item);
+        if !fits(&needle, &label) {
+            continue;
+        }
+        rows.push(drop_target(
+            ctx,
+            ctx.row(label)
+                .depth(ctx.indent(2))
+                .caret_room()
+                .icon(item_icon(ctx.cui, item))
+                .selected(ctx.state.qat_item == Some(index))
+                .active(ctx.active)
+                .on_press(msg(Msg::SelectQat(index)))
+                .menu(ctx.row_menu(TreeTarget::QatItem(index)))
+                .view(),
+            TreeTarget::QatItem(index),
+        ));
     }
 }
 

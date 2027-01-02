@@ -25,6 +25,8 @@ pub struct View {
     pub trust: Trust,
     /// Added in the window by the user: allowed once applied.
     pub own: BTreeSet<String>,
+    /// Taken off a list in the window: not allowed any more once applied.
+    pub gone: BTreeSet<String>,
     /// Those in effect and switched on.
     pub applied: BTreeSet<Source>,
     /// Commands of LISP files that OCS has one of too.

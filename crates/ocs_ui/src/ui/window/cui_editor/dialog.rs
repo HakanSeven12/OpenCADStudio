@@ -502,6 +502,11 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             )
         }
     };
+    over_window(ctx, popover)
+}
+
+/// `popover` in the middle of the window, or where its head was dragged.
+fn over_window<'a>(ctx: &Ctx<'a>, popover: Element<'a, Message>) -> Element<'a, Message> {
     // Over the window, which a press outside the dialog does not reach,
     // nor the pointer: the rows under the dialog do not light up as it
     // moves over the dialog's own.

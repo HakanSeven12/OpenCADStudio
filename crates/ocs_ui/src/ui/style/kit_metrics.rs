@@ -20,6 +20,10 @@ pub fn line() -> f32 {
     crate::ui::icons::hairline()
 }
 
+/// How far the line under a menu row's letter is below the middle of the
+/// row, as a part of the text size: just under the baseline.
+pub const UNDERLINE_BELOW: f32 = 0.45;
+
 /// A dashed outline's dashes and the gaps between them (a drop spot).
 pub const DASH: f32 = 4.0;
 pub const DASH_GAP: f32 = 3.0;

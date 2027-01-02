@@ -1,25 +1,25 @@
 //! Editable keyboard shortcut table shared by the CUI dialog and key events.
 
 use super::{Message, OpenCADStudio};
-use crate::ui::command_line::CommandHistoryMsg;
-use crate::ui::command_line::CommandLineMsg;
-use crate::ui::messages::ClipboardMsg;
-use crate::ui::messages::HistoryMsg;
-use crate::ui::messages::LayoutMsg;
-use crate::ui::messages::MTextMsg;
-use crate::ui::messages::SelectionEditMsg;
-use crate::ui::messages::SpaceMouseMsg;
-use crate::ui::messages::SpaceMsg;
-use crate::ui::messages::StatusBarMsg;
-use crate::ui::messages::TabMsg;
-use crate::ui::messages::ViewCubeMsg;
-#[cfg(test)]
-use crate::ui::window::shortcuts::ShortcutMsg;
 use iced::Task;
 use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use crate::ui::window::shortcuts::ShortcutMsg;
+use crate::ui::command_line::CommandHistoryMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::messages::SpaceMouseMsg;
+use crate::ui::messages::LayoutMsg;
+use crate::ui::messages::ViewCubeMsg;
+use crate::ui::messages::TabMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::command_line::CommandLineMsg;
+use crate::ui::messages::ClipboardMsg;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::SpaceMsg;
+use crate::ui::messages::SelectionEditMsg;
 
 /// True when the live `SPACE` binding resolves to something other than
 /// `COMMANDSPACE`. The view's key-dispatch closure must stay a non-capturing fn
@@ -45,6 +45,7 @@ pub(crate) fn space_rebound_off_commandspace(bindings: &FxHashMap<String, String
 pub(super) use ocs_prefs::shortcuts::ACCEL;
 
 pub(super) use ocs_prefs::shortcuts::default_bindings;
+
 
 /// Split one leading CSV field off `text`: either a quoted field (with `""`
 /// as an escaped quote) or a bare one running to the next comma. Returns the
@@ -264,8 +265,9 @@ pub(crate) fn cui_key_text(key: &str) -> Option<String> {
             .to_string(),
         );
     }
-    let function_key =
-        last.len() > 1 && last.starts_with('F') && last[1..].chars().all(|c| c.is_ascii_digit());
+    let function_key = last.len() > 1
+        && last.starts_with('F')
+        && last[1..].chars().all(|c| c.is_ascii_digit());
     out.push(match *last {
         "DELETE" => "Del".to_string(),
         key if key.chars().count() == 1 || function_key => key.to_string(),
@@ -659,10 +661,7 @@ impl OpenCADStudio {
     /// instead of the object on top.
     pub(in crate::app) fn cycle_selection_highlight(&mut self, forward: bool) {
         let i = self.active_tab;
-        let Some((id, point)) = self
-            .status_ui
-            .cycle_point
-            .filter(|(id, _)| *id == self.tabs[i].id)
+        let Some((id, point)) = self.status_ui.cycle_point.filter(|(id, _)| *id == self.tabs[i].id)
         else {
             return;
         };
@@ -670,9 +669,7 @@ impl OpenCADStudio {
         if steps.is_empty() {
             return;
         }
-        let key = |vertex: Option<crate::app::CycleVertex>| {
-            vertex.map(|vertex| (vertex.grip_id, vertex.part.is_some()))
-        };
+        let key = |vertex: Option<crate::app::CycleVertex>| vertex.map(|vertex| (vertex.grip_id, vertex.part.is_some()));
         let lit = self.selection_ui.lit_cycle.and_then(|lit| {
             steps.iter().position(|(handle, vertex)| {
                 *handle == lit.handle && key(*vertex) == key(lit.vertex)
@@ -682,8 +679,7 @@ impl OpenCADStudio {
         // moves on to the second step, or back to the last. With no object
         // under the cursor the first vertex is still to be lit.
         let last = steps.len() - 1;
-        let vertex_first = self.status_ui.cycle_hits.is_empty()
-            && steps[0].1.is_none_or(|step| step.part.is_none());
+        let vertex_first = self.status_ui.cycle_hits.is_empty() && steps[0].1.is_none_or(|step| step.part.is_none());
         let next = match (lit, forward) {
             (Some(at), true) => (at + 1) % steps.len(),
             (Some(at), false) => at.checked_sub(1).unwrap_or(last),
@@ -853,10 +849,8 @@ impl OpenCADStudio {
         let editor = &self.shortcut_editor;
         let shipped = default_bindings()
             .into_iter()
-            .filter(|(key, _)| {
-                editor.shortcut_bindings.get(key) != editor.cui_bindings.get(key)
-                    || !editor.shortcut_bindings.contains_key(key)
-            })
+            .filter(|(key, _)| editor.shortcut_bindings.get(key) != editor.cui_bindings.get(key)
+                || !editor.shortcut_bindings.contains_key(key))
             .collect();
         let have = editor
             .shortcut_bindings
@@ -911,8 +905,7 @@ impl OpenCADStudio {
                 .collect();
             keys.sort();
             accelerators.retain(|a| !a.command.eq_ignore_ascii_case(&id));
-            let mut shipped: Vec<String> =
-                below.keys_of(&id).iter().map(|k| k.to_string()).collect();
+            let mut shipped: Vec<String> = below.keys_of(&id).iter().map(|k| k.to_string()).collect();
             shipped.sort();
             // As the files below have them: nothing of the user's own.
             if keys == shipped {
@@ -1004,25 +997,17 @@ impl OpenCADStudio {
                 continue;
             };
             // One the user's own file gives stays.
-            if self
-                .cui
-                .user()
-                .accelerators
-                .iter()
-                .any(|a| same_key(&a.key, &text))
-            {
+            if self.cui.user().accelerators.iter().any(|a| same_key(&a.key, &text)) {
                 continue;
             }
             let Some(id) = by_action.get(action) else {
                 continue;
             };
             keep_keys_below(&mut accelerators, below, id);
-            accelerators
-                .retain(|a| !(a.command.eq_ignore_ascii_case(id) && same_key(&a.key, &text)));
-            if !accelerators
-                .iter()
-                .any(|a| a.command.eq_ignore_ascii_case(id))
-            {
+            accelerators.retain(|a| {
+                !(a.command.eq_ignore_ascii_case(id) && same_key(&a.key, &text))
+            });
+            if !accelerators.iter().any(|a| a.command.eq_ignore_ascii_case(id)) {
                 accelerators.push(crate::ui::cui::Accelerator {
                     key: String::new(),
                     command: id.clone(),
@@ -1066,8 +1051,7 @@ impl OpenCADStudio {
             .map(|vp| vp.handle)
             .collect();
         let next = match scene
-            .session
-            .active_viewport
+            .session.active_viewport
             .and_then(|h| viewports.iter().position(|v| *v == h))
         {
             Some(index) => viewports.get((index + 1) % viewports.len()),
@@ -1195,9 +1179,7 @@ impl OpenCADStudio {
                 return Task::none();
             }
             // Not by way of the command: that would end the one running.
-            "QPTOGGLE" | "QUICKPROPERTIES" => {
-                Message::StatusBar(StatusBarMsg::ToggleQuickProperties)
-            }
+            "QPTOGGLE" | "QUICKPROPERTIES" => Message::StatusBar(StatusBarMsg::ToggleQuickProperties),
             "TOGGLEGROUPS" => {
                 let header = &mut self.tabs[self.active_tab].scene.session.document.header;
                 header.pick_style ^= 1;
@@ -1317,10 +1299,7 @@ mod cui_key_tests {
     #[test]
     fn keys_read_as_the_file_writes_them() {
         use super::{cui_key_text, table_key};
-        assert_eq!(
-            cui_key_text("CTRL+SHIFT+K").as_deref(),
-            Some("Ctrl+Shift+K")
-        );
+        assert_eq!(cui_key_text("CTRL+SHIFT+K").as_deref(), Some("Ctrl+Shift+K"));
         assert_eq!(cui_key_text("F11").as_deref(), Some("F11"));
         assert_eq!(cui_key_text("CTRL+DELETE").as_deref(), Some("Ctrl+Del"));
         assert_eq!(cui_key_text("CMD+K"), None);
@@ -1437,21 +1416,12 @@ mod cui_key_tests {
             ["CTRL+S", "DELETE", "F3", "F8", "CTRL+Z"]
                 .map(|key| app.shortcut_editor.shortcut_bindings[key].clone())
         };
-        app.shortcut_editor
-            .shortcut_bindings
-            .insert("F8".into(), "GRID".into());
+        app.shortcut_editor.shortcut_bindings.insert("F8".into(), "GRID".into());
         let before = bound(&app);
         // OCS's own Save and Undo have Cmd on macOS: the Ctrl keys run the
         // customization file's there.
-        let (save, undo) = if super::ACCEL == "CTRL" {
-            ("SAVE", "UNDO")
-        } else {
-            ("QSAVE", "U")
-        };
-        assert_eq!(
-            before,
-            [save, "DELETESELECTED", "TOGGLEOSNAP", "GRID", undo]
-        );
+        let (save, undo) = if super::ACCEL == "CTRL" { ("SAVE", "UNDO") } else { ("QSAVE", "U") };
+        assert_eq!(before, [save, "DELETESELECTED", "TOGGLEOSNAP", "GRID", undo]);
         app.cui.set_user(user);
         app.cui_changed();
         let given = ["CIRCLE", "CIRCLE", "CIRCLE", "GRID", undo];
@@ -1483,9 +1453,7 @@ mod cui_key_tests {
             let picked = |app: &mut OpenCADStudio| {
                 let i = app.active_tab;
                 app.tabs[i].scene.session.deselect_all();
-                let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(
-                    all.clone(),
-                )));
+                let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(all.clone())));
                 app.tabs[i].scene.session.selection_set.selected.len()
             };
             assert_eq!(picked(&mut app), 1);
@@ -1502,9 +1470,7 @@ mod cui_key_tests {
             }
             assert_eq!(picked(&mut app), 0);
             app.open_cui_keys_page();
-            let _ = app.update(crate::app::Message::Shortcut(
-                ShortcutMsg::EditorResetConfirm,
-            ));
+            let _ = app.update(crate::app::Message::Shortcut(ShortcutMsg::EditorResetConfirm));
             let _ = app.update_cui_editor(Msg::Ok);
             assert_eq!(picked(&mut app), 1, "taken out: {taken_out}");
             app.apply_config(app.current_config());
@@ -1512,10 +1478,7 @@ mod cui_key_tests {
             app.cui_changed();
             assert_eq!(picked(&mut app), 1, "restarted, taken out: {taken_out}");
             for key in super::default_bindings().keys() {
-                assert!(
-                    app.shortcut_editor.shortcut_bindings.contains_key(key),
-                    "{key}"
-                );
+                assert!(app.shortcut_editor.shortcut_bindings.contains_key(key), "{key}");
             }
         }
         let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
@@ -1540,17 +1503,7 @@ mod cui_key_tests {
         ]));
         let keys = |app: &OpenCADStudio| {
             let bound = |key: &str| app.shortcut_editor.shortcut_bindings.get(key).cloned();
-            [
-                "CTRL+C",
-                "CTRL+V",
-                "F1",
-                "CTRL+SHIFT+P",
-                "CTRL+L",
-                "CTRL+J",
-                "CTRL+K",
-                "CTRL+H",
-            ]
-            .map(bound)
+            ["CTRL+C", "CTRL+V", "F1", "CTRL+SHIFT+P", "CTRL+L", "CTRL+J", "CTRL+K", "CTRL+H"].map(bound)
         };
         let all = keys(&app);
         assert!(all[..6].iter().all(Option::is_some), "{all:?}");
@@ -1587,9 +1540,7 @@ mod cui_key_tests {
         // two keys that were still in the settings.
         let mut before = saved;
         before.known_defaults = super::default_bindings().into_keys().collect();
-        before
-            .bindings
-            .insert("CTRL+SHIFT+P".into(), "QPTOGGLE".into());
+        before.bindings.insert("CTRL+SHIFT+P".into(), "QPTOGGLE".into());
         start(&mut app, earlier(before.clone()));
         assert_eq!(keys(&app), all);
 
@@ -1657,10 +1608,7 @@ mod cui_key_tests {
                 .map(|key| app.shortcut_editor.shortcut_bindings.get(key).cloned())
         };
         let circle = Some("CIRCLE".to_string());
-        assert_eq!(
-            apply(with("KEYEDTWO")),
-            [Some("KEYEDTWO".into()), circle.clone()]
-        );
+        assert_eq!(apply(with("KEYEDTWO")), [Some("KEYEDTWO".into()), circle.clone()]);
         assert_eq!(apply(CuiFile::default()), [None, circle]);
         let _ = crate::ui::cui::store::save_user(&CuiFile::default());
     }
@@ -1691,9 +1639,7 @@ mod tests {
             let i = app.active_tab;
             app.tabs[i].scene.session.deselect_all();
             app.command_line.input = typed.into();
-            let _ = app.update(Message::CommandLine(CommandLineMsg::ChordResolved(
-                all.clone(),
-            )));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::ChordResolved(all.clone())));
             app.tabs[i].scene.session.selection_set.selected.len()
         };
         assert_eq!(selected(""), 1);
@@ -1754,10 +1700,7 @@ mod tests {
 
         let dyn_before = app.prefs.dyn_input;
         let _ = app.run_shortcut("F12");
-        assert_eq!(
-            app.prefs.dyn_input, !dyn_before,
-            "bare F12 toggles dynamic input"
-        );
+        assert_eq!(app.prefs.dyn_input, !dyn_before, "bare F12 toggles dynamic input");
         assert!(!app.prefs.quad, "bare F12 must not touch the quad");
 
         let _ = app.run_shortcut("SHIFT+F12");
@@ -1780,11 +1723,7 @@ mod tests {
             .into_iter()
             .filter(|(key, _)| key != "F1")
         {
-            assert_eq!(
-                app.shortcut_editor.shortcut_bindings.get(&key),
-                Some(&action),
-                "{key}"
-            );
+            assert_eq!(app.shortcut_editor.shortcut_bindings.get(&key), Some(&action), "{key}");
         }
     }
 
@@ -1814,9 +1753,7 @@ mod tests {
         let start = app.active_tab;
         let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+TAB".into())));
         assert_eq!(app.active_tab, (start + 1) % count);
-        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(
-            "CTRL+SHIFT+TAB".into(),
-        )));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+SHIFT+TAB".into())));
         assert_eq!(app.active_tab, start);
         // A configuration saved before the binding existed.
         app.shortcut_editor.shortcut_bindings.remove("CTRL+TAB");
@@ -1850,9 +1787,7 @@ mod tests {
     }
 
     fn press(app: &mut OpenCADStudio, key: &str) {
-        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(format!(
-            "{ACCEL}+{key}"
-        ))));
+        let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(format!("{ACCEL}+{key}"))));
     }
 
     /// Ctrl+PgDn and Ctrl+PgUp (Cmd on macOS) move to the next and the
@@ -1924,11 +1859,10 @@ mod tests {
         );
         let reference = app.tabs[i]
             .scene
-            .session
-            .document
-            .add_entity(document::EntityType::Insert(Box::new(
-                document::entities::Insert::new("KEYS", document::types::Vector3::ZERO),
-            )))
+            .session.document
+            .add_entity(document::EntityType::Insert(
+                Box::new(document::entities::Insert::new("KEYS", document::types::Vector3::ZERO)),
+            ))
             .unwrap();
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
         assert!(app.tabs[i].active_block_edit.is_some());

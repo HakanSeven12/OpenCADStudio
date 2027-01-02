@@ -59,6 +59,14 @@ pub enum Msg {
     /// The LISP files of the customization files were read, and the list of
     /// those APPLOAD loads.
     LispRead(Vec<(lisp::Source, lisp::Read)>, Vec<String>),
+    /// The LISP files of the partial file of this group were copied beside
+    /// this path, where it is saved now; then what follows.
+    LispCopied(
+        String,
+        String,
+        crate::ui::window::cui_editor::Then,
+        Vec<lisp::Copied>,
+    ),
     /// Load the LISP files that were asked about, or not.
     LispAnswer(bool),
     /// Something in the Customize window.

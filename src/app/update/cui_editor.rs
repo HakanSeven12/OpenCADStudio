@@ -16,6 +16,7 @@ use crate::ui::window::cui_editor::workspaces::WsEdit;
 use crate::ui::window::cui_editor::{
     Dialog, Draft, Drag, LoadedFile, Msg, Node, Then, TitleFor, ToolDraft, ToolField, TreeTarget,
 };
+use crate::ui::window::shortcuts::ShortcutMsg;
 
 /// Tool image's grid scrolled to its picked icon, once drawn.
 pub(super) fn reveal_picked_icon() -> Task<Message> {
@@ -503,6 +504,7 @@ impl OpenCADStudio {
 
     /// Close the window; edits not applied are dropped.
     fn close_cui_editor(&mut self) -> Task<Message> {
+        self.stop_key_capture();
         // It opens on the same page next time.
         if let Some(state) = self.cui_editor.take() {
             let page = state.node.key();
@@ -512,6 +514,13 @@ impl OpenCADStudio {
             }
         }
         self.update(Message::CloseModal)
+    }
+
+    /// The Keyboard shortcuts page waits for a key no longer: it is left.
+    fn stop_key_capture(&mut self) {
+        if self.shortcut_editor.capturing() {
+            self.shortcut_editor.update(ShortcutMsg::CaptureCancel);
+        }
     }
 
     /// The picked toolbar and item.
@@ -599,30 +608,44 @@ impl OpenCADStudio {
         }
     }
 
+    /// Another page or row picked shows another preview: it starts at its
+    /// left end, without the left fade (a preview that fits reports no
+    /// scroll, so the old offset would keep it).
+    fn cui_shown(&self) -> Option<impl PartialEq> {
+        self.cui_editor.as_ref().map(|state| {
+            let ribbon = match &state.ribbon_pick {
+                // A panel on a tab, a part of a panel: the same preview.
+                Some(TreeTarget::RibbonTabPanel(alias, _)) => {
+                    Some(TreeTarget::RibbonTab(alias.clone()))
+                }
+                Some(TreeTarget::PanelPart(alias, _)) => {
+                    Some(TreeTarget::RibbonPanel(alias.clone()))
+                }
+                other => other.clone(),
+            };
+            (state.node, ribbon, state.toolbar.clone())
+        })
+    }
+
+    /// What the search above the tree looks for: the parts of the page.
+    fn cui_part(&self) -> Option<impl PartialEq> {
+        self.cui_editor.as_ref().map(|state| {
+            (
+                state.toolbar.clone(),
+                state.menu.clone(),
+                state.qat_item,
+                (state.ws_pick.clone(), state.mouse_pick.clone()),
+                (state.ribbon_pick.clone(), state.lisp_pick.clone()),
+            )
+        })
+    }
+
     pub(in crate::app) fn update_cui_editor(&mut self, msg: Msg) -> Task<Message> {
         // Every click ends with one: with nothing held it changes nothing.
         let held = self.cui_editor.as_ref().is_some_and(|s| s.drag.is_some());
         if matches!(msg, Msg::DragEnd) && !held {
             return Task::none();
         }
-        // Another page or row picked shows another preview: it starts at its
-        // left end, without the left fade (a preview that fits reports no
-        // scroll, so the old offset would keep it).
-        let shown = |app: &Self| {
-            app.cui_editor.as_ref().map(|state| {
-                let ribbon = match &state.ribbon_pick {
-                    // A panel on a tab, a part of a panel: the same preview.
-                    Some(TreeTarget::RibbonTabPanel(alias, _)) => {
-                        Some(TreeTarget::RibbonTab(alias.clone()))
-                    }
-                    Some(TreeTarget::PanelPart(alias, _)) => {
-                        Some(TreeTarget::RibbonPanel(alias.clone()))
-                    }
-                    other => other.clone(),
-                };
-                (state.node, ribbon, state.toolbar.clone())
-            })
-        };
         // The row picked in the tree.
         let picked = |app: &Self| {
             app.cui_editor.as_ref().map(|state| {
@@ -641,28 +664,20 @@ impl OpenCADStudio {
         };
         // What the right column lists.
         let listed = |app: &Self| app.cui_editor.as_ref().map(|state| pick::column_of(state));
-        // What the search above the tree looks for: the parts of the page.
-        let part = |app: &Self| {
-            app.cui_editor.as_ref().map(|state| {
-                (
-                    state.toolbar.clone(),
-                    state.menu.clone(),
-                    state.qat_item,
-                    (state.ws_pick.clone(), state.mouse_pick.clone()),
-                    (state.ribbon_pick.clone(), state.lisp_pick.clone()),
-                )
-            })
-        };
-        let before_part = part(self);
+        let before_part = self.cui_part();
         let before_tab = self.cui_editor.as_ref().map(|s| s.node.tab());
         // A right-click picks a row in view, another page keeps its search.
         let keeps_search = matches!(msg, Msg::TreeMenu(_) | Msg::MoreMenu(..) | Msg::Tab(_));
         let reveals = matches!(msg, Msg::Reveal(_) | Msg::OpenTabPanel(..) | Msg::BackToTab);
-        let before = shown(self);
+        let before = self.cui_shown();
         let before_list = listed(self);
         let before_pick = picked(self);
         let next = self.row_after_delete(&msg);
         let mut task = self.update_cui_editor_msg(msg);
+        let node = self.cui_editor.as_ref().map(|s| s.node);
+        if node.is_some_and(|node| node != Node::Keyboard) {
+            self.stop_key_capture();
+        }
         // The picked row was deleted: on with the next, which may be picked
         // by the same place.
         let next = next.filter(|_| picked(self) != before_pick);
@@ -715,7 +730,7 @@ impl OpenCADStudio {
             // The same list: to what the row picked now stands for.
             task = Task::batch([task, self.with_cui_draft(Self::reveal_item)]);
         }
-        if !pressed && !deleted && !keeps_search && part(self) != before_part {
+        if !pressed && !deleted && !keeps_search && self.cui_part() != before_part {
             if let Some(state) = self.cui_editor.as_mut() {
                 let tab = state.node.tab();
                 if state.tree_searching() && (reveals || before_tab == Some(tab)) {
@@ -740,7 +755,7 @@ impl OpenCADStudio {
             PREVIEW_ID,
             crate::ui::style::kit_metrics::CUI_FADE_W,
         );
-        if shown(self) == before {
+        if self.cui_shown() == before {
             return if moved {
                 Task::batch([task, picked])
             } else {

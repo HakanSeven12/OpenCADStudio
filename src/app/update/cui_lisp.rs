@@ -13,7 +13,7 @@ use crate::ui::cui::merge::Revision;
 use crate::ui::cui::store;
 use crate::ui::message::Message;
 use crate::ui::window::cui_editor::lisp::{self as page, LispEdit, View};
-use crate::ui::window::cui_editor::{Dialog, Msg};
+use crate::ui::window::cui_editor::{Dialog, Msg, Then};
 
 /// The plugin that runs LISP, and the command that has it look at the list
 /// of files again. It says nothing on the command line.
@@ -33,10 +33,13 @@ pub(crate) struct LispState {
     wanted: Vec<(Source, Option<PathBuf>)>,
     /// Asked about in this session, whatever the answer was: path and print.
     asked: BTreeSet<(String, String)>,
-    /// Some file may have to be asked about.
+    /// Some file has to be asked about.
     due: bool,
     /// The list for the plugin as written last.
     written: Option<Option<String>>,
+    /// As if the plugin is loaded and on.
+    #[cfg(test)]
+    pub plugin_on: bool,
 }
 
 /// The LISP files APPLOAD loads in every drawing, as its list has them.
@@ -46,7 +49,12 @@ fn startup_files() -> Vec<String> {
         #[serde(default)]
         files: Vec<String>,
     }
-    crate::config::config_dir()
+    #[cfg(not(target_arch = "wasm32"))]
+    let config = crate::config::config_dir();
+    // The browser has no folders.
+    #[cfg(target_arch = "wasm32")]
+    let config: Option<PathBuf> = None;
+    config
         .map(|dir| {
             dir.join("plugins")
                 .join(PLUGIN)
@@ -73,6 +81,10 @@ pub(in crate::app) fn with_found_paths(files: &mut [LispFile], folder: Option<&P
 impl OpenCADStudio {
     /// Whether the plugin that runs LISP is loaded and on.
     pub(in crate::app) fn lisp_plugin_on(&self) -> bool {
+        #[cfg(test)]
+        if self.cui_lisp.plugin_on {
+            return true;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let loaded = crate::plugin::external::loaded_ids();
@@ -161,6 +173,7 @@ impl OpenCADStudio {
             read,
             trust,
             own,
+            gone,
             applied,
             ours,
             boxes,
@@ -189,12 +202,30 @@ impl OpenCADStudio {
             trust.always(path);
             own.remove(path);
         }
+        // What they took off a list, and no list names now, is asked about
+        // when it comes back.
+        let listed: BTreeSet<String> = std::iter::once(&self.cui)
+            .chain(draft)
+            .flat_map(lisp::sources)
+            .filter_map(|(source, ..)| read.get(&source)?.path.clone())
+            .collect();
+        let mut forgotten = false;
+        let asked = &mut self.cui_lisp.asked;
+        gone.retain(|path| {
+            let stays = listed.contains(path);
+            if !stays {
+                forgotten |= trust.forget(path);
+                asked.retain(|(of, _)| of != path);
+            }
+            stays
+        });
         if editor.is_none() {
             own.clear();
+            gone.clear();
         }
         let list = lisp::load_list(&self.cui, read, trust);
-        self.cui_lisp.due = true;
-        if !taken.is_empty() {
+        self.cui_lisp.due = !self.lisp_to_ask().is_empty();
+        if !taken.is_empty() || forgotten {
             self.keep_lisp_trust();
         }
         if self.cui_lisp.written.as_ref() == Some(&list) {
@@ -230,6 +261,36 @@ impl OpenCADStudio {
         }
     }
 
+    /// The LISP files of the next customization file with ones that may not
+    /// run yet and were not asked about.
+    fn lisp_to_ask(&self) -> Vec<page::Asked> {
+        let draft = self.cui_editor.as_ref().and_then(|s| s.draft.as_ref());
+        let lisp = &self.cui_lisp;
+        let mut asking = Vec::new();
+        for cui in std::iter::once(&self.cui).chain(draft.map(|d| &d.cui)) {
+            for (source, load, _) in lisp::sources(cui) {
+                if !load || lisp.view.allows(&source) {
+                    continue;
+                }
+                let Some(file) = lisp.view.asked(&source) else {
+                    continue;
+                };
+                let known = asking.contains(&file)
+                    || lisp
+                        .asked
+                        .contains(&(file.path.clone(), file.print.clone()));
+                // One customization file at a time.
+                let same = asking
+                    .first()
+                    .is_none_or(|first: &page::Asked| first.source.group == source.group);
+                if !known && same {
+                    asking.push(file);
+                }
+            }
+        }
+        asking
+    }
+
     /// Opens the question about the next customization file with LISP files
     /// that may not run yet, once no other question is open.
     fn ask_about_cui_lisp(&mut self) {
@@ -257,30 +318,7 @@ impl OpenCADStudio {
         if !here && (self.active_modal.is_some() || self.file_jobs.opening.is_some()) {
             return;
         }
-        let draft = self.cui_editor.as_ref().and_then(|s| s.draft.as_ref());
-        let lisp = &self.cui_lisp;
-        let mut asking = Vec::new();
-        for cui in std::iter::once(&self.cui).chain(draft.map(|d| &d.cui)) {
-            for (source, load, _) in lisp::sources(cui) {
-                if !load || lisp.view.allows(&source) {
-                    continue;
-                }
-                let Some(file) = lisp.view.asked(&source) else {
-                    continue;
-                };
-                let known = asking.contains(&file)
-                    || lisp
-                        .asked
-                        .contains(&(file.path.clone(), file.print.clone()));
-                // One customization file at a time.
-                let same = asking
-                    .first()
-                    .is_none_or(|first: &page::Asked| first.source.group == source.group);
-                if !known && same {
-                    asking.push(file);
-                }
-            }
-        }
+        let asking = self.lisp_to_ask();
         if asking.is_empty() {
             self.cui_lisp.due = false;
             return;
@@ -322,10 +360,11 @@ impl OpenCADStudio {
             }
             self.cui_lisp.asked.insert((file.path, file.print));
         }
-        self.cui_lisp.due = true;
         if load {
             self.keep_lisp_trust();
             self.settle_cui_lisp();
+        } else {
+            self.cui_lisp.due = !self.lisp_to_ask().is_empty();
         }
     }
 
@@ -372,6 +411,8 @@ impl OpenCADStudio {
                 });
             }
             LispEdit::Remove(source) => {
+                let path = self.cui_lisp.view.path(&source).map(str::to_string);
+                self.cui_lisp.view.gone.extend(path);
                 self.edit_lisp_list(&source, |list, path| list.retain(|file| !file.is(path)));
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.lisp_pick = None;
@@ -441,56 +482,104 @@ impl OpenCADStudio {
             .collect()
     }
 
-    /// Copy the LISP files `sources` beside the partial file at `path`. A
-    /// file there with the same name and other contents stays, and is named
-    /// on the command line. A copy may run when the file it is of may.
-    pub(in crate::app) fn copy_lisp_beside(&mut self, sources: &[Source], path: &str) {
-        let cui = Path::new(path);
-        let Some(folder) = cui.parent() else {
-            return;
-        };
-        let mut allowed = false;
-        for source in sources {
-            let Some(from) = self.cui_lisp.view.path(source).map(str::to_string) else {
-                continue;
-            };
+    /// The LISP files `sources` of the partial file of `group` go along to
+    /// `path` as copies beside it, made off the UI thread, or (`copy` off)
+    /// by their paths. Then that file is saved there.
+    pub(in crate::app) fn save_with_lisp(
+        &mut self,
+        group: String,
+        path: String,
+        then: Then,
+        sources: &[Source],
+        copy: bool,
+    ) -> Task<Message> {
+        let cui = Path::new(&path);
+        let found = sources.iter().filter_map(|source| {
+            let from = self.cui_lisp.view.path(source)?.to_string();
             let to = match &source.listed {
-                Listed::File(_) => folder.join(lisp::name_of(&from)),
+                Listed::File(_) => cui.with_file_name(lisp::name_of(&from)),
                 // It goes by the name of the customization file.
                 Listed::Mnl(_) => cui.with_extension("mnl"),
             };
-            let copied = std::fs::read(&from).and_then(|bytes| {
-                match std::fs::read(&to) {
-                    Ok(there) if there == bytes => {}
-                    Ok(_) => return Err(std::io::ErrorKind::AlreadyExists.into()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        std::fs::write(&to, &bytes)?;
-                    }
-                    Err(e) => return Err(e),
-                }
-                Ok(crate::ui::cui::merge::print_of(&bytes))
-            });
-            let to = to.display().to_string();
-            match copied {
+            Some((source.clone(), from, to))
+        });
+        let found: Vec<(Source, String, PathBuf)> = found.collect();
+        if !copy {
+            let left = found.into_iter().map(|(source, from, _)| (source, from));
+            self.list_lisp_by_path(&group, &left.collect::<Vec<_>>());
+            return self.write_partial_file(&group, &path, then);
+        }
+        super::background_task(
+            "CUI",
+            move || {
+                let copied = found.into_iter().map(|(source, from, to)| lisp::Copied {
+                    print: lisp::copy(&from, &to),
+                    source,
+                    from,
+                    to,
+                });
+                copied.collect::<Vec<_>>()
+            },
+            move |copied| Message::Cui(crate::ui::cui::Msg::LispCopied(group, path, then, copied)),
+        )
+    }
+
+    /// The LISP files of the partial file of `group` were copied beside
+    /// `path`: it is saved there. A copy may run when the file it is of may;
+    /// one that was not made is named on the command line, and its file
+    /// listed by its path.
+    pub(in crate::app) fn finish_lisp_copy(
+        &mut self,
+        group: &str,
+        path: &str,
+        then: Then,
+        copied: Vec<lisp::Copied>,
+    ) -> Task<Message> {
+        let mut allowed = false;
+        let mut left = Vec::new();
+        for file in copied {
+            let to = file.to.display().to_string();
+            match file.print {
                 Ok(print) => {
                     let trust = &mut self.cui_lisp.view.trust;
-                    if trust.allows(&from, &print) {
+                    if trust.allows(&file.from, &print) {
                         trust.allow(&to, &print);
                         allowed = true;
                     }
                 }
-                Err(error) => self.command_line.push_error(&crate::tr!(
-                    "cui",
-                    "lisp-not-copied",
-                    path = to,
-                    error = error.to_string()
-                )),
+                Err(error) => {
+                    self.command_line.push_error(&crate::tr!(
+                        "cui",
+                        "lisp-not-copied",
+                        path = to,
+                        error = error
+                    ));
+                    left.push((file.source, file.from));
+                }
             }
         }
         if allowed {
             self.keep_lisp_trust();
         }
+        self.list_lisp_by_path(group, &left);
         self.check_cui_lisp_again();
+        self.write_partial_file(group, path, then)
+    }
+
+    /// The LISP files `left` of the partial file of `group`, which did not
+    /// go along to its new folder, are listed by their paths.
+    fn list_lisp_by_path(&mut self, group: &str, left: &[(Source, String)]) {
+        if left.is_empty() || !self.ready_partial(group) {
+            return;
+        }
+        let mut partials = self.cui.partials().to_vec();
+        let same = |p: &&mut crate::ui::cui::CuiFile| p.group.eq_ignore_ascii_case(group);
+        if let Some(partial) = partials.iter_mut().find(same) {
+            lisp::list_by_path(partial, left);
+        }
+        self.cui.set_edited(self.cui.user().clone(), partials);
+        // The window's working copy has them too.
+        self.show_applied_cui();
     }
 }
 
@@ -526,5 +615,125 @@ fn pick_lisp_files(group: Option<String>) -> Task<Message> {
     {
         let _ = group;
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::update::customization_file_lock;
+    use crate::ui::cui::{self, CuiFile};
+
+    fn send(app: &mut OpenCADStudio, msg: Msg) {
+        let task = app.update_cui_editor(msg);
+        app.drive_headless_task(task).expect("runs");
+        follow(app);
+    }
+
+    /// Reads the files again, and asks.
+    fn follow(app: &mut OpenCADStudio) {
+        app.check_cui_lisp_again();
+        for _ in 0..3 {
+            let task = app.follow_cui_lisp();
+            app.drive_headless_task(task).expect("read");
+        }
+    }
+
+    /// Whether the question is open, as the window shows it.
+    fn asks(app: &OpenCADStudio) -> bool {
+        let dialog = &app.cui_editor.as_ref().unwrap().dialog;
+        assert_eq!(
+            *dialog == Some(Dialog::LispConsent),
+            !app.cui_lisp.view.asking.is_empty()
+        );
+        *dialog == Some(Dialog::LispConsent)
+    }
+
+    fn answer(app: &mut OpenCADStudio, load: bool) {
+        app.answer_cui_lisp(load);
+        follow(app);
+    }
+
+    /// Whether the plugin is told to load the file `name`.
+    fn listed(app: &OpenCADStudio, name: &str) -> bool {
+        let list = app.cui_lisp.written.clone().flatten();
+        list.is_some_and(|list| list.contains(name))
+    }
+
+    /// A LISP file that came with a customization file runs only with a yes,
+    /// and only as it was then; one the user added runs once applied, until
+    /// they take it off the list.
+    #[test]
+    fn a_lisp_file_runs_only_as_the_user_allowed() {
+        let _file = customization_file_lock();
+        let _ = store::save_user(&CuiFile::default());
+        let _ = store::save_partials(&[]);
+        let _ = store::save_lisp_trust(&lisp::Trust::default());
+        let folder = std::env::temp_dir().join(format!("ocs-lisp-ask-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+        write("came.lsp", "(defun c:came () nil)");
+        write("added.lsp", "(defun c:added () nil)");
+        let file = CuiFile {
+            group: "LISPASK".into(),
+            lisp_files: vec![LispFile::new("came.lsp")],
+            ..CuiFile::default()
+        };
+        write("ask.cui", &cui::xml::write(&file));
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.lifecycle.headless = false;
+        app.cui_lisp.plugin_on = true;
+        let _ = app.open_customize(None);
+        let path = folder.join("ask.cui").display().to_string();
+        let read = crate::app::commands::toolbar::read_partial(&path);
+        let _ = app.update_cui(cui::Msg::Loaded(path, Box::new(read)));
+        send(&mut app, Msg::Apply);
+        assert!(asks(&app) && !listed(&app, "came.lsp"));
+
+        // No: it does not run, and is not asked about again.
+        answer(&mut app, false);
+        assert!(!asks(&app) && !listed(&app, "came.lsp"));
+        // Other contents are another question; yes: it runs.
+        write("came.lsp", "(defun c:came () 1)");
+        follow(&mut app);
+        assert!(asks(&app) && !listed(&app, "came.lsp"));
+        answer(&mut app, true);
+        assert!(!asks(&app) && listed(&app, "came.lsp"));
+        // The yes was for what it held.
+        write("came.lsp", "(defun c:came () 2)");
+        follow(&mut app);
+        assert!(asks(&app) && !listed(&app, "came.lsp"));
+        answer(&mut app, false);
+
+        // Added in the window: not before Apply, and not after Cancel.
+        let added = folder.join("added.lsp").display().to_string();
+        let add = || Msg::Lisp(LispEdit::Added(None, vec![added.clone()]));
+        send(&mut app, add());
+        assert!(!asks(&app) && !listed(&app, "added.lsp"));
+        send(&mut app, Msg::Cancel);
+        send(&mut app, Msg::CloseAnswer(Some(false)));
+        assert!(app.cui_editor.is_none() && !listed(&app, "added.lsp"));
+        assert!(!app.cui_lisp.view.trust.knows(&added));
+        let _ = app.open_customize(None);
+        send(&mut app, add());
+        send(&mut app, Msg::Apply);
+        assert!(!asks(&app) && listed(&app, "added.lsp"));
+
+        // Taken off the list: with Apply it is no longer allowed.
+        let source = Source {
+            group: None,
+            listed: Listed::File(added.clone()),
+        };
+        send(&mut app, Msg::Lisp(LispEdit::Remove(source)));
+        assert!(app.cui_lisp.view.trust.knows(&added));
+        send(&mut app, Msg::Apply);
+        assert!(!listed(&app, "added.lsp") && !app.cui_lisp.view.trust.knows(&added));
+
+        let _ = store::save_user(&CuiFile::default());
+        let _ = store::save_partials(&[]);
+        let _ = store::save_lisp_trust(&lisp::Trust::default());
+        let _ = store::save_lisp_load(None);
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

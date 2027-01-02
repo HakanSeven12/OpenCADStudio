@@ -364,7 +364,7 @@ fn tolerance_frame(sheet: &mut Sheet, frame: &ToleranceFrame, document: &Documen
     let height = text_height(document, frame.standard) * frame.scale;
     let mut at = vec3(frame.position);
     for row in &frame.rows {
-        let mut box_of = |sheet: &mut Sheet, left: f64, width: f64, text: &str| {
+        let box_of = |sheet: &mut Sheet, left: f64, width: f64, text: &str| {
             let (from, to) = (at + DVec3::X * left, at + DVec3::X * (left + width));
             let up = DVec3::Y * height;
             sheet.line([from - up, to - up, to + up, from + up, from - up]);

@@ -52,6 +52,25 @@ fn one_frame_makes_a_stretch_action_for_what_it_holds() {
     }
 }
 
+/// The Stretch started by its type knows the same points as the one started
+/// from the parameter: a Flip beside it is no change of the session (#6544).
+#[test]
+fn a_flip_in_the_block_does_not_stop_a_stretch() {
+    let (mut app, definition, name) = with_length();
+    let i = app.active_tab;
+    let _ = app.run_command_line("BPARAMETER FLIP 0,5 1,5 0,6");
+    let parameters = actions::all_parameters(&app.tabs[i].scene.session.document, definition);
+    assert_eq!(parameters.iter().filter(|p| p.flip).count(), 1);
+    for made in 1..=2 {
+        frame(&mut app, &name, "0.5,-1", "2,1");
+        assert!(app.tabs[i].active_cmd.is_none(), "{:?}", app.command_line.last_error);
+        assert_eq!(
+            actions::actions(&app.tabs[i].scene.session.document, definition).len(),
+            made
+        );
+    }
+}
+
 #[test]
 fn an_empty_stretch_frame_is_refused_and_asked_again() {
     let (mut app, definition, name) = with_length();

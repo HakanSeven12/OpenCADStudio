@@ -511,3 +511,4 @@
 - **Saving as R12 to 2000:** a table stays in a DXF R12 drawing, arrowheads of dimension styles stay in R12 and R14, and solids saved as R14 or 2000 are written in the release those programs read (hakanaktt/acadrust#2065, hakanaktt/acadrust#2055, hakanaktt/acadrust#2071).
 - **Dimension styles:** when a style gets another arrowhead, `PURGE` can remove the block of the earlier one.
 - **Traditional Chinese:** the corridor messages are translated. *([@city-1921](https://github.com/city-1921), #6542)*
+- **Block Editor:** a **Stretch** action started from the Actions palette can be added to a block that has a **Flip** parameter; it was refused with "The action or its Block Editor session changed" (#6544).

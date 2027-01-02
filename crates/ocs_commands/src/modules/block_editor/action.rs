@@ -56,7 +56,10 @@ impl ActionCommand {
         doc: &Document,
     ) -> Self {
         let candidates = match kind {
-            None | Some(Kind::Move | Kind::Flip) => actions::all_parameters(doc, definition),
+            // These can carry parameters of other kinds along.
+            None | Some(Kind::Move | Kind::Flip | Kind::Stretch) => {
+                actions::all_parameters(doc, definition)
+            }
             Some(kind) => actions::parameters(doc, definition, kind),
         };
         let lookups = if kind.is_none() {

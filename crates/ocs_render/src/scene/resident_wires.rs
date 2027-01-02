@@ -571,7 +571,7 @@ impl Scene {
                 return Some(Arc::clone(&view.wires));
             }
         }
-        let bounds = bounds(1.5);
+        let bounds = bounds(6.0);
         if !bounds.iter().all(|v| v.is_finite()) {
             return None;
         }

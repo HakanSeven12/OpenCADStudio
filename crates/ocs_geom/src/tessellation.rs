@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// Default maximum change of direction between samples: 7.5 degrees.
-pub const DEFAULT_ANGLE: f64 = PI / 24.0;
+/// Default maximum change of direction between samples: 15 degrees.
+pub const DEFAULT_ANGLE: f64 = PI / 16.0;
 /// Coarsest chordal display angle: 20 degrees.
 pub const DISPLAY_ANGLE: f64 = PI / 9.0;
 /// Finest display angle: 5 degrees.

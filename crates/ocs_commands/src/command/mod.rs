@@ -484,7 +484,8 @@ impl DynRole {
             DynRole::Y => "Y",
             DynRole::Z => "Z",
             DynRole::Distance | DynRole::Angle | DynRole::Factor => "",
-            // The box sits on the side it measures.
+            // The box sits on the side it measures, or alone beside the prompt
+            // that names it.
             DynRole::Width | DynRole::Height => "",
             // Beside the length or the angle it changes, a plain number too.
             DynRole::LengthChange | DynRole::AngleChange => "\u{0394} ",

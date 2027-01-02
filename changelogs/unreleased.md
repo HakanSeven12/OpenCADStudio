@@ -413,7 +413,7 @@
 - **EXTEND** works on elliptical arcs (#6345). *([@insanedps](https://github.com/insanedps))*
 - **JOIN** joins arcs of one ellipse, and its Close option completes one (#6347). *([@insanedps](https://github.com/insanedps))*
 - **LIST**, **MASSPROP** and the Properties palette measure an elliptical arc closed by its chord, as **AREA** does (#6346). *([@insanedps](https://github.com/insanedps))*
-- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350). Type class numbers under it, such as `2` for the ground, to find only those points. What a crop, a hidden scan or a section takes away is not found.
+- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350). Type class numbers under it, such as `2` for the ground, to find only those points. What a crop, a hidden scan or a section takes away is not found. It answers quickly close to a large cloud too.
 - The 3D object snap modes and their switch (**F4**) are kept when you close the program (#6350).
 - **Options** lets you choose which kinds of matches the list under the command line shows (#6352).
 - The Ribbon page of the Customize window opens with its first tab picked (#6349).

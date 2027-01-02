@@ -34,9 +34,7 @@ pub struct Cells {
 #[cfg(not(target_arch = "wasm32"))]
 impl Cells {
     pub fn of(points: &[PointInstance]) -> Self {
-        let empty = (DVec3::INFINITY, DVec3::NEG_INFINITY);
-        let grow = |(low, high): (DVec3, DVec3), p: DVec3| (low.min(p), high.max(p));
-        let (low, high) = points.iter().map(world).fold(empty, grow);
+        let (low, high) = extent(points.iter().map(world));
         // A scan is a surface: its cells go with the square of its extent.
         let per_side = (points.len() as f64 / PER_CELL as f64).sqrt().max(1.0);
         let side = ((high - low).max_element() / per_side).max(1e-9);
@@ -47,14 +45,43 @@ impl Cells {
         let mut keyed: Vec<(u64, u32)> =
             points.par_iter().enumerate().map(|(i, point)| (key(point), i as u32)).collect();
         rayon::slice::ParallelSliceMut::par_sort_unstable(&mut keyed[..]);
-        let mut cells = Vec::new();
-        for cell in keyed.chunk_by(|a, b| a.0 == b.0) {
-            let start = cells.last().map_or(0, |(.., range): &(_, _, std::ops::Range<usize>)| range.end);
-            let (low, high) = cell.iter().map(|&(_, i)| world(&points[i as usize])).fold(empty, grow);
-            cells.push((low.to_array(), high.to_array(), start..start + cell.len()));
+        let parts: Vec<_> = rayon::slice::ParallelSlice::par_chunk_by(&keyed[..], |a, b| a.0 == b.0)
+            .flat_map_iter(|cell| {
+                split(&mut cell.iter().map(|&(_, i)| (world(&points[i as usize]), i)).collect::<Vec<_>>())
+            })
+            .collect();
+        let mut order = Vec::with_capacity(points.len());
+        let mut cells = Vec::with_capacity(parts.len());
+        for (low, high, part) in parts {
+            cells.push((low.to_array(), high.to_array(), order.len()..order.len() + part.len()));
+            order.extend(part);
         }
-        Self { order: keyed.into_iter().map(|(_, i)| i).collect(), cells }
+        Self { order, cells }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn extent(points: impl Iterator<Item = DVec3>) -> (DVec3, DVec3) {
+    points.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)))
+}
+
+/// The box and the points of each part of `cell`, halved until none is
+/// crowded. A view close to a large cloud draws most of its points in a few
+/// cells of the grid. The places go along: looking them up costs more.
+#[cfg(not(target_arch = "wasm32"))]
+fn split(cell: &mut [(DVec3, u32)]) -> Vec<(DVec3, DVec3, Vec<u32>)> {
+    let (low, high) = extent(cell.iter().map(|&(at, _)| at));
+    if cell.len() <= 2 * PER_CELL {
+        return vec![(low, high, cell.iter().map(|&(_, i)| i).collect())];
+    }
+    let size = high - low;
+    let axis = (0..3).max_by(|&a, &b| size[a].total_cmp(&size[b])).unwrap_or(0);
+    let middle = cell.len() / 2;
+    cell.select_nth_unstable_by(middle, |a, b| a.0[axis].total_cmp(&b.0[axis]));
+    let (first, second) = cell.split_at_mut(middle);
+    let (mut parts, rest) = rayon::join(|| split(first), || split(second));
+    parts.extend(rest);
+    parts
 }
 
 /// A point near the cursor: whether it lies under it, its distance squared on
@@ -210,9 +237,11 @@ mod tests {
             color: [255; 4],
             normal: [0; 4],
         };
-        let points: Vec<_> = (0..20_000).map(point).collect();
+        // The last one is far away, so the grid alone puts all others in one cell.
+        let mut points: Vec<_> = (0..19_999).map(point).collect();
+        points.push(PointInstance { pos: [900_000.0, 0.0, 0.0], ..point(0) });
         let cells = Cells::of(&points);
-        assert!(cells.cells.len() > 10);
+        assert!(cells.cells.iter().all(|(.., range)| range.len() <= 2 * PER_CELL));
         let mut order = cells.order.clone();
         order.sort_unstable();
         assert!(order.into_iter().eq(0..20_000));

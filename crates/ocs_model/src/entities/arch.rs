@@ -9,10 +9,14 @@
 mod body;
 mod carry;
 mod edit;
+mod facts;
 mod hatch;
 mod kinds;
 mod look;
+mod mech;
+mod mep;
 mod openings;
+mod plant;
 mod sections;
 mod shape;
 mod stairs;
@@ -48,14 +52,18 @@ fn native(entity: &EntityType) -> Option<&ToolsetEntity> {
 fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
     match entity {
         EntityType::Extended(extended) => match &extended.data {
-            ExtendedEntityData::Arch(data) | ExtendedEntityData::Aec(data) => Some(data),
+            ExtendedEntityData::Arch(data)
+            | ExtendedEntityData::Aec(data)
+            | ExtendedEntityData::Mep(data)
+            | ExtendedEntityData::Mechanical(data)
+            | ExtendedEntityData::Plant(data) => Some(data),
             _ => None,
         },
         _ => None,
     }
 }
 
-/// The DXF name of an architectural object.
+/// The DXF name of an architectural object or of one of the other toolsets.
 pub fn class(entity: &EntityType) -> Option<&str> {
     arch_data(entity).map(|data| data.dxf_name.as_str())
 }
@@ -83,6 +91,13 @@ pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
             drawn.texts = texts;
             lines.into_iter().map(|line| (ProxyStyle::default(), line)).collect()
         }
+        class if mech::is_known(class) => return mech::drawn(data, handle, document),
+        // Drawn by their blocks.
+        _ if !shown_blocks(entity, document).is_empty() => return None,
+        "AECB_LABEL_CURVE" => {
+            drawn.texts = mep::texts(data.native_record().ok()?.body()?, document);
+            Vec::new()
+        }
         _ => lines(entity, document)?.into_iter().map(|line| (ProxyStyle::default(), line)).collect(),
     };
     let polyline = |(style, points)| ProxyPolyline { points: Arc::new(points), style };
@@ -99,15 +114,21 @@ fn lines(entity: &EntityType, document: &Document) -> Option<Vec<Line>> {
         "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING" => openings::Opening::read(data, document)?.lines(),
         "AEC_POLYGON" => polygon_lines(data),
         class if class == "AEC_STAIR" || kinds::is_known(class) => Some(kinds::plan(data, document)?.0),
-        _ => None,
+        class if class.starts_with("AECB_") => mep::lines(data, document),
+        class if mech::is_known(class) => {
+            let drawn = mech::drawn(data, entity.common().handle, document)?;
+            Some(drawn.polylines.iter().map(|line| line.points.to_vec()).collect())
+        }
+        class => plant::lines(class, &data.native_record().ok()?),
     }
 }
 
 /// The box around what an object draws, up to its height.
 fn extents(entity: &EntityType, document: &Document) -> Option<(DVec3, DVec3)> {
-    if let Some(insert) = plan_block(entity, document) {
-        let bounds = crate::entities::bounds::insert_world_bounds(document, &insert)?;
-        return Some((vec3(bounds.min), vec3(bounds.max)));
+    let blocks = shown_blocks(entity, document);
+    if !blocks.is_empty() {
+        let bounds = blocks.iter().filter_map(|insert| crate::entities::bounds::insert_world_bounds(document, insert));
+        return bounds.map(|b| (vec3(b.min), vec3(b.max))).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
     }
     let record = arch_data(entity)?.native_record().ok()?;
     let up = Frame::read(record.body()?)?.z * record.body()?.real("height").unwrap_or(0.0);
@@ -152,10 +173,28 @@ impl Frame {
 }
 
 fn arch_object(document: &Document, handle: Handle) -> Option<&document::classes::ToolsetObject> {
-    match document.objects.get(&handle)? {
-        ObjectType::Arch(object) | ObjectType::Aec(object) => Some(object),
-        _ => None,
-    }
+    document.objects.get(&handle)?.toolset_record().map(|(_, object)| object)
+}
+
+/// The length of a duct, pipe, wire or other run.
+pub fn run_length(document: &Document, run: Handle) -> Option<f64> {
+    mep::length(document, run)
+}
+
+/// The record of an entity, by what the whole drawing says of its version.
+fn entity_record(document: &Document, handle: Handle) -> Option<AecRecord> {
+    arch_entity(document, handle)?;
+    document.native_record(handle).ok()
+}
+
+/// What an object itself holds: building objects keep it in an object of
+/// their own, the others right in their record.
+fn own(record: &AecRecord) -> Option<&AecRecord> {
+    if record.class_name.starts_with("Aec") { record.body() } else { Some(record) }
+}
+
+fn own_mut(record: &mut AecRecord) -> Option<&mut AecRecord> {
+    if record.class_name.starts_with("Aec") { record.body_mut() } else { Some(record) }
 }
 
 fn object_record(document: &Document, handle: Handle) -> Option<AecRecord> {
@@ -221,13 +260,29 @@ fn ring_points(ring: &AecRecord) -> Option<Vec<DVec2>> {
 
 // ── Multi-view blocks ───────────────────────────────────────────────────────
 
-/// The block a multi-view block reference shows in plan, as a reference that
-/// places it: a plain block reference draws the same thing.
-pub fn plan_block(entity: &EntityType, document: &Document) -> Option<Insert> {
+/// Whether `entity` is of a kind that shows blocks in place of a shape of its
+/// own: parts of piping and a P&ID, devices, panels and equipment.
+pub fn places_blocks(entity: &EntityType) -> bool {
+    arch_data(entity).is_some_and(|data| plant::has_blocks(&data.dxf_name) || mep::has_blocks(&data.dxf_name))
+}
+
+/// The blocks an object shows in plan, as references that place them: plain
+/// block references draw the same thing.
+pub fn shown_blocks(entity: &EntityType, document: &Document) -> Vec<Insert> {
     /// Seen from above, among the directions a view block is shown in.
     const FROM_ABOVE: i32 = 1;
-    // The general representation, not the one that always shows the model.
-    native(entity).and_then(|_| view_block(entity, document, "AEC_DISP_REP_MVBLOCK_REF", FROM_ABOVE))
+    let Some(data) = arch_data(entity) else { return Vec::new() };
+    if data.dxf_name == "AEC_MVBLOCK_REF" {
+        // The general representation, not the one that always shows the model.
+        let view = native(entity).and_then(|_| view_block(entity, document, "AEC_DISP_REP_MVBLOCK_REF", FROM_ABOVE));
+        return view.into_iter().collect();
+    }
+    if mep::has_blocks(&data.dxf_name) {
+        let shown = || mep::blocks(&data.dxf_name, entity, data.native_record().ok()?.body()?, document);
+        return shown().unwrap_or_default();
+    }
+    let record = plant::has_blocks(&data.dxf_name).then(|| data.native_record().ok()).flatten();
+    record.and_then(|record| plant::blocks(&data.dxf_name, entity, &record, document)).unwrap_or_default()
 }
 
 /// The block a multi-view block reference shows in one of `directions` by
@@ -244,12 +299,19 @@ fn view_block(entity: &EntityType, document: &Document, representation: &str, di
     })?;
     let view = views.items("views").find(|view| view.integer("directions").is_some_and(|d| d & directions != 0))?;
     let block = view.reference("block")?;
-    let name = &document.block_records.iter().find(|record| record.handle == block)?.name;
     let placed = body.items("views").find(|item| item.reference("block") == Some(block));
     let offset = placed.and_then(|item| item.point("offset")).map_or(DVec3::ZERO, vec3);
-    let frame = Frame::read(body)?;
+    let mut frame = Frame::read(body)?;
     let scale = |name| body.real(name).filter(|scale| *scale != 0.0);
-    let at = frame.origin + frame.x * offset.x + frame.y * offset.y + frame.z * offset.z;
+    frame.origin += frame.x * offset.x + frame.y * offset.y + frame.z * offset.z;
+    let mut insert = placed_block(entity, document, block, &frame, [scale("x_scale")?, scale("y_scale")?, scale("z_scale")?])?;
+    insert.attributes = placed.map_or_else(Vec::new, |view| view_texts(view, &insert, document));
+    Some(insert)
+}
+
+/// The block `block` in `frame`, as the reference `entity` shows.
+fn placed_block(entity: &EntityType, document: &Document, block: Handle, frame: &Frame, scale: [f64; 3]) -> Option<Insert> {
+    let name = &document.block_records.iter().find(|record| record.handle == block)?.name;
     // A block reference has an extrusion, a rotation and scales: a mirrored
     // frame is one whose Y scale is negative.
     let normal = Vector3::new(frame.z.x, frame.z.y, frame.z.z);
@@ -257,14 +319,12 @@ fn view_block(entity: &EntityType, document: &Document, representation: &str, di
     let own = |v: DVec3| plane * Vector3::new(v.x, v.y, v.z);
     let x = own(frame.x);
     let mirrored = frame.x.cross(frame.y).dot(frame.z) < 0.0;
-    let y_scale = scale("y_scale")?;
-    let mut insert = Insert::new(name.clone(), own(at))
-        .with_scale(scale("x_scale")?, if mirrored { -y_scale } else { y_scale }, scale("z_scale")?)
+    let mut insert = Insert::new(name.clone(), own(frame.origin))
+        .with_scale(scale[0], if mirrored { -scale[1] } else { scale[1] }, scale[2])
         .with_rotation(x.y.atan2(x.x));
     insert.normal = normal;
     insert.common = entity.common().clone();
     insert.common.graphic_data = None;
-    insert.attributes = placed.map_or_else(Vec::new, |view| view_texts(view, &insert, document));
     Some(insert)
 }
 
@@ -334,26 +394,24 @@ fn listed_name(document: &Document, handle: Handle) -> Option<String> {
 /// The style and sizes of an architectural object.
 pub fn properties(entity: &EntityType, document: &Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::{edit_factor_prop, edit_prop, edit_scalar_prop, ro_prop};
-    let EntityType::Extended(extended) = entity else {
+    let Some(data) = arch_data(entity) else {
         return Vec::new();
     };
-    let (ExtendedEntityData::Arch(data) | ExtendedEntityData::Aec(data)) = &extended.data else {
+    let handle = entity.common().handle;
+    let Some(record) = entity_record(document, handle).or_else(|| data.native_record().ok()) else {
         return Vec::new();
     };
-    let Ok(record) = data.native_record() else {
+    let Some(body) = own(&record) else {
         return Vec::new();
     };
-    let Some(body) = record.body() else {
-        return Vec::new();
-    };
-    let mut props = Vec::new();
+    let mut props = facts::of(document, handle, &record);
     if let Some(name) = body.reference("style").and_then(|style| listed_name(document, style)) {
         props.push(ro_prop(crate::t!("Style").as_ref(), "arch_style", name));
     }
     if let Some(name) = body.reference("definition").and_then(|definition| listed_name(document, definition)) {
         props.push(ro_prop(crate::t!("Name").as_ref(), "arch_definition", name));
     }
-    for size in &SIZES {
+    for size in SIZES.iter().filter(|_| facts::resizable(&record.class_name)) {
         let Some(value) = body.real(size.field) else {
             continue;
         };

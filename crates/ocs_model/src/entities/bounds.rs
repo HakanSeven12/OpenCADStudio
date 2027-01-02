@@ -886,12 +886,11 @@ fn arch_bounds(document: &document::Document, e: &document::EntityType) -> Optio
     if !matches!(e, document::EntityType::Extended(_)) {
         return None;
     }
-    if let Some(insert) = crate::entities::arch::plan_block(e, document) {
-        let bounds = insert_world_bounds(document, &insert)?;
-        return Some((
-            [bounds.min.x, bounds.min.y, bounds.min.z],
-            [bounds.max.x, bounds.max.y, bounds.max.z],
-        ));
+    let blocks = crate::entities::arch::shown_blocks(e, document);
+    if !blocks.is_empty() {
+        let bounds = blocks.iter().filter_map(|insert| insert_world_bounds(document, insert));
+        let bounds = bounds.map(|b| ([b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]));
+        return bounds.reduce(|a, b| (std::array::from_fn(|k| a.0[k].min(b.0[k])), std::array::from_fn(|k| a.1[k].max(b.1[k]))));
     }
     let drawn = crate::entities::arch::decoded(e, document)?;
     let mut points = drawn.polylines.iter().flat_map(|line| line.points.iter());

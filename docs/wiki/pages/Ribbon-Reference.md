@@ -125,6 +125,37 @@ The panel **Section & Elevation** draws the lines sections and elevations are ta
 | Hidden Line Projection | `CREATEHLR` draws the current view of the objects as a block of lines, without the hidden ones |
 | Batch Refresh | `2DSECTIONRESULTREFRESH` takes the sections and elevations again after the model or the line changed |
 
+## MEP
+
+In All Tools. Ducts, pipes, cable trays and the devices of building services. The sizes come first, then the points; what you type is offered the next time. A device, a panel and a piece of equipment take their shape from a block: select a reference of it in the drawing.
+
+| Panel | Buttons |
+| --- | --- |
+| HVAC | Duct `DUCTADD` with Round Duct `DUCTROUNDADD` in its list, Flex Duct `DUCTFLEXADD` |
+| Piping | Pipe `PIPEADD` with Flex Pipe `PIPEFLEXADD` in its list, Plumbing Line `PLUMBINGLINEADD` |
+| Electrical | Cable Tray `CABLETRAYADD`, Conduit `CONDUITADD`, Wire `WIREADD`, Device `DEVICEADD`, Panel `PANELADD` |
+| Equipment | Equipment `MVPARTADD`, Label `LABELCURVEADD` for the ducts, pipes and other runs you select |
+
+## Mechanical
+
+In All Tools. The parts of an assembly with their balloons and list, and the symbols and views of a part drawing.
+
+| Panel | Buttons |
+| --- | --- |
+| Parts | Part Reference `AMPARTREF` marks a part and holds its name, description, material, standard and quantity; Balloon `AMBALLOON` belongs to a part reference; Parts List `AMPARTLIST` |
+| Symbols | Datum `AMDATUMID`, Note `AMNOTE`, Feature Control Frame `AMFCFRAME`, Weld `AMWELDSYMBOL`. `AMWELDSYM` remains the alias of [`WELDSYM`](WELDSYM-Command) |
+| Views | Section Line `AMSECTIONLINE`, Detail `AMDETAIL` |
+
+## Plant
+
+In All Tools. Piping in 3D, the P&ID and the steel structure of a plant. Supports, inline parts, equipment and P&ID symbols take their shape from a block: select a reference of it in the drawing.
+
+| Panel | Buttons |
+| --- | --- |
+| Piping | Pipe `PLANTPIPEADD`, Pipe Support `PLANTSUPPORTADD`, Inline Part `PLANTPARTADD`, Equipment `PLANTEQUIPMENTADD` |
+| P&ID | P&ID Line `PIDLINEADD`, P&ID Symbol `PIDASSETADD`, Off-page Connector `PIDOFFPAGEADD`, each with a tag |
+| Structure | Steel Member `PLANTSTRUCTUREMEMBER` (I section, H section, pipe, round bar or flat bar), Plate `PLANTSTRUCTUREPLATE`, Grating `PLANTSTRUCTUREGRATING`, Railing `PLANTSTRUCTURERAILING`, Footing `PLANTSTRUCTUREFOOTING` |
+
 ## Civil
 
 In All Tools, beside the Modify and Analyze tabs of the Civil workspace. It holds the panels that workspace has on its other tabs: Palettes, Create Ground Data, Create Design and Profile & Section Views from Home, Ground Data from Insert, Labels & Tables from Annotate, and Plan Production and Machine Control from Output.

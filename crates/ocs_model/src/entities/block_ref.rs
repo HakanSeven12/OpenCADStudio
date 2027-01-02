@@ -392,9 +392,10 @@ pub fn entity_owned_block_uses(
                 })
                 .unwrap_or_default()
         }
-        EntityType::Extended(_) => crate::entities::arch::plan_block(entity, document)
+        EntityType::Extended(_) => crate::entities::arch::shown_blocks(entity, document)
+            .into_iter()
             .map(|insert| {
-                vec![block_use(
+                block_use(
                     document,
                     insert,
                     BlockRole::PlanView,
@@ -402,9 +403,9 @@ pub fn entity_owned_block_uses(
                     true,
                     true,
                     false,
-                )]
+                )
             })
-            .unwrap_or_default(),
+            .collect(),
         _ => Vec::new(),
     }
 }

@@ -315,6 +315,11 @@ pub(super) fn keep_section_positive(
     }
 }
 
+/// Whether `entity` places the members of blocks as a block reference does.
+pub(super) fn places_blocks(entity: &EntityType) -> bool {
+    matches!(entity, EntityType::Insert(_)) || crate::entities::arch::places_blocks(entity)
+}
+
 impl Scene {
     /// Bring a stale mesh list up to date by redoing only the solids and
     /// INSERTs that changed since it was built. `None` whenever that is not
@@ -433,7 +438,7 @@ impl Scene {
                                     })
                                     .contains(&h)
                                 || match self.session.document.get_entity(h) {
-                                    Some(entity @ EntityType::Insert(_)) => {
+                                    Some(entity) if places_blocks(entity) => {
                                         !self.models.block_meshes.is_empty()
                                             && render_graph::entity_render_block_uses(
                                                 &self.session.document,
@@ -1020,7 +1025,7 @@ impl Scene {
                         self.models.meshes.contains_key(&h)
                             || arc.iter().any(|set| set.instance_handle == Some(h))
                             || match self.session.document.get_entity(h) {
-                                Some(entity @ EntityType::Insert(_)) => {
+                                Some(entity) if places_blocks(entity) => {
                                     !self.models.block_meshes.is_empty()
                                         && render_graph::entity_render_block_uses(
                                             &self.session.document,
@@ -1256,7 +1261,7 @@ impl Scene {
         let members = self.block_members();
         members.1.get(&layout_block).is_none_or(|handles| {
             handles.iter().any(|&handle| match document.get_entity(handle) {
-                Some(entity @ EntityType::Insert(_)) => {
+                Some(entity) if places_blocks(entity) => {
                     render_graph::entity_render_block_uses(
                         document,
                         entity,

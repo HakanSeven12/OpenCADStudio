@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use document::{EntityType, Handle};
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdOption, CmdResult, SelectionEntity};
+use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
 pub use crate::command::requests::SurfaceRequest;
 pub use crate::entities::civil::civil_class;
 use crate::entities::arch::class as arch_class;
@@ -93,6 +93,24 @@ pub enum Filter {
     OptionalSections,
     /// What has a body: solids, surfaces, meshes, references and parts of a building.
     Models,
+    /// Block references.
+    BlockReferences,
+    /// Part references of a mechanical drawing.
+    PartReferences,
+    /// Ducts, pipes, conduits, cable trays and wires of building services.
+    Runs,
+}
+
+/// The DXF name of an object of building services or of a mechanical drawing.
+fn toolset_class(entity: &EntityType) -> Option<&str> {
+    use document::entities::ExtendedEntityData::{Mechanical, Mep};
+    match entity {
+        EntityType::Extended(extended) => match &extended.data {
+            Mep(data) | Mechanical(data) => Some(data.dxf_name.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 impl Filter {
@@ -156,6 +174,23 @@ impl Filter {
                             | EntityType::Insert(_)
                     )
                 }
+            },
+            Filter::BlockReferences => |e| matches!(e, EntityType::Insert(_)),
+            Filter::PartReferences => |e| toolset_class(e) == Some("ACMPARTREF"),
+            Filter::Runs => |e| {
+                matches!(
+                    toolset_class(e),
+                    Some(
+                        "AECB_DUCT"
+                            | "AECB_PIPE"
+                            | "AECB_CONDUIT"
+                            | "AECB_CABLETRAY"
+                            | "AECB_DUCTFLEX"
+                            | "AECB_PIPEFLEX"
+                            | "AECB_WIRE"
+                            | "AECB_SCHEMATIC_PIPE"
+                    )
+                )
             },
             Filter::LotLineSources => |e| {
                 matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
@@ -225,6 +260,8 @@ pub enum Step {
     Points { prompt: &'static str },
     /// A number, kept under `key`, offered at its last value.
     Value { prompt: &'static str, key: &'static str, default: f64 },
+    /// What an option asks, asked on its own: a text or a choice no object goes without.
+    Ask(Opt),
     /// The closing prompt: Enter carries the command out; an option sets its value first.
     Accept { prompt: &'static str, options: &'static [Opt] },
 }
@@ -270,16 +307,24 @@ impl SurfaceRequest {
     }
 }
 
-/// The entry of `choices` that `typed` names: the one equal to it, else the first that
-/// holds every word of it (case ignored).
-fn choose(choices: &[&'static str], typed: &str) -> Option<&'static str> {
+/// The place of the entry of `choices` that `typed` names: the one equal to it, else the
+/// first that holds every word of it (case ignored).
+fn choose<S: AsRef<str>>(choices: &[S], typed: &str) -> Option<usize> {
     let typed = typed.to_lowercase();
-    choices.iter().find(|c| c.to_lowercase() == typed).or_else(|| {
-        choices.iter().find(|c| {
-            let c = c.to_lowercase();
-            typed.split_whitespace().all(|word| c.contains(word))
-        })
-    }).copied()
+    let choices: Vec<String> = choices.iter().map(|c| c.as_ref().to_lowercase()).collect();
+    choices
+        .iter()
+        .position(|c| *c == typed)
+        .or_else(|| choices.iter().position(|c| typed.split_whitespace().all(|word| c.contains(word))))
+}
+
+/// An entry of the choice kept under `key` as it is shown: words of the program in the
+/// language of the user, names out of the drawing as they are.
+fn shown_choice(key: &str, choice: &str) -> String {
+    match key {
+        "symbol" | "profile" => crate::t!(choice).into_owned(),
+        _ => choice.to_string(),
+    }
 }
 
 /// What the commands took last, by command and key: offered next time.
@@ -390,6 +435,22 @@ impl SurfaceCommand {
         self.steps.get(self.at).copied()
     }
 
+    /// What is asked for now: an option chosen at the closing prompt, or a step of its own.
+    fn asked(&self) -> Option<Opt> {
+        self.asking.or(match self.step() {
+            Some(Step::Ask(opt)) => Some(opt),
+            _ => None,
+        })
+    }
+
+    /// What was asked for is given: back to the closing prompt, or on to the next step.
+    fn answered(&mut self) -> CmdResult {
+        match self.asking.take() {
+            Some(_) => CmdResult::NeedPoint,
+            None => self.advance(),
+        }
+    }
+
     fn advance(&mut self) -> CmdResult {
         self.at += 1;
         if self.at >= self.steps.len() {
@@ -400,12 +461,17 @@ impl SurfaceCommand {
 
     /// Whether its points run from one to the next and may end at the first.
     fn closes(&self) -> bool {
-        self.building.is_some() && self.request.points.len() > 2 && !self.places()
+        self.building.is_some()
+            && self.request.points.len() > 2
+            && matches!(
+                self.step(),
+                Some(Step::Points { prompt: "Specify the points of the path:" | "Specify the corners of the outline:" })
+            )
     }
 
     /// Whether each of its points is the place of an object of its own.
     fn places(&self) -> bool {
-        matches!(self.request.command, "COLUMNADD" | "CUSTOMCOLUMNADD" | "SPACEAUTOGENERATE")
+        matches!(self.step(), Some(Step::Points { prompt: "Specify insertion points:" | "Specify internal points:" }))
     }
 
     fn set(&mut self, key: &'static str, value: f64) {
@@ -468,10 +534,11 @@ impl CadCommand for SurfaceCommand {
     }
 
     fn prompt(&self) -> String {
-        if let Some(opt) = self.asking {
+        if let Some(opt) = self.asked() {
             let current = match opt.kind {
                 OptKind::Number => number_text(opt.key, self.current(opt.key, 0.0)),
-                OptKind::Text | OptKind::TextOr(_) | OptKind::Choice(_) => self.current_text(&opt),
+                OptKind::Text | OptKind::TextOr(_) => self.current_text(&opt),
+                OptKind::Choice(_) => shown_choice(opt.key, &self.current_text(&opt)),
             };
             return format!("{} <{}>:", crate::t!(opt.prompt), current);
         }
@@ -492,7 +559,7 @@ impl CadCommand for SurfaceCommand {
                 } else if matches!(
                     key,
                     "start" | "angle" | "level" | "crease" | "u_count" | "v_count" | "u_degree" | "v_degree" | "cv_count" | "degree" | "slope" | "floors"
-                        | "x_count" | "y_count"
+                        | "x_count" | "y_count" | "rotation" | "scale"
                 ) {
                     // Counts and angles, not lengths.
                     format!("{current}")
@@ -501,7 +568,8 @@ impl CadCommand for SurfaceCommand {
                 };
                 format!("{} <{}>:", crate::t!(prompt), shown)
             }
-            None => String::new(),
+            // Asked above.
+            Some(Step::Ask(_)) | None => String::new(),
         }
     }
 
@@ -526,8 +594,13 @@ impl CadCommand for SurfaceCommand {
         })
     }
 
-    fn wants_text_input(&self) -> bool {
-        self.asking.is_some() || matches!(self.step(), Some(Step::Value { .. } | Step::Accept { .. }))
+    fn input_kind(&self) -> InputKind {
+        match (self.asked(), self.step()) {
+            // The names and notes of parts have spaces in them.
+            (Some(Opt { kind: OptKind::Text | OptKind::TextOr(_) | OptKind::Choice(_), .. }), _) if self.building.is_some() => InputKind::FreeText,
+            (Some(_), _) | (None, Some(Step::Value { .. } | Step::Accept { .. })) => InputKind::SingleToken,
+            _ => InputKind::Point,
+        }
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -535,7 +608,7 @@ impl CadCommand for SurfaceCommand {
         if text.is_empty() {
             return None;
         }
-        if let Some(opt) = self.asking {
+        if let Some(opt) = self.asked() {
             match opt.kind {
                 OptKind::Number => {
                     let value = number(opt.key, text)?;
@@ -544,17 +617,17 @@ impl CadCommand for SurfaceCommand {
                 OptKind::Text | OptKind::TextOr(_) => self.set_text(opt.key, text.to_string()),
                 OptKind::Choice(choices) => {
                     let choices = choices();
+                    let shown: Vec<String> = choices.iter().map(|choice| shown_choice(opt.key, choice)).collect();
                     if text == "?" {
-                        return Some(CmdResult::ReportMessage(choices.join("\n")));
+                        return Some(CmdResult::ReportMessage(shown.join("\n")));
                     }
-                    match choose(&choices, text) {
-                        Some(choice) => self.set_text(opt.key, choice.to_string()),
+                    match choose(&shown, text).or_else(|| choose(&choices, text)) {
+                        Some(k) => self.set_text(opt.key, choices[k].to_string()),
                         None => return Some(CmdResult::ReportError(crate::t!("No such entry; type ? to list them.").into_owned())),
                     }
                 }
             }
-            self.asking = None;
-            return Some(CmdResult::NeedPoint);
+            return Some(self.answered());
         }
         match self.step()? {
             // A crease value may be Always: sharp at every smoothness level.
@@ -609,7 +682,7 @@ impl CadCommand for SurfaceCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        if let Some(opt) = self.asking.take() {
+        if let Some(opt) = self.asked() {
             match opt.kind {
                 OptKind::Number => {
                     let value = self.current(opt.key, 0.0);
@@ -620,7 +693,7 @@ impl CadCommand for SurfaceCommand {
                     self.set_text(opt.key, text);
                 }
             }
-            return CmdResult::NeedPoint;
+            return self.answered();
         }
         // PLANESURF: Enter at its first corner selects the objects to make planar surfaces of.
         if self.request.command == "PLANESURF" && self.at == 0 && matches!(self.step(), Some(Step::Point { .. })) {
@@ -685,6 +758,9 @@ impl CadCommand for SurfaceCommand {
         }
         if self.at > 0 {
             self.at -= 1;
+            if let Some(Step::Point { .. }) = self.step() {
+                self.request.points.pop();
+            }
             return Some(CmdResult::NeedPoint);
         }
         None

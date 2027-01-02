@@ -23,10 +23,7 @@ pub(super) fn looks_different(document: &Document, entity: &EntityType) -> bool 
     let EntityType::Extended(extended) = entity else { return false };
     match &extended.data {
         document::entities::ExtendedEntityData::Civil(data) => civil::has_model(data),
-        document::entities::ExtendedEntityData::Arch(_) | document::entities::ExtendedEntityData::Aec(_) => {
-            arch::has_body(entity, document)
-        }
-        _ => false,
+        _ => arch::has_body(entity, document),
     }
 }
 

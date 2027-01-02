@@ -387,7 +387,8 @@ impl Scene {
                     | EntityType::Surface(_)
                     | EntityType::Hatch(_)
                     | EntityType::MLine(_)
-            ) || crate::scene::annotative::is_annotative(document, entity)
+            ) || crate::entities::arch::places_blocks(entity)
+                || crate::scene::annotative::is_annotative(document, entity)
                 || self.scale_reaches_plain_object(entity)
             {
                 return false;

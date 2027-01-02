@@ -2616,7 +2616,7 @@ impl Scene {
                 self.models.meshes.contains_key(&handle)
                     || self.models.images.contains_key(&handle)
                     || self.models.hatches.contains_key(&handle)
-                    || matches!(self.session.document.get_entity(handle), Some(EntityType::Insert(_)))
+                    || self.session.document.get_entity(handle).is_some_and(mesh_lists::places_blocks)
             },
         );
         if !valid {

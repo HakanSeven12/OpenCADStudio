@@ -5,7 +5,7 @@
 use super::kinds;
 use super::openings::Opening;
 use super::walls::{keep_plans, modifiers_follow, wall_shift, walls_redrawn, Path};
-use super::{arch_entity, arch_object, extents, lines, object_record, on_wall, Frame, Line};
+use super::{arch_entity, arch_object, entity_record, extents, lines, object_record, on_wall, own_mut, Frame, Line};
 use crate::entities::bounds::civil_drawn_cache;
 use crate::entities::proxy_graphics::{decode, encode, Decoded, ProxyPolyline};
 use crate::entities::transform::EntityTransform;
@@ -460,6 +460,9 @@ fn is_opening(class: &str) -> bool {
 /// Whether the object `handle` can follow `t`: its record says where it
 /// stands, and nothing in it that is not understood would be left behind.
 pub fn follows(document: &Document, handle: Handle, t: &EntityTransform) -> bool {
+    if is_other(document, handle) {
+        return moved_other(document, handle, t).is_some();
+    }
     let follow = || {
         let map = Map::read(t)?;
         let data = arch_entity(document, handle)?;
@@ -566,10 +569,45 @@ impl Written {
     }
 }
 
+/// Whether the object is of the building services, piping or mechanical kinds.
+fn is_other(document: &Document, handle: Handle) -> bool {
+    arch_entity(document, handle).is_some_and(|data| !data.dxf_name.starts_with("AEC")) || is_service(document, handle)
+}
+
+fn is_service(document: &Document, handle: Handle) -> bool {
+    arch_entity(document, handle).is_some_and(|data| data.dxf_name.starts_with("AECB_"))
+}
+
+/// The record of such an object as `t` moves it.
+fn moved_other(document: &Document, handle: Handle, t: &EntityTransform) -> Option<AecRecord> {
+    use document::classes::{aec::mep, mechanical, plant};
+    let mut record = entity_record(document, handle)?;
+    if record.class_name == "AecbDbLabelCurve" {
+        super::mep::slide(record.body_mut()?, document, &Map::read(t)?.affine)?;
+        return Some(record);
+    }
+    let t = crate::entities::transform::codec_transform(t);
+    let moved = if is_service(document, handle) {
+        mep::transform_record(&mut record, &t)
+    } else if record.class_name.starts_with("AcPp") {
+        plant::transform_record(&mut record, &t)
+    } else {
+        mechanical::transform_record(&mut record, &t)
+    };
+    moved.then_some(record)
+}
+
 /// Moves `handles` by their records, and what has to follow them.
 pub fn transform(document: &mut Document, handles: &[Handle], t: &EntityTransform) -> Option<Written> {
     let map = Map::read(t)?;
-    let records = moved(document, handles, &map);
+    let (others, handles): (Vec<Handle>, Vec<Handle>) = handles.iter().partition(|handle| is_other(document, **handle));
+    let mut records = moved(document, &handles, &map);
+    // A label goes with the run it stands on.
+    let carried = labels_on(document, &others);
+    records.extend(others.into_iter().filter_map(|handle| {
+        let record = if carried.contains(&handle) { entity_record(document, handle) } else { moved_other(document, handle, t) };
+        Some((handle, record?))
+    }));
     (!records.is_empty()).then(|| write(document, records, Some(&map)))?
 }
 
@@ -648,11 +686,39 @@ pub fn redraw_neighbours(document: &mut Document, changed: &[Handle]) -> Written
             Some((handle, redrawn_picture(old, lines(entity, document)?)?))
         })
         .collect();
-    let entities: Vec<_> =
+    let mut entities: Vec<_> =
         pictures.iter().map(|(handle, _)| (*handle, document.get_entity_arc(*handle))).collect();
     redrawn.retain(|handle| !pictures.iter().any(|(other, _)| other == handle));
     store_pictures(document, pictures);
+    for label in labels_on(document, changed).into_iter().filter(|label| !changed.contains(label)) {
+        // Its picture is of the place it had: the record says where it is.
+        match document.get_entity_arc(label) {
+            Some(entity) if entity.common().graphic_data.is_some() => {
+                let record = entity_record(document, label);
+                if let Some(entity) = document.get_entity_mut(label) {
+                    entity.common_mut().graphic_data = None;
+                }
+                let _ = set_native_records(document, &record.map(|record| (label, record)).into_iter().collect::<Records>());
+                entities.push((label, Some(entity)));
+            }
+            _ => redrawn.push(label),
+        }
+    }
     Written { entities, objects: Vec::new(), redrawn }
+}
+
+/// The labels that stand on the runs in `changed`.
+fn labels_on(document: &Document, changed: &[Handle]) -> Vec<Handle> {
+    const LABEL: &str = "AECB_LABEL_CURVE";
+    if document.classes.get_by_name(LABEL).is_none() {
+        return Vec::new();
+    }
+    let on_changed = |handle: &Handle| {
+        let record = arch_entity(document, *handle).filter(|data| data.dxf_name == LABEL).and_then(|data| data.native_record().ok());
+        let curve = record.and_then(|record| record.body()?.reference("curve"));
+        curve.is_some_and(|curve| changed.contains(&curve))
+    };
+    document.entities().map(|entity| entity.common().handle).filter(on_changed).collect()
 }
 
 /// Gives the entities their new pictures, in the drawing and in the records
@@ -660,7 +726,7 @@ pub fn redraw_neighbours(document: &mut Document, changed: &[Handle]) -> Written
 fn store_pictures(document: &mut Document, pictures: Vec<(Handle, Vec<u8>)>) {
     let mut records = Records::new();
     for (handle, picture) in pictures {
-        let Some(record) = arch_entity(document, handle).and_then(|data| data.native_record().ok()) else {
+        let Some(record) = entity_record(document, handle) else {
             continue;
         };
         if let Some(entity) = document.get_entity_mut(handle) {
@@ -779,10 +845,22 @@ pub fn adopt_copies(document: &mut Document, copies: &FxHashMap<Handle, Handle>,
     let mut added = Vec::new();
     let mut records = Records::new();
     for &copy in copies.values() {
-        let Some(mut record) = arch_entity(document, copy).and_then(|data| data.native_record().ok()) else {
+        let Some(mut record) = entity_record(document, copy) else {
             continue;
         };
-        let body = record.body_mut()?;
+        if is_other(document, copy) {
+            // Copies join each other, a run nothing that was not copied.
+            let run = is_service(document, copy) && record.class_name != "AecbDbLabelCurve";
+            each_value(&mut record, &mut |_, value| {
+                if let AecValue::Reference(handle, _) = value {
+                    let kept = if run && document.get_entity(*handle).is_some() { Handle::NULL } else { *handle };
+                    *handle = copies.get(handle).copied().unwrap_or(kept);
+                }
+            });
+        }
+        let Some(body) = own_mut(&mut record) else {
+            continue;
+        };
         if body.text("identifier").is_some_and(|id| !id.is_empty()) {
             body.set("identifier", AecValue::Text(new_id()));
         }
@@ -821,10 +899,11 @@ pub(super) fn resize(document: &mut Document, handles: &[Handle], field: &str, v
         if drawn && lines(entity, document).is_none() {
             continue;
         }
-        let Some(mut record) = arch_entity(document, handle).and_then(|data| data.native_record().ok()) else {
+        let Some(mut record) = entity_record(document, handle) else {
             continue;
         };
-        if record.body_mut().is_some_and(|body| body.set(field, AecValue::Real(value))) {
+        let alone = super::facts::resizable(&record.class_name);
+        if alone && own_mut(&mut record).is_some_and(|body| body.set(field, AecValue::Real(value))) {
             changed.insert(handle, record);
         }
     }

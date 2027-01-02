@@ -38,7 +38,7 @@ fn towards(origin: DVec3, to: DVec3) -> Option<(ArchPlace, f64)> {
 }
 
 /// The place of an outline at its first corner, and its corners from there.
-fn outlined(points: &[DVec3], height: f64) -> Result<(ArchPlace, Vec<DVec2>), String> {
+pub(super) fn outlined(points: &[DVec3], height: f64) -> Result<(ArchPlace, Vec<DVec2>), String> {
     let first = *points.first().ok_or_else(few_points)?;
     let mut corners: Vec<DVec2> = points.iter().map(|p| (*p - first).truncate()).collect();
     corners.dedup_by(|a, b| a.distance(*b) < 1e-9);

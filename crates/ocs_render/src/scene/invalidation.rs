@@ -278,7 +278,12 @@ impl Scene {
         // Extended entities that draw their own glyph runs.
         if let EntityType::Extended(extended) = entity {
             // A tag draws its texts, and the block it shows may hold some.
-            if extended.data.toolset_record().is_some_and(|(_, data)| data.dxf_name == "AEC_MVBLOCK_REF") {
+            let drawn = ["AEC_MVBLOCK_REF", "AECB_LABEL_CURVE"];
+            if crate::entities::arch::places_blocks(entity)
+                || extended.data.toolset_record().is_some_and(|(_, data)| {
+                    drawn.contains(&data.dxf_name.as_str()) || data.dxf_name.starts_with("ACM") || data.dxf_name.starts_with("AMDT")
+                })
+            {
                 return true;
             }
             if matches!(
@@ -330,7 +335,7 @@ impl Scene {
         if self.affects_image_cache(handle) {
             bits |= CACHE_CATEGORY_IMAGE;
         }
-        let is_insert = matches!(entity, EntityType::Insert(_));
+        let is_insert = mesh_lists::places_blocks(entity);
         let is_section = matches!(
             entity,
             EntityType::Extended(extended) if matches!(

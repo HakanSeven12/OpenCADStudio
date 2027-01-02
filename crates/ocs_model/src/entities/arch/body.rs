@@ -7,7 +7,7 @@ use super::openings::{parts, Opening};
 use super::shape::area;
 use super::stairs::Steps;
 use super::walls::wall_solid;
-use super::{arch_data, object_record, view_block, Frame};
+use super::{arch_data, mep, object_record, plant, view_block, Frame};
 use crate::entities::mesh::{display_mesh, polygon_mesh_display};
 use document::entities::Insert;
 use document::types::Transform;
@@ -103,6 +103,31 @@ impl Body {
         }
     }
 
+    /// The space a section sweeps through `rings`, which have as many points
+    /// each, closed at both ends. A line runs along every `step`th point.
+    pub(super) fn tube(&mut self, rings: &[Vec<DVec3>], step: usize) {
+        let Some((first, last)) = rings.first().zip(rings.last()) else { return };
+        let n = first.len();
+        let mut ends = Self::default();
+        ends.loft(std::slice::from_ref(first), std::slice::from_ref(last));
+        // Of the straight way between the ends only the two caps are kept.
+        ends.triangles.truncate(ends.triangles.len().saturating_sub(2 * n));
+        self.triangles.append(&mut ends.triangles);
+        let ring = |k: usize| (0..n).map(move |i| [rings[k][i], rings[k][(i + 1) % n]]);
+        self.edges.extend(ring(0).chain(ring(rings.len() - 1)));
+        for pair in rings.windows(2) {
+            let (near, far) = (&pair[0], &pair[1]);
+            self.edges.extend((0..n).step_by(step.max(1)).map(|i| [near[i], far[i]]));
+            let area: DVec3 = (0..n).map(|i| (near[i] - near[0]).cross(near[(i + 1) % n] - near[0])).sum();
+            let turned = area.dot(far[0] - near[0]) < 0.0;
+            for i in 0..n {
+                let next = (i + 1) % n;
+                let [i, next] = if turned { [next, i] } else { [i, next] };
+                self.face(&[near[i], near[next], far[next], far[i]], |_| false);
+            }
+        }
+    }
+
     /// Takes the edges away that run along `seam`.
     fn erase(&mut self, seam: [DVec3; 2]) {
         let along = seam[1] - seam[0];
@@ -159,7 +184,10 @@ pub fn body(entity: &EntityType, document: &Document, look: &Look) -> Option<Bod
 /// the kinds built in `kinds`, or a multi-view block with a block for the model.
 pub fn has_body(entity: &EntityType, document: &Document) -> bool {
     arch_data(entity).is_some_and(|data| {
-        matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR") || kinds::is_solid(&data.dxf_name)
+        matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR")
+            || kinds::is_solid(&data.dxf_name)
+            || plant::is_solid(&data.dxf_name)
+            || mep::is_solid(&data.dxf_name)
     })
         || model_block(entity, document).is_some()
 }
@@ -198,6 +226,14 @@ fn build(entity: &EntityType, document: &Document, look: &Look, mut add: impl Fn
     let class = data.dxf_name.as_str();
     if kinds::is_solid(class) {
         add(Paint::default(), kinds::body(class, data.native_record().ok()?.body()?, document)?);
+        return Some(());
+    }
+    if mep::is_solid(class) {
+        add(Paint::default(), mep::body(class, data.native_record().ok()?.body()?, document)?);
+        return Some(());
+    }
+    if plant::is_solid(class) {
+        add(Paint::default(), plant::body(class, &data.native_record().ok()?)?);
         return Some(());
     }
     if !matches!(class, "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR") {
@@ -374,6 +410,10 @@ fn stair_slab(stair: &Steps, waist: f64) -> Body {
 pub fn model_block(entity: &EntityType, document: &Document) -> Option<Insert> {
     /// Seen from none of the six sides.
     const FROM_ELSEWHERE: i32 = 64;
+    let data = arch_data(entity)?;
+    if mep::has_blocks(&data.dxf_name) {
+        return mep::model_block(entity, data.native_record().ok()?.body()?, document);
+    }
     view_block(entity, document, "AEC_DISP_REP_MVBLOCK_REF_MODEL", !0)
         .or_else(|| view_block(entity, document, "AEC_DISP_REP_MVBLOCK_REF", FROM_ELSEWHERE))
 }

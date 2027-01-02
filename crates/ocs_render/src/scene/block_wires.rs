@@ -15,7 +15,7 @@ pub(super) fn entity_uses_block_cache(entity: &EntityType) -> bool {
             | EntityType::Table(_)
             | EntityType::Solid3D(_)
             | EntityType::Surface(_)
-    )
+    ) || crate::entities::arch::places_blocks(entity)
 }
 
 /// Keep construction-history curves in the same per-entity tessellation memo
@@ -327,7 +327,8 @@ fn bakes_background(document: &Document, entity: &EntityType) -> bool {
             | EntityType::Table(_)
             | EntityType::Solid3D(_)
             | EntityType::Surface(_)
-    ) || crate::scene::view::render::layer_locked(document, entity)
+    ) || crate::entities::arch::places_blocks(entity)
+        || crate::scene::view::render::layer_locked(document, entity)
 }
 
 /// Whether a wire's colours were adapted to the background with nothing kept

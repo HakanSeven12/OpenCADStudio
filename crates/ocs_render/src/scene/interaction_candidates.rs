@@ -1203,10 +1203,7 @@ impl Scene {
                                     self.models.hatches.contains_key(&handle)
                                         || self.models.meshes.contains_key(&handle)
                                         || self.models.block_meshes.contains_key(&handle)
-                                        || matches!(
-                                            self.session.document.get_entity(handle),
-                                            Some(EntityType::Insert(_))
-                                        )
+                                        || self.session.document.get_entity(handle).is_some_and(mesh_lists::places_blocks)
                                 },
                             ) =>
                     {

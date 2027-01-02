@@ -379,6 +379,16 @@ fn unicode_and_error_cases() {
     );
 }
 
+/// A long text must not use up the stack: that would end the whole program.
+#[test]
+fn a_long_text_is_replaced_or_refused() {
+    let long = "a".repeat(50_000);
+    assert_eq!(eval_str_ok(&format!(r#"(acet-str-replace ".*b?$" "X" "{long}" nil T 1)"#)), "X");
+    assert_eq!(eval_str_ok(&format!(r#"(acet-str-replace "\\(.+\\)" "X" "{long}" nil T)"#)), "X");
+    assert_eq!(eval_str_ok(r#"(acet-str-replace "\\(ab\\)*c" "X" "abababc" nil T)"#), "X");
+    eval_is_err(&format!(r#"(acet-str-replace "\\(a\\)*b" "X" "{long}" nil T)"#));
+}
+
 /// Cross-check against published AT&T / Glenn Fowler POSIX `testregex` (`basic.dat`)
 /// conformance vectors (translated to POSIX-BRE `\(...\)`, `\|`, `\{m,n\}` syntax).
 #[test]

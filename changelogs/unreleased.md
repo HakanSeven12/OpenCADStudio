@@ -512,3 +512,4 @@
 - **Dimension styles:** when a style gets another arrowhead, `PURGE` can remove the block of the earlier one.
 - **Traditional Chinese:** the corridor messages are translated. *([@city-1921](https://github.com/city-1921), #6542)*
 - **Block Editor:** a **Stretch** action started from the Actions palette can be added to a block that has a **Flip** parameter; it was refused with "The action or its Block Editor session changed" (#6544).
+- **LISP:** `acet-str-replace` takes regular expressions: groups `\(…\)`, `\|`, `\{m,n\}`, character classes, and `\1` to `\9` in the pattern and in the replacement. *([@yztink](https://github.com/yztink), #6545)*

@@ -16,6 +16,9 @@ use crate::error::LispError;
 const MAX_MATCH_STEPS: usize = 200_000;
 const MAX_QUANTIFIER: usize = 10_000;
 const MAX_GROUP_DEPTH: usize = 64;
+/// Each node matched inside another takes stack: past this many it is an
+/// error, not the end of the program.
+const MAX_MATCH_DEPTH: usize = 1_000;
 
 #[derive(Clone, Debug)]
 enum CharKind {
@@ -427,6 +430,7 @@ struct Matcher<'a> {
     text: &'a [char],
     ignore_case: bool,
     steps: usize,
+    depth: usize,
 }
 
 impl<'a> Matcher<'a> {
@@ -439,6 +443,21 @@ impl<'a> Matcher<'a> {
         } else {
             Ok(())
         }
+    }
+
+    /// Whether the character at `pos` is one `node` matches; `None` for a node
+    /// that is not a single character.
+    fn matches_char(&self, node: &Node, pos: usize) -> Option<bool> {
+        let c = self.text.get(pos).copied();
+        Some(match node {
+            Node::Dot => c.is_some(),
+            Node::Literal(ch) => c.is_some_and(|c| chars_eq(c, *ch, self.ignore_case)),
+            Node::Class { negated, ranges } => {
+                c.is_some_and(|c| char_in_class(c, *negated, ranges, self.ignore_case))
+            }
+            Node::CharClass(kind) => c.is_some_and(|c| char_matches_kind(c, kind)),
+            _ => return None,
+        })
     }
 
     /// Matches `seq` at `pos` and then invokes `cont` with the resulting `(end_pos, captures)`.
@@ -455,7 +474,15 @@ impl<'a> Matcher<'a> {
         };
         let mut next_cont =
             |m: &mut Self, next_pos: usize, c: &mut Captures| m.match_seq(rest, next_pos, c, cont);
-        self.match_node(first, pos, caps, &mut next_cont)
+        if self.depth >= MAX_MATCH_DEPTH {
+            return Err(LispError::Eval(
+                "acet-str-replace: regular expression exceeded complexity limit".into(),
+            ));
+        }
+        self.depth += 1;
+        let found = self.match_node(first, pos, caps, &mut next_cont);
+        self.depth -= 1;
+        found
     }
 
     fn match_node(
@@ -466,37 +493,20 @@ impl<'a> Matcher<'a> {
         cont: &mut dyn FnMut(&mut Self, usize, &mut Captures) -> Result<Option<(usize, Captures)>, LispError>,
     ) -> Result<Option<(usize, Captures)>, LispError> {
         self.tick()?;
+        if let Some(matched) = self.matches_char(node, pos) {
+            return if matched { cont(self, pos + 1, caps) } else { Ok(None) };
+        }
+        self.match_node_at(node, pos, caps, cont)
+    }
+
+    fn match_node_at(
+        &mut self,
+        node: &Node,
+        pos: usize,
+        caps: &mut Captures,
+        cont: &mut dyn FnMut(&mut Self, usize, &mut Captures) -> Result<Option<(usize, Captures)>, LispError>,
+    ) -> Result<Option<(usize, Captures)>, LispError> {
         match node {
-            Node::Dot => {
-                if pos < self.text.len() {
-                    cont(self, pos + 1, caps)
-                } else {
-                    Ok(None)
-                }
-            }
-            Node::Literal(ch) => {
-                if pos < self.text.len() && chars_eq(self.text[pos], *ch, self.ignore_case) {
-                    cont(self, pos + 1, caps)
-                } else {
-                    Ok(None)
-                }
-            }
-            Node::Class { negated, ranges } => {
-                if pos < self.text.len()
-                    && char_in_class(self.text[pos], *negated, ranges, self.ignore_case)
-                {
-                    cont(self, pos + 1, caps)
-                } else {
-                    Ok(None)
-                }
-            }
-            Node::CharClass(kind) => {
-                if pos < self.text.len() && char_matches_kind(self.text[pos], kind) {
-                    cont(self, pos + 1, caps)
-                } else {
-                    Ok(None)
-                }
-            }
             Node::AnchorStart => {
                 if pos == 0 {
                     cont(self, pos, caps)
@@ -565,8 +575,44 @@ impl<'a> Matcher<'a> {
                 Ok(None)
             }
             Node::Repeat { atom, min, max } => {
-                self.match_repeat(atom, *min, *max, 0, pos, caps, cont)
+                if self.matches_char(atom, pos).is_some() {
+                    self.match_char_run(atom, *min, *max, pos, caps, cont)
+                } else {
+                    self.match_repeat(atom, *min, *max, 0, pos, caps, cont)
+                }
             }
+            // `match_node` has matched these.
+            Node::Dot | Node::Literal(_) | Node::Class { .. } | Node::CharClass(_) => Ok(None),
+        }
+    }
+
+    /// A repeated single character, longest run first. Counted in a loop: `.*`
+    /// over a long text would otherwise take stack for each character.
+    fn match_char_run(
+        &mut self,
+        atom: &Node,
+        min: usize,
+        max: Option<usize>,
+        pos: usize,
+        caps: &mut Captures,
+        cont: &mut dyn FnMut(&mut Self, usize, &mut Captures) -> Result<Option<(usize, Captures)>, LispError>,
+    ) -> Result<Option<(usize, Captures)>, LispError> {
+        let mut count = 0;
+        while max.is_none_or(|m| count < m) && self.matches_char(atom, pos + count) == Some(true) {
+            self.tick()?;
+            count += 1;
+        }
+        loop {
+            if count < min {
+                return Ok(None);
+            }
+            if let Some(found) = cont(self, pos + count, caps)? {
+                return Ok(Some(found));
+            }
+            if count == 0 {
+                return Ok(None);
+            }
+            count -= 1;
         }
     }
 
@@ -662,6 +708,7 @@ pub(crate) fn replace_regex(
             text: &text_chars,
             ignore_case,
             steps: 0,
+            depth: 0,
         };
         let mut done = |_m: &mut Matcher, end_pos: usize, c: &mut Captures| {
             Ok(Some((end_pos, c.clone())))

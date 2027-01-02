@@ -523,7 +523,7 @@ pub(super) fn mesh_set_edge_points(
 
 /// Gives `emit` each edge of [`mesh_set_edge_points`], a silhouette with the
 /// smooth face it runs through.
-fn mesh_set_edges(
+pub(super) fn mesh_set_edges(
     set: &MeshLodSet,
     view: [f64; 3],
     edgeless: EdgelessMesh,

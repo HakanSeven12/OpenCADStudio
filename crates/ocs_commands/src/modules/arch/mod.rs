@@ -32,7 +32,18 @@ pub const COMMANDS: &[&str] = &[
     "CEILINGGRIDADD",
     "MASSELEMENTADD",
     "DRAPEADD",
+    "BLDGSECTIONLINEADD",
+    "BLDGELEVATIONLINEADD",
+    "BLDGSECTIONLINEGENERATE",
+    "BLDGELEVATIONLINEGENERATE",
+    "HORIZONTALSECTION",
+    "QUICKSLICE",
+    "CREATEHLR",
+    "2DSECTIONRESULTREFRESH",
 ];
+
+/// The ways CREATEHLR lays its picture down.
+pub const HLR_PLACES: [&str; 2] = ["Plan", "Current view"];
 
 /// The forms of a mass element: as the prompt shows them and as
 /// MASSELEMENTADD takes them.
@@ -71,6 +82,7 @@ pub fn steps(name: &str, rest: &str, metre: f64) -> Option<Vec<Step>> {
     let point = Step::Point { prompt: "Specify insertion point:" };
     let direction = Step::Point { prompt: "Specify direction:" };
     let places = Step::Points { prompt: "Specify insertion points:" };
+    let models = Step::Objects { prompt: "Select objects:", filter: Filter::Models, slot: 0 };
     let lines = |prompt| Step::Objects { prompt, filter: Filter::Paths, slot: 0 };
     Some(match name {
         "WALLADD" => vec![width(0.2), height(3.0), path],
@@ -153,6 +165,38 @@ pub fn steps(name: &str, rest: &str, metre: f64) -> Option<Vec<Step>> {
             steps.push(point);
             steps
         }
+        "BLDGSECTIONLINEADD" | "BLDGELEVATIONLINEADD" => vec![path, size("Specify depth", "depth", 6.0)],
+        "BLDGSECTIONLINEGENERATE" | "BLDGELEVATIONLINEGENERATE" => {
+            let (prompt, filter) = match name {
+                "BLDGSECTIONLINEGENERATE" => ("Select a section line:", Filter::SectionLines),
+                _ => ("Select an elevation line:", Filter::ElevationLines),
+            };
+            vec![Step::Objects { prompt, filter, slot: 1 }, models, point]
+        }
+        "HORIZONTALSECTION" => vec![
+            Step::Point { prompt: "Specify first corner:" },
+            Step::Point { prompt: "Specify opposite corner:" },
+            size("Specify elevation", "elevation", 1.2),
+            size("Specify depth", "depth", 1.2),
+            models,
+            point,
+        ],
+        "QUICKSLICE" => vec![models, Step::Point { prompt: "Specify start point:" }, Step::Point { prompt: "Specify end point:" }],
+        "CREATEHLR" => {
+            const PLACE: &[Opt] = &[Opt {
+                label: "View",
+                keyword: "V",
+                key: "place",
+                prompt: "Lay the picture in the plan or in the current view (? to list)",
+                kind: OptKind::Choice(|| HLR_PLACES.to_vec()),
+            }];
+            vec![models, point, Step::Accept { prompt: "Press Enter to create or choose an option:", options: PLACE }]
+        }
+        "2DSECTIONRESULTREFRESH" => vec![Step::Objects {
+            prompt: "Select sections and elevations or press Enter for all:",
+            filter: Filter::OptionalSections,
+            slot: 0,
+        }],
         "DRAPEADD" => vec![lines("Select contours:"), size("Specify base thickness", "thickness", 1.0)],
         _ => return None,
     })

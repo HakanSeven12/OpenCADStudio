@@ -85,6 +85,14 @@ pub enum Filter {
     Stairs,
     /// Spaces of a building.
     Spaces,
+    /// Section lines of a building.
+    SectionLines,
+    /// Elevation lines of a building.
+    ElevationLines,
+    /// Pictures of sections and elevations; a step of them may be passed with none selected.
+    OptionalSections,
+    /// What has a body: solids, surfaces, meshes, references and parts of a building.
+    Models,
 }
 
 impl Filter {
@@ -130,6 +138,25 @@ impl Filter {
             Filter::ProfileNetworkParts => |e| civil_class(e) == Some("AECC_GRAPH_PROFILE_NETWORK_PART"),
             Filter::Stairs => |e| arch_class(e) == Some("AEC_STAIR"),
             Filter::Spaces => |e| arch_class(e) == Some("AEC_SPACE"),
+            Filter::SectionLines => |e| arch_class(e) == Some("AEC_BDG_SECTIONLINE"),
+            Filter::ElevationLines => |e| arch_class(e) == Some("AEC_BDG_ELEVLINE"),
+            Filter::OptionalSections => |e| arch_class(e) == Some("AEC_2D_SECTION"),
+            // A space is air, and a section line is no part of what it shows.
+            Filter::Models => |e| match arch_class(e) {
+                Some(class) => !matches!(class, "AEC_SPACE" | "AEC_ZONE" | "AEC_BDG_SECTIONLINE" | "AEC_BDG_ELEVLINE" | "AEC_2D_SECTION"),
+                None => {
+                    matches!(
+                        e,
+                        EntityType::Solid3D(_)
+                            | EntityType::Surface(_)
+                            | EntityType::Region(_)
+                            | EntityType::Mesh(_)
+                            | EntityType::PolygonMesh(_)
+                            | EntityType::PolyfaceMesh(_)
+                            | EntityType::Insert(_)
+                    )
+                }
+            },
             Filter::LotLineSources => |e| {
                 matches!(e, EntityType::Line(_) | EntityType::Arc(_) | EntityType::LwPolyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_))
             },
@@ -604,7 +631,7 @@ impl CadCommand for SurfaceCommand {
             // Enter with nothing selected ends the command.
             Some(Step::Objects { slot, filter, .. })
                 if self.request.objects[slot].is_empty()
-                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::SurfacePoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments | Filter::OptionalCorridors) =>
+                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::SurfacePoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments | Filter::OptionalCorridors | Filter::OptionalSections) =>
             {
                 CmdResult::Done
             }

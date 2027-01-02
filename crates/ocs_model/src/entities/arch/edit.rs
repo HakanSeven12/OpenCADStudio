@@ -81,13 +81,23 @@ pub(super) fn each_value(record: &mut AecRecord, edit: &mut impl FnMut(&str, &mu
 
 /// Makes the lengths of an object `by` times as long.
 fn scale_sizes(body: &mut AecRecord, by: f64) {
+    // The box around it, in its own axes.
+    for field in body.fields.iter_mut().filter(|field| field.name.is_empty()) {
+        if let AecValue::Point(p) = &mut field.value {
+            *p = *p * by;
+        }
+    }
     each_value(body, &mut |name, value| match (name, value) {
         (
             "width" | "height" | "rise" | "length" | "radius" | "leaf" | "x_scale" | "y_scale" | "z_scale" | "vertex_x"
-            | "vertex_y" | "end_x" | "end_y",
+            | "vertex_y" | "end_x" | "end_y" | "depth" | "thickness" | "overhang" | "base_height" | "face_height" | "at" | "at_y"
+            | "vertical_offset" | "horizontal_offset" | "handrail_height" | "guardrail_height" | "bottom_rail_height"
+            | "baluster_spacing" | "post_spacing" | "x_size" | "y_size" | "x_bay" | "y_bay" | "x_start" | "x_end" | "y_start"
+            | "y_end" | "start_depth" | "end_depth" | "lower_extension" | "subdivisions",
             AecValue::Real(size),
         ) => *size *= by,
-        ("offset", AecValue::Point(offset)) => *offset = *offset * by,
+        ("start" | "along" | "vertices" | "from" | "to", AecValue::Pair(p)) => *p = *p * by,
+        ("offset" | "pivot", AecValue::Point(offset)) => *offset = *offset * by,
         _ => {}
     });
 }
@@ -469,6 +479,15 @@ pub fn follows(document: &Document, handle: Handle, t: &EntityTransform) -> bool
             }
             // Sizes that only its style gives would stay as they were.
             "AEC_STAIR" | "AEC_MASKBLOCK_REF" => map.is_rigid(),
+            "AEC_MASS_ELEM" | "AEC_ROOF" | "AEC_ROOFSLAB" | "AEC_SLAB" | "AEC_SPACE" | "AEC_COLUMN_GRID" | "AEC_CEILING_GRID"
+            | "AEC_BDG_SECTIONLINE" | "AEC_BDG_ELEVLINE" | "AEC_2D_SECTION" => {
+                let mut understood = true;
+                let mut body = body.clone();
+                each_value(&mut body, &mut |name, value| {
+                    understood &= !(name.is_empty() && matches!(value, AecValue::Real(size) if *size != 0.0));
+                });
+                map.scale == 1.0 || understood
+            }
             class if kinds::is_known(class) => map.is_rigid() || (map.scale == 1.0 && class != "AECS_MEMBER"),
             _ => false,
         })

@@ -4,14 +4,14 @@
 
 use super::body::Body;
 use super::stairs::Steps;
-use super::{object_record, ring_points, Frame, Line};
+use super::{object_record, ring_points, sections, Frame, Line};
 use crate::entities::proxy_graphics::{ProxyStyle, ProxyText};
 use document::classes::aec::{AecRecord, AecValue};
 use document::classes::ToolsetEntity;
 use document::types::Handle;
 use document::Document;
 use glam::{DVec2, DVec3};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// The kinds with a body, besides those that stand in `body`.
 pub(super) fn is_solid(class: &str) -> bool {
@@ -32,7 +32,11 @@ pub(super) fn is_solid(class: &str) -> bool {
 
 /// Every kind this module draws.
 pub(super) fn is_known(class: &str) -> bool {
-    is_solid(class) || matches!(class, "AEC_ZONE" | "AEC_COLUMN_GRID" | "AEC_CEILING_GRID")
+    is_solid(class)
+        || matches!(
+            class,
+            "AEC_ZONE" | "AEC_COLUMN_GRID" | "AEC_CEILING_GRID" | "AEC_BDG_SECTIONLINE" | "AEC_BDG_ELEVLINE" | "AEC_2D_SECTION"
+        )
 }
 
 /// What an object shows in plan.
@@ -63,6 +67,8 @@ pub(super) fn plan(data: &ToolsetEntity, document: &Document) -> Option<(Vec<Lin
     };
     let lines = match class {
         "AEC_COLUMN_GRID" | "AEC_CEILING_GRID" => grid_lines(&frame, record.object("grid")?)?,
+        "AEC_BDG_SECTIONLINE" | "AEC_BDG_ELEVLINE" => sections::line_plan(&frame, record)?,
+        "AEC_2D_SECTION" => sections::picture(&frame, record)?.into_iter().map(|(_, line)| line).collect(),
         "AEC_ZONE" => {
             label(frame.origin.to_array(), record.text("zone_name").unwrap_or_default());
             let middle = |zoned: &AecRecord| space_middle(document, zoned.reference("target")?);
@@ -126,7 +132,8 @@ pub(super) fn body(class: &str, record: &AecRecord, document: &Document) -> Opti
             body.triangles.retain(|face| face.iter().all(|p| frame.local(*p).z.abs() < 1e-6 * height));
         }
         "AECS_MEMBER" => {
-            let (section, path) = (member_section(record, document)?, ring_points(record.object("path")?)?);
+            let (mut section, path) = (member_section(record, document)?, ring_points(record.object("path")?)?);
+            justify(&mut section, record.integer("justification")?);
             for run in path.windows(2) {
                 let along = run[1] - run[0];
                 let (way, side) = (frame.x * along.x + frame.y * along.y, along.normalize_or_zero().perp());
@@ -136,7 +143,7 @@ pub(super) fn body(class: &str, record: &AecRecord, document: &Document) -> Opti
                 body.extrude(&[ring], way);
             }
         }
-        "AEC_MASS_ELEM" => mass(&mut body, &frame, record)?,
+        "AEC_MASS_ELEM" => mass(&mut body, &frame, record, document)?,
         _ => return None,
     }
     Some(body)
@@ -205,21 +212,39 @@ fn stair_plan(stair: &Steps) -> Vec<Line> {
 // ── Grids ───────────────────────────────────────────────────────────────────
 
 fn grid_lines(frame: &Frame, grid: &AecRecord) -> Option<Vec<Line>> {
-    let axis = |size: &str, bay: &str, nodes: Option<&AecRecord>| {
+    if grid.class_name == "AecGeCustomGrid" {
+        let mut segments = Vec::new();
+        within(grid, "AecGeCustomGridSegment", &mut segments);
+        // ponytail: an arc shows as its stored picture; draw it once a grid
+        // with one is at hand.
+        let line = |segment: &AecRecord| {
+            let curve = segment.object("curve")?;
+            let straight = !curve.fields.iter().any(|field| matches!(field.value, AecValue::Real(_)));
+            let (start, along) = (pair(curve, "start")?, pair(curve, "along")?);
+            straight.then(|| frame.line([start, start + along]))
+        };
+        return segments.into_iter().map(line).collect();
+    }
+    let nodes: Vec<&AecRecord> = grid
+        .fields
+        .iter()
+        .filter_map(|field| held(&field.value))
+        .flat_map(listed)
+        .filter(|node| node.class_name == "AecLayoutGrid2dNode")
+        .collect();
+    let axis = |size: &str, bay: &str, name: &str| {
         let (size, bay) = (grid.real(size)?, grid.real(bay)?);
-        let mut at: Vec<f64> = nodes.into_iter().flat_map(|list| listed(list)).filter_map(|node| node.real("at")).collect();
+        let mut at: Vec<f64> = nodes.iter().filter_map(|node| node.real(name)).collect();
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|a, b| (*a - *b).abs() <= 1e-9 * size);
         if at.is_empty() {
             let count = if bay > 0.0 { (size / bay + 1e-6).floor().min(10_000.0) } else { 0.0 };
             at = (0..=count as usize).map(|k| k as f64 * bay).collect();
         }
         Some((size, at))
     };
-    let mut lists = grid.fields.iter().filter_map(|field| match &field.value {
-        AecValue::Object(list) if list.class_name == "AecImpArray" => Some(&**list),
-        _ => None,
-    });
-    let (width, x) = axis("x_size", "x_bay", lists.next())?;
-    let (depth, y) = axis("y_size", "y_bay", lists.next())?;
+    let (width, x) = axis("x_size", "x_bay", "at")?;
+    let (depth, y) = axis("y_size", "y_bay", "at_y")?;
     let across = x.iter().map(|x| frame.line([DVec2::new(*x, 0.0), DVec2::new(*x, depth)]));
     let along = y.iter().map(|y| frame.line([DVec2::new(0.0, *y), DVec2::new(width, *y)]));
     Some(across.chain(along).collect())
@@ -349,34 +374,57 @@ fn railing(body: &mut Body, frame: &Frame, record: &AecRecord, document: &Docume
 fn roof(body: &mut Body, frame: &Frame, solid: &AecRecord) -> Option<()> {
     let profile = solid.object("profile")?;
     let mut walls = outline(profile)?;
+    let mut edges: Vec<&AecRecord> = profile.items("rings").next()?.all("segment").filter_map(held).collect();
+    // ponytail: an edge with two slopes, one over the other, shows as its
+    // stored picture.
+    if edges.len() != walls.len() || edges.iter().any(|edge| edge.all("face_slope").count() != 1) {
+        return None;
+    }
     if super::shape::area(&walls) < 0.0 {
         walls.reverse();
+        edges.reverse();
+        edges.rotate_left(1);
     }
-    let edge = profile.items("rings").next()?.all("segment").find_map(held)?;
-    let (slope, overhang) = (edge.real("face_slope")?, edge.real("overhang")?);
-    let plate = edge.real("face_height").unwrap_or(0.0) + edge.real("base_height").unwrap_or(0.0);
-    let rise = slope.tan();
-    if !rise.is_finite() || rise < 0.0 {
+    let overhang = edges[0].real("overhang")?;
+    if edges.iter().any(|edge| edge.real("overhang") != Some(overhang)) {
+        return None;
+    }
+    let slopes: Vec<f64> = edges.iter().map(|edge| edge.real("face_slope")).collect::<Option<_>>()?;
+    if slopes.iter().any(|slope| !(0.0..=FRAC_PI_2 + 1e-9).contains(slope)) {
         return None;
     }
     let eaves = widened(&walls, overhang)?;
-    let sides = Sides::new(&eaves)?;
-    let down = frame.z * (solid.real("thickness")? / slope.cos());
-    for side in 0..eaves.len() {
-        let height = |p: DVec2| plate + (sides.distance(side, p) - overhang) * rise;
+    let heights = edges.iter().zip(&slopes).map(|(edge, slope)| {
+        let plate = edge.real("face_height").unwrap_or(0.0) + edge.real("base_height").unwrap_or(0.0);
+        (*slope < FRAC_PI_2 - 1e-6).then(|| (plate - overhang * slope.tan(), slope.tan()))
+    });
+    let sides = Sides::new(&eaves, heights)?;
+    let thickness = match solid.object("solution") {
+        Some(solution) => solution.all("depth").filter_map(|depth| match depth {
+            AecValue::Real(depth) => Some(*depth),
+            _ => None,
+        }).fold(0.0, f64::max),
+        None => solid.real("thickness")?,
+    };
+    let near = 1e-9 * eaves[0].distance(eaves[1]).max(1.0);
+    for (side, slope) in slopes.iter().enumerate() {
+        let Some(height) = sides.heights[side] else { continue };
+        let down = frame.z * (thickness / slope.cos());
         let mut faces = Body::default();
         let pieces = sides.face(side, &eaves);
         for piece in &pieces {
-            let top: Vec<DVec3> = piece.iter().map(|p| DVec3::from(frame.at(*p)) + frame.z * height(*p)).collect();
+            let top: Vec<DVec3> = piece.iter().map(|p| DVec3::from(frame.at(*p)) + frame.z * height.at(*p)).collect();
             let foot = top.iter().map(|p| *p - down).collect();
             faces.loft(&[foot], &[top]);
         }
         // Where two pieces of one face meet there is no edge.
         faces.edges.clear();
         for edge in outer_edges(&pieces) {
-            let [a, b] = edge.map(|p| DVec3::from(frame.at(p)) + frame.z * height(p));
+            let [a, b] = edge.map(|p| DVec3::from(frame.at(p)) + frame.z * height.at(p));
             faces.edges.push([a, b]);
-            if sides.distance(side, edge[0]).max(sides.distance(side, edge[1])) < 1e-9 * eaves[0].distance(eaves[1]).max(1.0) {
+            // The rim: along its own eaves and along the gables.
+            let rim = |line: usize| edge.iter().all(|p| sides.distance(line, *p).abs() < near);
+            if (0..eaves.len()).any(|line| (line == side || sides.heights[line].is_none()) && rim(line)) {
                 faces.edges.extend([[a - down, b - down], [a, a - down]]);
             }
         }
@@ -398,24 +446,38 @@ fn widened(ring: &[DVec2], by: f64) -> Option<Vec<DVec2>> {
 }
 
 /// The sides of an outline that runs anticlockwise, each the foot of a face
-/// that rises inwards, all as steep.
+/// that rises inwards.
 struct Sides {
     /// A point of each side and the way in from it.
     lines: Vec<(DVec2, DVec2)>,
     /// Whether the outline turns left at the start of each side.
     convex: Vec<bool>,
+    /// How high the face of each side is over the plan, `None` for a gable,
+    /// which has none.
+    heights: Vec<Option<Affine>>,
 }
 
 type Piece = Vec<DVec2>;
 
 impl Sides {
-    fn new(ring: &[DVec2]) -> Option<Self> {
+    /// `heights` has the height of each face at its line and its rise, `None`
+    /// for a gable. A gable next to a corner that turns in is not covered.
+    fn new(ring: &[DVec2], heights: impl Iterator<Item = Option<(f64, f64)>>) -> Option<Self> {
         let n = ring.len();
         let lines: Vec<_> = (0..n)
             .map(|i| Some((ring[i], (ring[(i + 1) % n] - ring[i]).try_normalize()?.perp())))
             .collect::<Option<_>>()?;
-        let convex = (0..n).map(|i| lines[(i + n - 1) % n].1.perp_dot(lines[i].1) >= 0.0).collect();
-        Some(Self { lines, convex })
+        let convex: Vec<_> = (0..n).map(|i| lines[(i + n - 1) % n].1.perp_dot(lines[i].1) >= 0.0).collect();
+        let heights: Vec<_> = heights
+            .zip(&lines)
+            .map(|(height, line)| {
+                let (foot, rise) = height?;
+                let Affine(way, at) = Affine::of(*line);
+                Some(Affine(way * rise, at * rise + foot))
+            })
+            .collect();
+        let covered = (0..n).all(|i| heights[i].is_some() || (convex[i] && convex[(i + 1) % n]));
+        covered.then_some(Self { lines, convex, heights })
     }
 
     fn distance(&self, side: usize, p: DVec2) -> f64 {
@@ -429,7 +491,11 @@ impl Sides {
         let n = self.lines.len();
         let (before, after) = ((side + n - 1) % n, (side + 1) % n);
         let end = |other: usize, convex: bool| {
-            let gap = Affine::of(self.lines[other]).minus(Affine::of(self.lines[side]));
+            let gap = match (self.heights[other], self.heights[side]) {
+                (Some(other), Some(side)) => other.minus(side),
+                // A face runs on to the line of a gable.
+                _ => return Affine::of(self.lines[other]),
+            };
             if convex { gap } else { gap.opposite() }
         };
         [Affine::of(self.lines[side]), end(before, self.convex[side]), end(after, self.convex[after])]
@@ -450,9 +516,10 @@ impl Sides {
             .map(|corners| corners.iter().map(|p| DVec2::new(p[0], p[1])).collect::<Piece>())
             .filter_map(|piece| self.reach(side).iter().try_fold(piece, |piece, keep| cut(&piece, keep)))
             .collect();
-        let own = Affine::of(self.lines[side]);
+        let Some(own) = self.heights[side] else { return pieces };
         for other in (0..self.lines.len()).filter(|other| *other != side) {
-            let lower = own.minus(Affine::of(self.lines[other]));
+            let Some(height) = self.heights[other] else { continue };
+            let lower = own.minus(height);
             if lower.0.length() < 1e-9 {
                 continue;
             }
@@ -543,6 +610,21 @@ fn outer_edges(pieces: &[Piece]) -> Vec<[DVec2; 2]> {
 
 // ── Members ─────────────────────────────────────────────────────────────────
 
+/// Moves `section` so that its path runs through the point number
+/// `justification` of its box: from 1 at the top left to 9 at the bottom
+/// right. Any other number leaves it where it is drawn.
+fn justify(section: &mut [DVec2], justification: i32) {
+    if !(1..=9).contains(&justification) {
+        return;
+    }
+    let low = section.iter().copied().fold(DVec2::INFINITY, DVec2::min);
+    let high = section.iter().copied().fold(DVec2::NEG_INFINITY, DVec2::max);
+    let (column, row) = ((justification - 1) % 3, (justification - 1) / 3);
+    let share = DVec2::new(f64::from(column), f64::from(2 - row)) / 2.0;
+    let on = low + (high - low) * share;
+    section.iter_mut().for_each(|p| *p -= on);
+}
+
 /// The outline a member has all along, from the shape its style names.
 fn member_section(record: &AecRecord, document: &Document) -> Option<Vec<DVec2>> {
     let style = object_record(document, record.reference("style")?)?;
@@ -557,7 +639,7 @@ fn member_section(record: &AecRecord, document: &Document) -> Option<Vec<DVec2>>
 // ── Mass elements ───────────────────────────────────────────────────────────
 
 /// Each form stands on the middle of its foot.
-fn mass(body: &mut Body, frame: &Frame, record: &AecRecord) -> Option<()> {
+fn mass(body: &mut Body, frame: &Frame, record: &AecRecord, document: &Document) -> Option<()> {
     let size = |name: &str| record.real(name).filter(|size| *size > 0.0);
     let (half_width, half_depth) = (size("width").unwrap_or(0.0) / 2.0, size("depth").unwrap_or(0.0) / 2.0);
     let at = |x: f64, y: f64, z: f64| DVec3::from(frame.at(DVec2::new(x, y))) + frame.z * z;
@@ -572,6 +654,22 @@ fn mass(body: &mut Body, frame: &Frame, record: &AecRecord) -> Option<()> {
     };
     match record.class_name.strip_prefix("AecImpMassElem")? {
         "Box" => body.extrude(&[foot.map(|[x, y]| at(x, y, 0.0)).to_vec()], frame.z * size("height")?),
+        "Extrusion" => {
+            let defined = || object_record(document, record.reference("profile")?);
+            let own = record.object("outline");
+            let stored = if own.is_some() { None } else { Some(defined()?) };
+            let mut found = Vec::new();
+            within(own.or(stored.as_ref())?, "AecGeRing", &mut found);
+            let rings: Option<Vec<_>> = found.into_iter().chain(own.filter(|ring| ring.class_name == "AecGeRing")).map(corners).collect();
+            let rings = rings.filter(|rings| !rings.is_empty())?;
+            // The profile fills the width and the depth.
+            let low = rings.iter().flatten().copied().fold(DVec2::INFINITY, DVec2::min);
+            let high = rings.iter().flatten().copied().fold(DVec2::NEG_INFINITY, DVec2::max);
+            let fit = DVec2::new(size("width")?, size("depth")?) / (high - low);
+            let foot = |p: &DVec2| (*p - (low + high) / 2.0) * fit;
+            let rings: Vec<_> = rings.iter().map(|ring| ring.iter().map(foot).map(|p| at(p.x, p.y, 0.0)).collect()).collect();
+            body.extrude(&rings, frame.z * size("height")?);
+        }
         "RightTriangle" => {
             carried(&[[-half_width, 0.0], [half_width, 0.0], [-half_width, size("height")?]], half_depth);
         }

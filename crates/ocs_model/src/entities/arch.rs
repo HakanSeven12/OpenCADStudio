@@ -13,6 +13,7 @@ mod hatch;
 mod kinds;
 mod look;
 mod openings;
+mod sections;
 mod shape;
 mod stairs;
 mod walls;
@@ -22,6 +23,7 @@ pub use carry::{settle_copies, Carried, Copy, Table};
 pub use edit::{adopt_copies, follows, held_by, redraw_neighbours, seat_at, tags_held_by, transform, wall_outline, Seat, Written};
 pub use kinds::draped;
 pub use look::{Look, Paint};
+pub use sections::{section_line, sectioned_by, SectionLine};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 
 use crate::entities::proxy_graphics::{Decoded, ProxyPolyline, ProxyStyle};
@@ -75,6 +77,7 @@ pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
             let lines = openings::Opening::read(data, document)?.part_lines()?;
             lines.into_iter().filter_map(|(part, line)| Some((styles.of(part)?, line))).collect()
         }
+        "AEC_2D_SECTION" => sections::styled_picture(data)?,
         class if kinds::is_known(class) => {
             let (lines, texts) = kinds::plan(data, document)?;
             drawn.texts = texts;

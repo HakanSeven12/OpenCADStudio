@@ -1365,6 +1365,70 @@
       </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Architecture">
+      <MenuMacro UID="arch_section_line">
+        <Macro>
+          <Name>Section Line</Name>
+          <Command>^C^C_BLDGSECTIONLINEADD</Command>
+          <Image ID="arch/arch_section_line"/>
+          <CLICommand>BLDGSECTIONLINEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_section_generate">
+        <Macro>
+          <Name>Generate Section</Name>
+          <Command>^C^C_BLDGSECTIONLINEGENERATE</Command>
+          <Image ID="arch/arch_section_generate"/>
+          <CLICommand>BLDGSECTIONLINEGENERATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_elevation_line">
+        <Macro>
+          <Name>Elevation Line</Name>
+          <Command>^C^C_BLDGELEVATIONLINEADD</Command>
+          <Image ID="arch/arch_elevation_line"/>
+          <CLICommand>BLDGELEVATIONLINEADD</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_elevation_generate">
+        <Macro>
+          <Name>Generate Elevation</Name>
+          <Command>^C^C_BLDGELEVATIONLINEGENERATE</Command>
+          <Image ID="arch/arch_elevation_generate"/>
+          <CLICommand>BLDGELEVATIONLINEGENERATE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_horizontal_section">
+        <Macro>
+          <Name>Horizontal Section</Name>
+          <Command>^C^C_HORIZONTALSECTION</Command>
+          <Image ID="arch/arch_horizontal_section"/>
+          <CLICommand>HORIZONTALSECTION</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_quick_slice">
+        <Macro>
+          <Name>Quick Slice</Name>
+          <Command>^C^C_QUICKSLICE</Command>
+          <Image ID="arch/arch_quick_slice"/>
+          <CLICommand>QUICKSLICE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_hidden_line">
+        <Macro>
+          <Name>Hidden Line Projection</Name>
+          <Command>^C^C_CREATEHLR</Command>
+          <Image ID="arch/arch_hidden_line"/>
+          <CLICommand>CREATEHLR</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="arch_section_refresh">
+        <Macro>
+          <Name>Batch Refresh</Name>
+          <Command>^C^C_2DSECTIONRESULTREFRESH</Command>
+          <Image ID="arch/arch_section_refresh"/>
+          <CLICommand>2DSECTIONRESULTREFRESH</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="arch_wall">
         <Macro>
           <Name>Wall</Name>
@@ -22512,6 +22576,23 @@
               </RibbonSplitButton>
             </RibbonRow>
           </RibbonPanelSource>
+          <RibbonPanelSource UID="rpArchitectureSection" Text="Section &amp; Elevation" KeyTip="SE">
+            <Name>Architecture - Section &amp; Elevation</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Section Line" OcsId="ARCH_SECTION_LINE" OcsImage="arch/arch_section_line" OcsDefault="BLDGSECTIONLINEADD" KeyTip="SL">
+                <RibbonCommandButton MenuMacroID="arch_section_line"/>
+                <RibbonCommandButton MenuMacroID="arch_section_generate"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Elevation Line" OcsId="ARCH_ELEVATION_LINE" OcsImage="arch/arch_elevation_line" OcsDefault="BLDGELEVATIONLINEADD" KeyTip="EL">
+                <RibbonCommandButton MenuMacroID="arch_elevation_line"/>
+                <RibbonCommandButton MenuMacroID="arch_elevation_generate"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="arch_horizontal_section" ButtonStyle="LargeWithText" KeyTip="HS"/>
+              <RibbonCommandButton MenuMacroID="arch_quick_slice" ButtonStyle="LargeWithText" KeyTip="QS"/>
+              <RibbonCommandButton MenuMacroID="arch_hidden_line" ButtonStyle="LargeWithText" KeyTip="HL"/>
+              <RibbonCommandButton MenuMacroID="arch_section_refresh" ButtonStyle="LargeWithText" KeyTip="BR"/>
+            </RibbonRow>
+          </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertCivilGroundData" Text="Ground Data" KeyTip="GD">
             <Name>Insert Civil - Ground Data</Name>
             <RibbonRow>
@@ -25476,6 +25557,7 @@
           <RibbonTabSource UID="rtArchitecture" Text="Architecture" KeyTip="AR">
             <Name>Architecture</Name>
             <RibbonPanelSourceReference PanelId="rpArchitectureBuild"/>
+            <RibbonPanelSourceReference PanelId="rpArchitectureSection"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="CI">
             <Name>Civil</Name>

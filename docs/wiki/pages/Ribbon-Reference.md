@@ -114,6 +114,17 @@ In All Tools. The panel **Building** has one large button for each kind of build
 | Ceiling Grid | `CEILINGGRIDADD` |
 | Box | The mass elements of `MASSELEMENTADD`, and Drape `DRAPEADD`, a mesh over contours |
 
+The panel **Section & Elevation** draws the lines sections and elevations are taken from, and their pictures.
+
+| Button | What it does |
+| --- | --- |
+| Section Line | `BLDGSECTIONLINEADD` draws the line, with jogs if you pick more than two points; it looks to its left. `BLDGSECTIONLINEGENERATE` takes the section of the objects you select |
+| Elevation Line | `BLDGELEVATIONLINEADD` and `BLDGELEVATIONLINEGENERATE`, the same for an elevation |
+| Horizontal Section | `HORIZONTALSECTION` looks down from a level on the rectangle you pick |
+| Quick Slice | `QUICKSLICE` draws the outline of what an upright plane through two points cuts, as polylines |
+| Hidden Line Projection | `CREATEHLR` draws the current view of the objects as a block of lines, without the hidden ones |
+| Batch Refresh | `2DSECTIONRESULTREFRESH` takes the sections and elevations again after the model or the line changed |
+
 ## Civil
 
 In All Tools, beside the Modify and Analyze tabs of the Civil workspace. It holds the panels that workspace has on its other tabs: Palettes, Create Ground Data, Create Design and Profile & Section Views from Home, Ground Data from Insert, Labels & Tables from Annotate, and Plan Production and Machine Control from Output.

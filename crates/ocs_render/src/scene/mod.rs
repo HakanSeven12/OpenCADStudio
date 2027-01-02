@@ -58,6 +58,7 @@ pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;
 mod plot_hiding;
+pub use plot_hiding::section;
 mod raised;
 pub mod raster_reseed;
 #[cfg(not(target_arch = "wasm32"))]

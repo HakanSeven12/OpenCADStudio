@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 mod numbered_boxes;
 mod painting;
+pub mod section;
 mod shaded;
 
 type Ring = Vec<[f64; 2]>;

@@ -17,16 +17,16 @@ use crate::scene::ChangeKind;
 
 type New = (ArchObject, ArchPlace);
 
-fn stored(p: DVec3) -> Vector3 {
+pub(super) fn stored(p: DVec3) -> Vector3 {
     Vector3::new(p.x, p.y, p.z)
 }
 
-fn flat(p: DVec2) -> Vector2 {
+pub(super) fn flat(p: DVec2) -> Vector2 {
     Vector2::new(p.x, p.y)
 }
 
 /// The place at `origin` whose axes run along `x` and, upright to it, `z`.
-fn place(origin: DVec3, x: DVec3, z: DVec3) -> ArchPlace {
+pub(super) fn place(origin: DVec3, x: DVec3, z: DVec3) -> ArchPlace {
     ArchPlace { origin: stored(origin), x_axis: stored(x), y_axis: stored(z.cross(x)), z_axis: stored(z) }
 }
 
@@ -58,7 +58,7 @@ fn outlined(points: &[DVec3], height: f64) -> Result<(ArchPlace, Vec<DVec2>), St
     Ok((place(first + DVec3::Z * height, DVec3::X, DVec3::Z), corners))
 }
 
-fn few_points() -> String {
+pub(super) fn few_points() -> String {
     crate::t!("The points are too few or too close together.").into_owned()
 }
 
@@ -98,6 +98,10 @@ impl OpenCADStudio {
     pub(super) fn building(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
         let document = &self.tabs[i].scene.session.document;
         let metre = 1.0 / crate::entities::civil::metres_per_unit(document);
+        if let Some(done) = self.building_section(i, req, metre) {
+            return done;
+        }
+        let document = &self.tabs[i].scene.session.document;
         let size = |key: &str| {
             let value = req.value(key, 0.0);
             if value > 0.0 { Ok(value) } else { Err(crate::t!("One of the values is out of range.").into_owned()) }
@@ -327,8 +331,19 @@ impl OpenCADStudio {
         self.add_building_parts(i, metre, new, style)
     }
 
-    /// Adds `new` to the space worked in, inside an undo step already begun.
-    fn add_building_parts(&mut self, i: usize, metre: f64, new: Vec<New>, style: Option<Handle>) -> Result<String, String> {
+    /// Adds `new` to the space worked in, inside an undo step already begun, and tells how many.
+    pub(super) fn add_building_parts(&mut self, i: usize, metre: f64, new: Vec<New>, style: Option<Handle>) -> Result<String, String> {
+        let added = self.place_building_parts(i, metre, new, style)?;
+        Ok(crate::tf!("{} object(s) created.", added.len()).into_owned())
+    }
+
+    pub(super) fn place_building_parts(
+        &mut self,
+        i: usize,
+        metre: f64,
+        new: Vec<New>,
+        style: Option<Handle>,
+    ) -> Result<Vec<Handle>, String> {
         let scene = &mut self.tabs[i].scene;
         let owner = scene.current_layout_block_handle_pub();
         let new: Vec<NewArchObject> = new
@@ -348,7 +363,7 @@ impl OpenCADStudio {
         }
         scene.bump_entities(&changes);
         self.tabs[i].dirty = true;
-        Ok(crate::tf!("{} object(s) created.", added.len()).into_owned())
+        Ok(added)
     }
 
     /// Doors, windows and openings where walls were picked.

@@ -1,4 +1,4 @@
-use super::helpers::{entity_type_key, entity_type_label, title_case_word};
+use super::helpers::entity_type_label;
 use super::{OpenCADStudio, VARIES_LABEL};
 use crate::io::linetypes;
 use crate::scene::model::object::{GripDef, PropValue};
@@ -1123,35 +1123,25 @@ pub(super) fn make_sections_read_only(
 pub(super) fn build_selection_groups(
     selected: &[(Handle, &EntityType)],
 ) -> Vec<ui::properties::SelectionGroup> {
-    let mut groups = vec![ui::properties::SelectionGroup {
-        label: format!("{} ({})", t!("All").into_owned(), selected.len()),
-        handles: selected.iter().map(|(handle, _)| *handle).collect(),
-    }];
-
+    let group = |name: &str, handles: Vec<Handle>| ui::properties::SelectionGroup {
+        label: format!("{name} ({})", handles.len()),
+        handles,
+    };
     let mut by_type: std::collections::BTreeMap<String, Vec<Handle>> =
         std::collections::BTreeMap::new();
     for (handle, entity) in selected {
         by_type
-            .entry(entity_type_key(entity))
+            .entry(entity_type_label(entity))
             .or_default()
             .push(*handle);
     }
 
-    for (kind, handles) in by_type {
-        groups.push(ui::properties::SelectionGroup {
-            label: format!(
-                "{}({})",
-                if kind == "insert" {
-                    t!("Block Reference").into_owned()
-                } else {
-                    t!(title_case_word(&kind)).into_owned()
-                },
-                handles.len()
-            ),
-            handles,
-        });
+    // The first group is the one shown: of one type, the type itself (#6550).
+    let mut groups = Vec::with_capacity(by_type.len() + 1);
+    if by_type.len() > 1 {
+        groups.push(group(&t!("All"), selected.iter().map(|(handle, _)| *handle).collect()));
     }
-
+    groups.extend(by_type.into_iter().map(|(name, handles)| group(&name, handles)));
     groups
 }
 

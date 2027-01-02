@@ -71,7 +71,11 @@ impl OpenCADStudio {
         // edit buffer only survives a rebuild for the *same* selection.
         let prev_handles = std::mem::take(&mut self.tabs[i].properties.source_handles);
         let previous_definition = self.tabs[i].properties.block_definition;
-        let selected_group = self.tabs[i].properties.selected_group.clone();
+        // The only group of a selection was not picked by anyone: it does not
+        // narrow the next selection to its type.
+        let panel = &self.tabs[i].properties;
+        let selected_group =
+            panel.selected_group.clone().filter(|_| panel.selection_groups.len() > 1);
 
         // Seed the per-thread unit context from the document header so the
         // entity property builders (which only see f64 values) can format

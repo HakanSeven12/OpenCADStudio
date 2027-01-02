@@ -445,13 +445,16 @@ pub(super) fn caret_room() -> f32 {
 /// and the layers are there on every row, so selecting one keeps its list open.
 pub(super) fn with_caret<'a>(combo: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     let caret = crate::ui::kit::on_selected_row(crate::ui::icons::themed_arrow_down(9.0));
-    crate::ui::kit::marked(
-        combo,
-        container(caret)
-            .align_right(Length::Fill)
-            .center_y(Length::Fill)
-            .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]),
-    )
+    crate::ui::kit::marked(combo, list_arrow(caret))
+}
+
+/// `arrow` at the right end of the box it is laid over.
+pub(super) fn list_arrow<'a>(arrow: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(arrow)
+        .align_right(Length::Fill)
+        .center_y(Length::Fill)
+        .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X])
+        .into()
 }
 
 pub(super) fn prop_row_widget<'a>(label: &'a str, widget: Element<'a, Message>) -> Element<'a, Message> {

@@ -684,7 +684,7 @@ impl PropertiesPanel {
                 .style(muted_text_style)
                 .into()
         } else {
-            combo_box(
+            let combo = combo_box(
                 &self.selection_group_combo,
                 "",
                 self.selected_group.as_ref(),
@@ -692,13 +692,12 @@ impl PropertiesPanel {
             )
             .size(ui_text::UI)
             .line_height(crate::ui::style::text::line())
-            .padding([2, 6])
+            .padding(Padding { top: 2.0, bottom: 2.0, left: 6.0, right: 18.0 })
             .input_style(combo_input_style)
             .menu_style(crate::ui::kit::pick_menu_style)
-            .menu_style(crate::ui::kit::pick_menu_style)
             .on_open(Message::Prop(PropMsg::ColorPickerClose))
-            .width(Length::Fill)
-            .into()
+            .width(Length::Fill);
+            crate::ui::kit::marked(combo, list_arrow(crate::ui::icons::themed_arrow_down(9.0)))
         };
 
         // The object list box, inset as far as the grid below it.

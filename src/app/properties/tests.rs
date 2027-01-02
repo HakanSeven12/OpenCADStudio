@@ -1344,3 +1344,46 @@ mod layer_order_tests {
         assert!(!ordered.iter().any(|n| n.starts_with('*') || n == "gone"));
     }
 }
+
+mod selection_group_tests {
+    use super::build_selection_groups;
+    use document::entities::{Circle, Line, LwPolyline};
+    use document::{EntityType, Handle};
+
+    fn labels(entities: &[EntityType]) -> Vec<String> {
+        let selected: Vec<_> = entities.iter().zip(1..).map(|(e, n)| (Handle::new(n), e)).collect();
+        build_selection_groups(&selected).into_iter().map(|group| group.label).collect()
+    }
+
+    /// Objects of one type show that type, not "All" (#6550).
+    #[test]
+    fn all_stands_before_the_types_only_when_there_are_several() {
+        let line = || EntityType::Line(Line::new());
+        let polyline = EntityType::LwPolyline(LwPolyline::new());
+        assert_eq!(labels(&[line(), line()]), ["Line (2)"]);
+        assert_eq!(
+            labels(&[line(), EntityType::Circle(Circle::new()), polyline, line()]),
+            ["All (4)", "Circle (1)", "Line (2)", "Polyline (1)"]
+        );
+    }
+
+    /// The type of the first two lines does not stay picked when other
+    /// objects join them.
+    #[test]
+    fn a_type_nobody_picked_does_not_narrow_the_next_selection() {
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let a = scene.add_entity(EntityType::Line(Line::new()));
+        let b = scene.add_entity(EntityType::Line(Line::new()));
+        let c = scene.add_entity(EntityType::Circle(Circle::new()));
+        let mut shown = |handles: &[Handle]| {
+            app.tabs[i].scene.replace_selection(handles.iter().copied().collect());
+            app.refresh_properties();
+            app.tabs[i].properties.selected_group.as_ref().map(|group| group.label.clone())
+        };
+        assert_eq!(shown(&[a, b]).as_deref(), Some("Line (2)"));
+        assert_eq!(shown(&[a, b, c]).as_deref(), Some("All (3)"));
+    }
+}

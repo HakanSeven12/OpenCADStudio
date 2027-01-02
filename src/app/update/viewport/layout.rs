@@ -356,7 +356,7 @@ impl OpenCADStudio {
         scene.bump_geometry();
         self.tabs[i].dirty = true;
         self.command_line
-            .push_output(crate::tf!("Layout \"{source}\" copied as \"{name}\"").as_ref());
+            .push_output(crate::tf!("Layout \"{source}\" duplicated as \"{name}\"").as_ref());
         let switch_task = self.on_layout_switch(name);
         Task::batch([cancel_task, switch_task])
     }

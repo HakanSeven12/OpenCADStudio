@@ -112,7 +112,7 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.tabs[i].layout_selection.reset_to(&first);
         self.command_line
-            .push_output(crate::tf!("Layouts copied: {}", copies.join(", ")).as_ref());
+            .push_output(crate::tf!("Layouts duplicated: {}", copies.join(", ")).as_ref());
         let switch_task = self.on_layout_switch(first);
         Task::batch([cancel_task, switch_task])
     }

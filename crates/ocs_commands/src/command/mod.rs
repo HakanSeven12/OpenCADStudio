@@ -448,6 +448,8 @@ pub enum DynRole {
     Radius,
     /// Distance shown labelled `⌀`; displayed/typed value is twice the radius.
     Diameter,
+    /// The picked distance is itself the diameter (CIRCLE, Center, Diameter).
+    DiameterDistance,
     /// Cartesian X-delta shown labelled `W` (rectangle width).
     Width,
     /// Cartesian Y-delta shown labelled `H` (rectangle height).
@@ -490,7 +492,7 @@ impl DynRole {
             // Beside the length or the angle it changes, a plain number too.
             DynRole::LengthChange | DynRole::AngleChange => "\u{0394} ",
             DynRole::Radius => "R",
-            DynRole::Diameter => "\u{2300}",
+            DynRole::Diameter | DynRole::DiameterDistance => "\u{2300}",
             DynRole::Count => "#",
         }
     }

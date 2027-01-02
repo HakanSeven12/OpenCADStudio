@@ -98,6 +98,21 @@ fn plane_distance(a: DVec3, b: DVec3, plane: WorkingPlane) -> f64 {
     d.x.hypot(d.y)
 }
 
+// In Center, Diameter the second pick measures the full diameter from
+// the fixed center. Only in 2-Point are the picks opposite ends.
+fn diameter_pick(center: DVec3, pt: DVec3, plane: WorkingPlane) -> CmdResult {
+    let diameter = plane_distance(center, pt, plane);
+    if diameter <= 1.0e-9 {
+        return CmdResult::NeedPoint;
+    }
+    defaults::set_circle_diam(diameter);
+    CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(center, diameter * 0.5, plane)))
+}
+
+fn diameter_wire(center: DVec3, pt: DVec3, plane: WorkingPlane) -> WireModel {
+    circle_wire(center, plane_distance(center, pt, plane) * 0.5, plane)
+}
+
 pub fn tangent_object_local(object: TangentObject, plane: WorkingPlane) -> TangentObject {
     match object {
         TangentObject::Line { p1, p2 } => TangentObject::Line {
@@ -242,14 +257,7 @@ impl CadCommand for CircleCommand {
                 defaults::set_circle_radius(r);
                 CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, r, self.plane)))
             }
-            StepCR::Diameter(c) => {
-                let radius = plane_distance(*c, pt, self.plane);
-                if radius <= 1.0e-9 {
-                    return CmdResult::NeedPoint;
-                }
-                defaults::set_circle_radius(radius);
-                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, radius, self.plane)))
-            }
+            StepCR::Diameter(c) => diameter_pick(*c, pt, self.plane),
         }
     }
     fn on_enter(&mut self) -> CmdResult {
@@ -273,11 +281,7 @@ impl CadCommand for CircleCommand {
                 plane_distance(center, pt, self.plane),
                 self.plane,
             )),
-            StepCR::Diameter(center) => Some(circle_wire(
-                center,
-                plane_distance(center, pt, self.plane),
-                self.plane,
-            )),
+            StepCR::Diameter(center) => Some(diameter_wire(center, pt, self.plane)),
             StepCR::Center => None,
         }
     }
@@ -357,7 +361,7 @@ impl crate::command::DynamicInput for CircleCommand {
             }),
             StepCR::Diameter(c) => Some(DynSpec {
                 anchor: DynAnchor::Point(c),
-                fields: vec![DynFieldSpec::new(DynRole::Diameter)],
+                fields: vec![DynFieldSpec::new(DynRole::DiameterDistance)],
                 guide: DynGuide::Radius,
                 ref_point: None,
             }),
@@ -416,14 +420,7 @@ impl CadCommand for CircleCDCommand {
                 self.step = StepCR::Diameter(pt);
                 CmdResult::NeedPoint
             }
-            StepCR::Diameter(c) => {
-                let radius = plane_distance(*c, pt, self.plane);
-                if radius <= 1.0e-9 {
-                    return CmdResult::NeedPoint;
-                }
-                defaults::set_circle_radius(radius);
-                CmdResult::Edit(DocumentEdit::CommitAndExit(make_circle(*c, radius, self.plane)))
-            }
+            StepCR::Diameter(c) => diameter_pick(*c, pt, self.plane),
             StepCR::Radius(_) => unreachable!(),
         }
     }
@@ -440,11 +437,7 @@ impl CadCommand for CircleCDCommand {
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         if let StepCR::Diameter(c) = &self.step {
-            Some(circle_wire(
-                *c,
-                plane_distance(*c, pt, self.plane),
-                self.plane,
-            ))
+            Some(diameter_wire(*c, pt, self.plane))
         } else {
             None
         }
@@ -477,7 +470,7 @@ impl crate::command::DynamicInput for CircleCDCommand {
             StepCR::Center => None,
             StepCR::Diameter(c) => Some(DynSpec {
                 anchor: DynAnchor::Point(c),
-                fields: vec![DynFieldSpec::new(DynRole::Diameter)],
+                fields: vec![DynFieldSpec::new(DynRole::DiameterDistance)],
                 guide: DynGuide::Radius,
                 ref_point: None,
             }),
@@ -1906,6 +1899,72 @@ inventory::submit!(crate::command::CommandRegistration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check_circle(result: CmdResult, center: DVec3, radius: f64) {
+        let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Circle(c))) = result else {
+            panic!("expected a completed circle");
+        };
+        assert!(center.distance(DVec3::new(c.center.x, c.center.y, c.center.z)) < 1e-8);
+        assert!((c.radius - radius).abs() < 1e-8);
+    }
+
+    #[test]
+    fn center_diameter_measures_the_same_distance_for_preview_point_and_value() {
+        use crate::command::DynRole;
+        let saved = defaults::get_circle_radius();
+        let center = DVec3::new(400., 210., 0.);
+        let end = DVec3::new(440., 240., 0.);
+        for direct in [true, false] {
+            let start = || {
+                let mut cmd: Box<dyn CadCommand> = if direct {
+                    Box::new(CircleCDCommand::new())
+                } else {
+                    Box::new(CircleCommand::new())
+                };
+                assert!(matches!(cmd.on_point(center), CmdResult::NeedPoint));
+                if !direct {
+                    assert!(matches!(cmd.on_text_input("D"), Some(CmdResult::NeedPoint)));
+                }
+                cmd
+            };
+            let mut cmd = start();
+            let spec = cmd.dynamic_input().unwrap().dyn_spec().unwrap();
+            assert_eq!(spec.fields[0].role.label(), DynRole::Diameter.label());
+            assert_eq!(spec.fields[0].role.value_scale(), 1.);
+            assert!(matches!(cmd.on_point(center), CmdResult::NeedPoint));
+            let wire = cmd.on_mouse_move(end).unwrap();
+            let TangentGeom::PlanarCircle { radius, .. } = &wire.tangent_geoms[0] else {
+                panic!("expected a circle preview");
+            };
+            assert!((*radius - 25.).abs() < 1e-8);
+            check_circle(cmd.on_point(end), center, 25.);
+            assert_eq!(defaults::get_circle_diam(), 50.);
+            check_circle(start().on_enter(), center, 25.);
+            check_circle(start().on_text_input("50").unwrap(), center, 25.);
+        }
+        defaults::set_circle_radius(saved);
+    }
+
+    #[test]
+    fn tangent_methods_choose_the_circle_near_the_picked_contacts() {
+        use crate::command::tangent_point;
+        let saved = defaults::get_circle_radius();
+        let p = |x, y| DVec3::new(x, y, 0.);
+        let line = |p1, p2| TangentObject::Line { p1, p2 };
+        let mut ttr = CircleTTRCommand::new();
+        let corner = p(40., 300.);
+        tangent_point(&mut ttr, line(corner, p(40., 400.)), p(40., 330.));
+        tangent_point(&mut ttr, line(corner, p(170., 300.)), p(70., 300.));
+        check_circle(ttr.on_text_input("30").unwrap(), p(70., 330.), 30.);
+
+        let mut ttt = CircleTTTCommand::new();
+        let (a, b, c) = (p(250., 300.), p(250., 390.), p(370., 300.));
+        tangent_point(&mut ttt, line(a, b), p(250., 330.));
+        tangent_point(&mut ttt, line(a, c), p(280., 300.));
+        let result = tangent_point(&mut ttt, line(c, b), p(298., 354.));
+        check_circle(result, p(280., 330.), 30.);
+        defaults::set_circle_radius(saved);
+    }
 
     fn has_candidate(cands: &[DVec3], want: DVec3) -> bool {
         cands.iter().any(|c| c.distance(want) < 1e-6)

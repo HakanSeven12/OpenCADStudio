@@ -217,6 +217,7 @@
 - **Medium ribbon buttons** for plugins: a 24 px icon with or without its name, two in the height of a panel, as a button or as a split button with a list (`RibbonItem::MediumTool` and `MediumDropdown`, plugin API v117, #6432).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
 - A map in a dialog that replaces another one with the same map asks for its pictures again. It stayed grey until you moved it (#6263).
+- **Function keys of a plugin:** a plugin can bring function keys of its own, such as Shift+F1, that work while its ribbon tab is shown. Your own keys come first, and two plugins can use the same key. *([@ohagmann](https://github.com/ohagmann), #6548)*
 
 ## Polar tracking
 

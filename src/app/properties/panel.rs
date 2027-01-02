@@ -471,6 +471,31 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
     }
 
+    /// Brings the General rows of the no-selection panel up to what new objects
+    /// get now. The ribbon, the Layer manager, a command, a variable or undo
+    /// can change the current layer, color or linetype without a selection
+    /// change, so no panel rebuild follows; only these rows are redone.
+    pub(in crate::app) fn sync_drawing_general_rows(&mut self) {
+        use crate::entities::common::{with_unit_context, UnitContext};
+        let i = self.active_tab;
+        let Some(tab) = self.tabs.get(i).filter(|tab| !tab.is_start) else {
+            return;
+        };
+        // The view rows are on the no-selection panel alone.
+        let of_drawing = tab.properties.sections.iter().any(|section| {
+            section.props.first().is_some_and(|row| row.field == super::VIEW_FRAME_FIELD)
+        });
+        if !of_drawing {
+            return;
+        }
+        let units = UnitContext::from_header(&tab.scene.session.document.header);
+        let general = with_unit_context(units, || self.drawing_general_section(i));
+        let mut sections = self.tabs[i].properties.sections.iter_mut();
+        if let Some(shown) = sections.find(|section| section.title == general.title) {
+            *shown = general;
+        }
+    }
+
     /// The General section of the drawing: what new objects get.
     fn drawing_general_section(&self, i: usize) -> PropSection {
         let tab = &self.tabs[i];

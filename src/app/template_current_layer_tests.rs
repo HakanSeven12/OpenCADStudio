@@ -108,3 +108,29 @@ fn qnew_opens_on_the_saved_view_of_the_default_template() {
     assert!((opened.0 - saved_view.0).length() < 1e-3, "{opened:?} {saved_view:?}");
     assert!((opened.1 - saved_view.1).abs() < 1e-3 * saved_view.1, "{opened:?} {saved_view:?}");
 }
+
+/// With nothing selected, the Properties panel shows what new objects get,
+/// whatever changed it (#6563).
+#[test]
+fn the_properties_panel_follows_the_current_layer_and_color() {
+    use crate::scene::model::object::PropValue;
+    use crate::ui::message::Message;
+    use crate::ui::ribbon::RibbonMsg;
+    let shown = |app: &OpenCADStudio, field: &str| {
+        let sections = &app.tabs[app.active_tab].properties.sections;
+        let rows = sections.iter().flat_map(|section| &section.props);
+        rows.into_iter().find(|row| row.field == field).expect("a row").value.clone()
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LAYER NEW WALLS"}"#);
+    app.refresh_properties();
+    assert_eq!(shown(&app, "layer"), PropValue::LayerChoice("0".into()));
+
+    let _ = app.update(Message::Ribbon(RibbonMsg::LayerChanged("WALLS".into())));
+    assert_eq!(shown(&app, "layer"), PropValue::LayerChoice("WALLS".into()));
+
+    let red = document::types::Color::from_index(1);
+    let _ = app.update(Message::Ribbon(RibbonMsg::ColorChanged(red)));
+    assert_eq!(shown(&app, "color"), PropValue::ColorChoice(red));
+}

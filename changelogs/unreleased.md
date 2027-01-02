@@ -539,3 +539,4 @@
 - **`PUBLISH` on Windows:** a sheet list replaces the PDF of an earlier run; it reported an error and kept the old one.
 - **A new drawing from the default template** opens on the view saved in the template; it opened on the drawing limits (#6561).
 - **`FILL`** turns the fill of hatches, solids and wide polylines on or off, with **On**, **Off** and **Toggle**; **Fill** in the **View** › **Display** menu switches it with one click (#6562).
+- **Properties with nothing selected** shows the current layer, color, linetype and lineweight at once when they change on the ribbon, in the Layer manager or by a command; it kept the earlier ones until the next selection (#6563).

@@ -6219,6 +6219,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS elforgatási szög Y körül (fok):
     .ucs-rotation-angle-about-z-degrees = UCS elforgatási szög Z körül (fok):
     .ucs-value = UCS érték:
+    .fill-on-off-toggle = FILL  [Be / Ki / Váltás]:
     .ucsicon-on-off-noorigin-origin = UCSICON [On / Off / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ nézetablak + modelltér frissítve.

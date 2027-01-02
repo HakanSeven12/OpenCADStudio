@@ -1386,6 +1386,46 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_attdisp_args,
 });
 
+/// `FILL ON` / `FILL OFF` sets FILLMODE, `FILL TOGGLE` (the menu) the other one.
+fn start_fill_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let current = app.tabs[i].scene.session.document.header.fill_mode;
+    let on = match command_text[5..].trim().to_ascii_uppercase().as_str() {
+        "ON" | "1" => true,
+        "OFF" | "0" => false,
+        "TOGGLE" | "T" => !current,
+        _ => {
+            app.command_line.push_rejection("Invalid option keyword.");
+            return Some(Task::none());
+        }
+    };
+    if on != current {
+        app.push_undo_snapshot(i, "FILL");
+        app.tabs[i].scene.session.document.header.fill_mode = on;
+        app.tabs[i].dirty = true;
+        app.tabs[i].scene.bump_geometry();
+    }
+    app.command_line
+        .push_output(&format!("FILLMODE = {}", on as u8));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "FILL ",
+    start: start_fill_args,
+});
+
+inventory::submit!(crate::command::CommandStart::new(&["FILL"], || {
+    Box::new(crate::command::KeywordCommand::new(
+        "FILL",
+        "FILL  [On / Off / Toggle]:",
+        vec![("On", "ON", None), ("Off", "OFF", None), ("Toggle", "TOGGLE", None)],
+    ))
+}));
+
 fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let parts: Vec<String> = cmd

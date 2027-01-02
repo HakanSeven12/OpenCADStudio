@@ -6219,6 +6219,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  Y 軸回りの回転角度（度）:
     .ucs-rotation-angle-about-z-degrees = UCS  Z 軸回りの回転角度（度）:
     .ucs-value = UCS  値:
+    .fill-on-off-toggle = FILL  [オン / オフ / 切り替え]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [オン / オフ / 原点に配置しない / 原点に配置]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ 個のビューポートとモデル空間を更新しました。

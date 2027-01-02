@@ -1261,9 +1261,11 @@ impl OpenCADStudio {
         self.adopt_view_display(self.active_tab);
         // QNEW: start from the default template when one is set (#1113).
         let template = self.prefs.qnew_template.trim().to_string();
+        let mut from_template = false;
         if !template.is_empty() {
             match self.apply_template(&template) {
                 Ok(_) => {
+                    from_template = true;
                     self.tabs[idx].dirty = false;
                     self.refresh_layer_panel();
                     self.sync_ribbon_styles();
@@ -1274,8 +1276,11 @@ impl OpenCADStudio {
             }
         }
         // Open on the drawing limits (ZOOM All), so the origin sits
-        // at the lower left as in a new drawing elsewhere (#4517).
-        self.tabs[idx].scene.fit_all_with_limits();
+        // at the lower left as in a new drawing elsewhere (#4517). A template
+        // brings its own saved view (#6561).
+        if !from_template {
+            self.tabs[idx].scene.fit_all_with_limits();
+        }
         // The opening view is not an edit.
         self.tabs[idx].scene.sync_camera_to_document();
         self.tabs[idx].last_synced_camera_gen =

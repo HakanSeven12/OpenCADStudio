@@ -6234,6 +6234,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  rotation angle about Y (degrees):
     .ucs-rotation-angle-about-z-degrees = UCS  rotation angle about Z (degrees):
     .ucs-value = UCS  value:
+    .fill-on-off-toggle = FILL  [On / Off / Toggle]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [On / Off / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: updated __ocs_fmt_1__ viewport(s) + model space.

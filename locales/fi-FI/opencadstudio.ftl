@@ -6233,6 +6233,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS kiertokulma noin Y (astetta):
     .ucs-rotation-angle-about-z-degrees = UCS kiertokulma noin Z (astetta):
     .ucs-value = UCS-arvo:
+    .fill-on-off-toggle = FILL  [Päällä / Pois / Vaihda]:
     .ucsicon-on-off-noorigin-origin =UCSICON [Päällä / Pois / Ei Origin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: päivitetty __ocs_fmt_1__-näkymä(t) + mallitila.

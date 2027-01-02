@@ -6241,6 +6241,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  Угол поворота вокруг Y (градусы):
     .ucs-rotation-angle-about-z-degrees = UCS  Угол поворота вокруг Z (градусы):
     .ucs-value = Значение ПСК:
+    .fill-on-off-toggle = FILL  [Вкл / Откл / Переключить]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [On / Off / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: обновлено видовых экранов: __ocs_fmt_1__, а также пространство модели.

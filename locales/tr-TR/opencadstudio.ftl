@@ -6177,6 +6177,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  Y ekseni çevresinde döndürme açısı (derece):
     .ucs-rotation-angle-about-z-degrees = UCS  Z ekseni çevresinde döndürme açısı (derece):
     .ucs-value = UCS  Değer:
+    .fill-on-off-toggle = FILL  [Açık / Kapalı / Değiştir]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [Açık / Kapalı / Başlangıç Dışında / Başlangıçta]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ görünüm alanı ve model alanı güncellendi.

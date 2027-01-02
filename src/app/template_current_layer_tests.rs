@@ -80,3 +80,31 @@ fn the_template_list_has_plain_drawings() {
     let names: Vec<_> = listed.iter().filter_map(|path| path.file_name()?.to_str()).collect();
     assert_eq!(names, ["a.dwt", "b.DWG", "c.dxf"]);
 }
+
+/// A new drawing opens on the view saved in the default template, not on the
+/// drawing limits (#6561).
+#[test]
+fn qnew_opens_on_the_saved_view_of_the_default_template() {
+    let path = std::env::temp_dir().join(format!("ocs_template_view_{}.dwt", std::process::id()));
+    let view = |app: &OpenCADStudio| {
+        let camera = app.tabs[app.active_tab].scene.view_state.camera.borrow();
+        (camera.target, camera.ortho_size())
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LIMITS 0,0 4000,4000"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"ZOOM C 100,50 20"}"#);
+    let saved_view = view(&app);
+    // The program does this at its next tick.
+    let i = app.active_tab;
+    app.tabs[i].scene.sync_camera_to_document();
+    let p = path.to_string_lossy().replace('\\', "\\\\");
+    let saved = app.automation_op(&format!(r#"{{"op":"save","path":"{p}"}}"#));
+    assert_eq!(saved["ok"], true, "{}", saved["error"]);
+    app.prefs.qnew_template = path.to_string_lossy().into_owned();
+    let _ = app.update(Message::Tab(TabMsg::New));
+    let _ = std::fs::remove_file(&path);
+    let opened = view(&app);
+    assert!((opened.0 - saved_view.0).length() < 1e-3, "{opened:?} {saved_view:?}");
+    assert!((opened.1 - saved_view.1).abs() < 1e-3 * saved_view.1, "{opened:?} {saved_view:?}");
+}

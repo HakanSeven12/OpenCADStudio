@@ -6233,6 +6233,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = Y에 대한 UCS 회전 각도(도):
     .ucs-rotation-angle-about-z-degrees = Z에 대한 UCS 회전 각도(도):
     .ucs-value = UCS 값:
+    .fill-on-off-toggle = FILL  [켜기 / 끄기 / 전환]:
     .ucsicon-on-off-noorigin-origin =UCSICON [켜기 / 끄기 / 원점 없음 / 원점]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ 뷰포트 + 모델 공간을 업데이트했습니다.

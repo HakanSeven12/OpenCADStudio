@@ -6250,6 +6250,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  زاوية الدوران حول Y (بالدرجات):
     .ucs-rotation-angle-about-z-degrees = UCS  زاوية الدوران حول Z (بالدرجات):
     .ucs-value = UCS  القيمة:
+    .fill-on-off-toggle = FILL  [تشغيل / إيقاف / تبديل]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [تشغيل / إيقاف / بلا أصل / أصل]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: تم تحديث __ocs_fmt_1__ منفذ عرض + مساحة النموذج.

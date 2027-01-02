@@ -537,3 +537,5 @@
 - **Saving as an older DWG:** a drawing saved as R2000 keeps the styles of its multileaders and tables, center marks saved as R2000 or R2007 stay associative in AutoCAD, and a drawing with a constraint on the axis of an ellipse opens there when saved as R2010 or older. *([@Hokkkai](https://github.com/Hokkkai))*
 - **`EXPLODE` of a region** with circles and arcs in its stored outline gives circles and arcs, not triangles. *([@Hokkkai](https://github.com/Hokkkai))*
 - **`PUBLISH` on Windows:** a sheet list replaces the PDF of an earlier run; it reported an error and kept the old one.
+- **A new drawing from the default template** opens on the view saved in the template; it opened on the drawing limits (#6561).
+- **`FILL`** turns the fill of hatches, solids and wide polylines on or off, with **On**, **Off** and **Toggle**; **Fill** in the **View** › **Display** menu switches it with one click (#6562).

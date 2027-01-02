@@ -504,21 +504,20 @@ pub fn fix_current_style_names(doc: &mut Document) {
 
 /// The current annotation scale lives in the variable dictionary as the name of
 /// a scale record. The DWG reader brings it to the header; a DXF has no header
-/// variable for it, so without this it opens at 1:1 and saves as 1:1. A name
-/// the scale list does not hold leaves the header as it is.
+/// variable for it. A name the scale list does not hold is no scale to draw or
+/// save at: the header goes back to 1:1.
 pub(super) fn reflect_current_annotation_scale(doc: &mut Document) {
     use document::objects::ObjectType;
 
     let Some(name) = drawing_variable(doc, "CANNOSCALE") else {
         return;
     };
-    let Some(handle) = crate::entities::annotative::scale_handle_by_name(doc, name.trim()) else {
-        return;
+    let scale = crate::entities::annotative::scale_handle_by_name(doc, name.trim())
+        .and_then(|handle| doc.objects.get(&handle));
+    let (name, value) = match scale {
+        Some(ObjectType::Scale(scale)) => (scale.name.clone(), scale.factor()),
+        _ => ("1:1".to_string(), 1.0),
     };
-    let Some(ObjectType::Scale(scale)) = doc.objects.get(&handle) else {
-        return;
-    };
-    let (name, value) = (scale.name.clone(), scale.factor());
     doc.header.current_annotation_scale = name;
     doc.header.annotation_scale_value = value;
 }

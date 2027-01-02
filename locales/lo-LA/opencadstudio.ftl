@@ -6234,6 +6234,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  ມຸມໝູນຮອບແກນ Y (ອົງສາ):
     .ucs-rotation-angle-about-z-degrees = UCS  ມຸມໝູນຮອບແກນ Z (ອົງສາ):
     .ucs-value = UCS  ຄ່າ:
+    .fill-on-off-toggle = FILL  [ເປີດ / ປິດ / ສະຫຼັບ]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [ເປີດ / ປິດ / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: ອັບເດດແລ້ວ __ocs_fmt_1__ ຊ່ອງມຸມມອງ + ພື້ນທີ່ໂມເດວ.

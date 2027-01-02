@@ -6232,6 +6232,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS rotatiehoek rond Y (graden):
     .ucs-rotation-angle-about-z-degrees = UCS rotatiehoek rond Z (graden):
     .ucs-value = UCS waarde:
+    .fill-on-off-toggle = FILL  [Aan / Uit / Omschakelen]:
     .ucsicon-on-off-noorigin-origin = UCSICON [Aan / Uit / Niet op oorsprong / Op oorsprong]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: bijgewerkt __ocs_fmt_1__ weergavevenster(s) + modelruimte.

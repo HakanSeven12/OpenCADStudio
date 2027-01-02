@@ -6232,6 +6232,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS Drehwinkel um Y (Grad):
     .ucs-rotation-angle-about-z-degrees = UCS Drehwinkel um Z (Grad):
     .ucs-value = UCS Wert:
+    .fill-on-off-toggle = FILL  [Ein / Aus / Umschalten]:
     .ucsicon-on-off-noorigin-origin = UCSICON [Ein / Aus / Kein Ursprung / Ursprung]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ Ansichtsfenster und Modellbereich aktualisiert.

@@ -6218,6 +6218,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = Y (degrees) के बारे में UCS रोटेशन कोण:
     .ucs-rotation-angle-about-z-degrees = Z (degrees) के बारे में UCS रोटेशन कोण:
     .ucs-value = UCS मान:
+    .fill-on-off-toggle = FILL  [चालू / बंद / टॉगल]:
     .ucsicon-on-off-noorigin-origin = UCSICON [चालू / बंद / मूलबिंदु नहीं / मूलबिंदु]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ व्यूपोर्ट और मॉडल स्पेस अपडेट किए गए।

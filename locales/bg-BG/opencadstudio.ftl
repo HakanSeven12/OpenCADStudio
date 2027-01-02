@@ -6233,6 +6233,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  ъгъл на завъртане около Y (градуси):
     .ucs-rotation-angle-about-z-degrees = UCS  ъгъл на завъртане около Z (градуси):
     .ucs-value = UCS  стойност:
+    .fill-on-off-toggle = FILL  [Вкл. / Изкл. / Превключване]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [Вкл. / Изкл. / Без начало / При начало]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: обновени __ocs_fmt_1__ изглед(а) + пространство на модела.

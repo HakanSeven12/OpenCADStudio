@@ -6233,6 +6233,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = Kąt obrotu UCS o Y (stopnie):
     .ucs-rotation-angle-about-z-degrees = Kąt obrotu UCS o Z (stopnie):
     .ucs-value = Wartość UCS:
+    .fill-on-off-toggle = FILL  [Wł. / Wył. / Przełącz]:
     .ucsicon-on-off-noorigin-origin =UCSICON [Wł./Wył./NoOrigin/Pochodzenie]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: zaktualizowano rzutnie __ocs_fmt_1__ + przestrzeń modelu.

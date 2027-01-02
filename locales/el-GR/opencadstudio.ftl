@@ -6233,6 +6233,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  γωνία περιστροφής γύρω από τον Y (μοίρες):
     .ucs-rotation-angle-about-z-degrees = UCS  γωνία περιστροφής γύρω από τον Z (μοίρες):
     .ucs-value = UCS  τιμή:
+    .fill-on-off-toggle = FILL  [Ενεργό / Ανενεργό / Εναλλαγή]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [Ενεργό / Ανενεργό / ΧωρίςΑρχή / Αρχή]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: ενημερώθηκαν __ocs_fmt_1__ θύρα(ες) προβολής + ο χώρος μοντέλου.

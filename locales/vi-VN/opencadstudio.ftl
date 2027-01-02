@@ -6240,6 +6240,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  góc xoay quanh Y (độ):
     .ucs-rotation-angle-about-z-degrees = UCS  góc xoay quanh Z (độ):
     .ucs-value = UCS  giá trị:
+    .fill-on-off-toggle = FILL  [Bật / Tắt / Chuyển đổi]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [Bật / Tắt / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: đã cập nhật __ocs_fmt_1__ khung nhìn + không gian mô hình.

@@ -3,7 +3,7 @@ summary: Controls whether hatches, solid fills and wide polylines are drawn fill
 type: On/Off (0/1)
 saved: Drawing
 default: 1 (On)
-related: TEXTFILL, HATCH
+related: FILL, TEXTFILL, HATCH
 ---
 
 ## Values

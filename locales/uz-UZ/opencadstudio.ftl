@@ -6234,6 +6234,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  Y atrofida buriliş burçagi (daraja):
     .ucs-rotation-angle-about-z-degrees = UCS  Z atrofida buriliş burçagi (daraja):
     .ucs-value = UCS  qiymat:
+    .fill-on-off-toggle = FILL  [Yoniq / Öçiq / Almaştiriş]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [Yoniq / Öçiq / Boşlanğiçsiz / Boşlanğiç]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: __ocs_fmt_1__ ta köriniş oynasi + model fazosi yangilandi.

@@ -6237,6 +6237,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  Úhel otočení kolem osy Y (stupně):
     .ucs-rotation-angle-about-z-degrees = UCS  Úhel otočení kolem osy Z (stupně):
     .ucs-value = UCS  Hodnota:
+    .fill-on-off-toggle = FILL  [Zap / Vyp / Přepnout]:
     .ucsicon-on-off-noorigin-origin =UCSICON [On / Off / NoOrigin / Origin]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__: aktualizováno výřezů: __ocs_fmt_1__ + modelový prostor.

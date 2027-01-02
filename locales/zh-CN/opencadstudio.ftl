@@ -6206,6 +6206,7 @@ view =
     .ucs-rotation-angle-about-y-degrees = UCS  绕 Y 轴的旋转角度（度）：
     .ucs-rotation-angle-about-z-degrees = UCS  绕 Z 轴的旋转角度（度）：
     .ucs-value = UCS  值：
+    .fill-on-off-toggle = FILL  [开 / 关 / 切换]:
     .ucsicon-on-off-noorigin-origin = UCSICON  [关于/关闭/诺奥里金/出处]:
     .ucsicon-state = UCSICON __ocs_fmt_0__
     .ucsicon-sub-updated-count-viewport-s-model-spa = UCSICON __ocs_fmt_0__：已更新 __ocs_fmt_1__ 个视口及模型空间。

@@ -2048,6 +2048,14 @@
           <CLICommand>ATTDISP</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="fill_toggle">
+        <Macro>
+          <Name>Fill</Name>
+          <Command>^C^C_FILL TOGGLE</Command>
+          <Image ID="hatch_lines"/>
+          <CLICommand>FILL</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="battman">
         <Macro>
           <Name>Block Attribute Manager...</Name>
@@ -16806,6 +16814,12 @@
             <NameRef>&amp;Attribute Display</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="attdisp"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Fill</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="fill_toggle"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>

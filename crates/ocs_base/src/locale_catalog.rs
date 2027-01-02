@@ -7428,6 +7428,7 @@ catalog! {
         "UCS rotated {:.2}° around Z." => Some(("layers", "ucs-rotated-2-around-z")),
         "UCS: World" => Some(("common", "ucs-world")),
         "UCS: {}" => Some(("common", "ucs")),
+        "FILL  [On / Off / Toggle]:" => Some(("view", "fill-on-off-toggle")),
         "UCSICON  [On / Off / NoOrigin / Origin]:" => Some(("view", "ucsicon-on-off-noorigin-origin")),
         "UCSICON {state}" => Some(("view", "ucsicon-state")),
         "UCSICON {sub}: updated {count} viewport(s) + model space." => Some(("view", "ucsicon-sub-updated-count-viewport-s-model-spa")),

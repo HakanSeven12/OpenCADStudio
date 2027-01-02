@@ -70,3 +70,16 @@ fn a_variable_without_a_command_of_its_name_is_typed_like_the_others() {
     assert!(app.drafting_settings.ortho_mode);
     assert!(!run(&mut app, "CELTYPE Nope"));
 }
+
+#[test]
+fn fill_sets_fillmode() {
+    let mut app = drawing();
+    let i = app.active_tab;
+    let filled = |app: &OpenCADStudio| app.tabs[i].scene.session.document.header.fill_mode;
+    for (line, on) in [("FILL OFF", false), ("FILL ON", true), ("FILL TOGGLE", false)] {
+        assert!(run(&mut app, line), "{line}");
+        assert_eq!(filled(&app), on, "{line}");
+    }
+    assert!(run(&mut app, "U"));
+    assert!(filled(&app), "undone");
+}

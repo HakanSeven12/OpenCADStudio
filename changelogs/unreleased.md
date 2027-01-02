@@ -177,6 +177,7 @@
 
 ## Options
 
+- **Kinds of matches in the list** (Display, Command Line) has an example of the suggestion list beside the check boxes. It changes with each of them. *([@insanedps](https://github.com/insanedps))*
 - Each card of the Options window has its own **Restore Defaults**, for its own settings only. Panels, toolbars, shortcuts and the other cards stay as they are (#6125).
 - **Settings file** on the General page: **Export…** saves your settings to a file and **Import…** loads them, with your theme. Your workspaces, ribbon and toolbars are in your customization file, which `CUIEXPORT` saves. What belongs to one computer is left out: recent files, folders, allowed servers, plugins and window places (#6126).
 
@@ -531,3 +532,5 @@
 - **Updates are always checked:** a release file without a checksum is not installed from the notice, on any system; on Windows and Linux it was installed unchecked.
 - **Style Manager** (`STYLEMANAGER`, Architecture tab): the styles of walls, doors, windows, stairs and the other building parts are listed by kind, copied, named, edited and removed in one window. Wall styles take layers, each with a width, an offset and a material; objects of an edited style are drawn again. `WALLSTYLE`, `DOORSTYLE`, `WINDOWSTYLE` and the like open it at their kind, and the **Style** of a building part can be changed in the Properties panel (#5632).
 - **LISP files of the Customize window:** `S::STARTUP` runs after they have loaded, so one of them can define it or add to it; it ran before them. The **Command List** also finds the commands of an `autoload` whose file name is a variable or is put together, as in `(autoload (strcat dir "tools.lsp") '("CMD"))`.
+- **`CIRCLE`, Center, Diameter:** a picked point gives the full diameter, measured from the center, as a typed value always did. The circle came out twice as large. The tooltips of `LINE`, `PLINE` and the six ways of `CIRCLE` show the order of the picks (#6560). *([@ArtemChalov](https://github.com/ArtemChalov))*
+- **Linux, a graphics card that is too old:** the program draws in software by itself when the card cannot, instead of an empty drawing area. **Options** › **Graphics** › **Graphics backend** has **Software (CPU)** to choose it, and a backend chosen there that cannot draw goes back to **Automatic** at the next start (#6558).

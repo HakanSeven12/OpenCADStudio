@@ -1237,7 +1237,7 @@ pub const API_DOCS: &[ApiDoc] = &[
     ApiDoc {
         name: "acet-str-replace",
         signature: "(acet-str-replace find replace str [ignore-case [reg-exp [count]]]) -> string",
-        description: "Replaces occurrences of find with replace in str, with optional case-insensitive matching and replacement count limit (0 is all). Regular expressions are not supported: reg-exp must be nil.",
+        description: "Replaces occurrences of find with replace in str, with optional case-insensitive matching, POSIX-BRE regular expressions (\\(...\\) groups, \\| alternation, \\{m,n\\} quantifiers, \\1-\\9 and \\0 backreferences), and replacement count limit (0 is all).",
         snippet: "(acet-str-replace \"foo\" \"bar\" \"Foo and foo\" T)\n",
         category: "LISP Extensions",
         dxf_summary: None,

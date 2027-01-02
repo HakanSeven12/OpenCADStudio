@@ -879,7 +879,7 @@ fn layout_tab_context_menu(
         return menu(vec![
             Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
             Item::new(
-                crate::tf!("Copy Selected Layouts ({count})"),
+                crate::tf!("Duplicate Selected Layouts ({count})"),
                 Message::Layout(LayoutMsg::CopyMany(all.clone())),
             ),
             Item::new(
@@ -908,7 +908,10 @@ fn layout_tab_context_menu(
     }
     menu(vec![
         Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
-        Item::new(t!("Copy"), Message::Layout(LayoutMsg::Copy(name.clone()))),
+        Item::new(
+            t!("Duplicate"),
+            Message::Layout(LayoutMsg::Copy(name.clone())),
+        ),
         Item::new(t!("Rename"), Message::Layout(LayoutMsg::RenameStart(name.clone()))),
         Item::new(t!("Delete"), Message::Layout(LayoutMsg::Delete(name.clone()))),
         Item::new(t!("Page Setup"), Message::Layout(LayoutMsg::PageSetup(name.clone()))),

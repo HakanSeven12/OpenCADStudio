@@ -191,17 +191,17 @@ fn the_menu_of_a_selected_tab_acts_on_all_of_them() {
         assert_eq!(selected(&app), ["North", "South"]);
 
         let all = [
-            "Copy Selected Layouts (2)",
+            "Duplicate Selected Layouts (2)",
             "Delete Selected Layouts (2)",
             "Page Setup for Selected Layouts (2)...",
             "Plot Selected Layouts (2)...",
             "Export Selected Layouts to Model (2)...",
         ];
-        let rows = [&["Rename", "Delete"], &all[..]].concat();
+        let rows = [&["Copy", "Duplicate", "Delete"], &all[..]].concat();
         assert_eq!(menu_rows(&mut app, "South", &rows), all);
         assert_eq!(selected(&app), ["North", "South"]);
 
-        assert_eq!(menu_rows(&mut app, "East", &rows), ["Rename", "Delete"]);
+        assert_eq!(menu_rows(&mut app, "East", &rows), ["Duplicate", "Delete"]);
         assert!(selected(&app).is_empty(), "the menu is East's alone");
     });
 }
@@ -212,7 +212,7 @@ fn each_row_does_what_it_says() {
         let app = choose("Delete Selected Layouts (2)");
         assert_eq!(sheets(&app), ["East"]);
 
-        let app = choose("Copy Selected Layouts (2)");
+        let app = choose("Duplicate Selected Layouts (2)");
         let copied = ["North", "East", "South", "North (2)", "South (2)"];
         assert_eq!(sheets(&app), copied);
 

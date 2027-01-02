@@ -119,6 +119,17 @@ mod tests {
         );
     }
 
+    /// The sum of no areas is `-0.0` in floating point (#6549).
+    #[test]
+    fn an_area_that_rounds_to_zero_has_no_sign() {
+        for value in [-0.0, -1e-9] {
+            assert_eq!(under(units(2, 4, 0, 0, 0), || area(value)), "0.0000");
+            assert_eq!(under(units(4, 4, 0, 0, 0), || area(value)), "0.0000 sq in (0.0000 sq ft)");
+        }
+        assert_eq!(under(units(1, 4, 0, 0, 0), || area(-0.0)), "0.0000E+00");
+        assert_eq!(under(units(2, 4, 0, 0, 0), || area(-2.5)), "-2.5000");
+    }
+
     #[test]
     fn angles_follow_aunits_and_directions_follow_angbase() {
         let quarter = std::f64::consts::FRAC_PI_2;

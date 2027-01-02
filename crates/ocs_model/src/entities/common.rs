@@ -179,11 +179,11 @@ pub fn format_area(value: f64) -> String {
 pub fn format_area_value(value: f64) -> String {
     let ctx = unit_context();
     let precision = ctx.luprec.clamp(0, 15) as usize;
-    if ctx.lunits == 1 {
+    without_negative_zero(if ctx.lunits == 1 {
         crate::entities::dimension::scientific_text(value, precision)
     } else {
         trailing_zeros(fixed(value, precision), ctx.dimzin)
-    }
+    })
 }
 
 /// Format an angle (input in radians) using AUNITS / AUPREC.

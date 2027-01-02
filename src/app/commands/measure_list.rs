@@ -44,7 +44,8 @@ impl MeasureList {
         let (from, to) = (UNITS[self.from], UNITS[self.to?]);
         let places = self.places.clamp(3, 8);
         let mark = if power == 2 { "²" } else { "" };
-        Some(format!("{:.places$} {}{mark}", value * (from.2 / to.2).powi(power), to.0))
+        let text = format!("{:.places$} {}{mark}", value * (from.2 / to.2).powi(power), to.0);
+        Some(crate::entities::common::without_negative_zero(text))
     }
 
     pub(super) fn length(&self, value: f64) -> String {

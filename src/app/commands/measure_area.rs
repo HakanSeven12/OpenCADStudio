@@ -295,6 +295,30 @@ mod tests {
         (regions.iter().map(|region| region.number).collect(), [round(area / 1e6), round(perimeter / 1e3)])
     }
 
+    #[test]
+    fn empty_area_totals_have_no_minus_sign() {
+        let mut app = app(&["RECTANG 0,0 4000,3000"]);
+        let check_empty = |app: &OpenCADStudio| {
+            assert!(app.dialogs.picked_areas.regions.is_empty());
+            let total = app.areas_total();
+            assert!(!total.contains("-0"), "{total}");
+        };
+        for to in [None, Some(2)] {
+            app.dialogs.measure_list.set_units(0, to);
+            check_empty(&app);
+            for action in ["pick", "remove 0", "clear"] {
+                pick(&mut app, 2000.0, 1500.0);
+                assert_eq!(sums(&app).1, [12.0, 14.0]);
+                if action == "pick" {
+                    pick(&mut app, 2000.0, 1500.0);
+                } else {
+                    let _ = app.measure_step(action);
+                }
+                check_empty(&app);
+            }
+        }
+    }
+
     /// The first example of #6468: a semicircle and a square.
     #[test]
     fn clicked_regions_add_up_and_go_again() {

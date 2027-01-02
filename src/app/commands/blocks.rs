@@ -532,34 +532,6 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_copyclip
 ));
 
-/// COPYBASE — copy the selection to the clipboard with a picked base
-/// point (vs COPYCLIP, which uses the selection's lower-left corner).
-fn start_copybase(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let handles: Vec<_> = app.tabs[i]
-        .scene
-        .selected_entities()
-        .into_iter()
-        .map(|(h, _)| h)
-        .collect();
-    if handles.is_empty() {
-        use crate::modules::draw::select::SelectObjectsCommand;
-        let cmd = SelectObjectsCommand::new("COPYBASE");
-        app.command_line.push_info(&cmd.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(cmd));
-    } else {
-        use crate::modules::draw::clipboard::copy_base::CopyBaseCommand;
-        let cmd = CopyBaseCommand::new();
-        app.command_line.push_info(&cmd.prompt());
-        app.tabs[i].active_cmd = Some(Box::new(cmd));
-    }
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["COPYBASE"],
-    start_copybase
-));
-
 fn start_cutclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     if let Some(task) = app.cut_table_cells(i) {
         return Some(task);
@@ -1603,11 +1575,12 @@ fn start_copybase_at_args(app: &mut OpenCADStudio, command_text: &str, i: usize)
         .filter_map(|s| s.parse::<f64>().ok())
         .collect();
     let handles = app.clipboard_selection(i, cut);
-    if cut && coords.len() == 3 && handles.is_empty() {
-        // CUTBASE with nothing selected: select the objects, then
-        // come back here with the same base point.
+    if coords.len() == 3 && handles.is_empty() {
+        // Nothing selected: select the objects, then come back here with
+        // the same base point.
         use crate::modules::draw::select::SelectObjectsCommand;
-        let select = SelectObjectsCommand::routed("CUTBASE", cmd);
+        let select =
+            SelectObjectsCommand::routed(if cut { "CUTBASE" } else { "COPYBASE" }, cmd);
         app.command_line.push_info(&select.prompt());
         app.tabs[i].active_cmd = Some(Box::new(select));
     } else if coords.len() == 3 && !handles.is_empty() {
@@ -2189,6 +2162,11 @@ mod tests;
 /// text alone is pasted as text or not at all.
 #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
 mod svg_clipboard_format_tests;
+
+inventory::submit!(crate::command::CommandStart::new(
+    &["COPYBASE"],
+    || Box::new(crate::modules::draw::clipboard::copy_base::CopyBaseCommand::new())
+));
 
 inventory::submit!(crate::command::CommandStart::new(
     &["CUTBASE"],

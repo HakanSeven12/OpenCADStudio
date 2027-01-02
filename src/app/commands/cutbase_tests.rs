@@ -262,6 +262,30 @@ fn copybase_still_keeps_the_objects() {
     );
 }
 
+/// COPYBASE asks in the order of CUTBASE: the base point, then the objects
+/// (#6565).
+#[test]
+fn copybase_without_a_selection_asks_for_the_base_point_first() {
+    let mut app = new_app();
+    let lines = add_lines(&mut app);
+
+    type_line(&mut app, "COPYBASE");
+    assert_eq!(active_name(&app), Some("COPYBASE"), "the base point first");
+    type_line(&mut app, "-1.5,4.75");
+    assert!(
+        out(&app).contains("COPYBASE  Select objects:"),
+        "{}",
+        out(&app)
+    );
+    type_line(&mut app, "ALL");
+    type_line(&mut app, "");
+
+    assert_eq!(app.copied.clipboard.len(), 2);
+    assert_eq!(app.copied.clipboard_base, glam::DVec3::new(-1.5, 4.75, 0.0));
+    assert!(exists(&app, lines[0]) && exists(&app, lines[1]));
+    assert!(app.tabs[app.active_tab].active_cmd.is_none());
+}
+
 #[test]
 fn ctrl_shift_x_runs_cutbase() {
     let bindings = crate::app::shortcuts::default_bindings();
@@ -332,6 +356,7 @@ fn a_point_token_with_no_point_or_no_objects_does_nothing() {
     app.tabs[app.active_tab].scene.session.deselect_all();
 
     let _ = app.dispatch_command("COPYBASE_AT 1 2 3");
+    type_line(&mut app, "");
     assert_eq!(app.copied.clipboard.len(), 1, "no selection: nothing copied");
     assert_eq!(app.copied.clipboard_base, base);
     assert!(app.tabs[app.active_tab].active_cmd.is_none());

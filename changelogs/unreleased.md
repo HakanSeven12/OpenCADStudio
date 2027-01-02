@@ -540,3 +540,4 @@
 - **A new drawing from the default template** opens on the view saved in the template; it opened on the drawing limits (#6561).
 - **`FILL`** turns the fill of hatches, solids and wide polylines on or off, with **On**, **Off** and **Toggle**; **Fill** in the **View** › **Display** menu switches it with one click (#6562).
 - **Properties with nothing selected** shows the current layer, color, linetype and lineweight at once when they change on the ribbon, in the Layer manager or by a command; it kept the earlier ones until the next selection (#6563).
+- **`COPYBASE`** asks for the base point first and then for the objects, as `CUTBASE` does; with objects selected beforehand it asks for the point alone, as before (#6565).

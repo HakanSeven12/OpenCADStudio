@@ -5,8 +5,8 @@ ribbon: Home tab › Clipboard panel (Copy drop-down)
 ---
 
 ## Usage
-1. Select objects and press Enter. If you selected objects first, this step is skipped.
-2. Specify the base point.
+1. Specify the base point.
+2. Select objects and press Enter. If you selected objects first, this step is skipped.
 3. The command line reports how many objects were copied and the base point.
 
 ## Notes

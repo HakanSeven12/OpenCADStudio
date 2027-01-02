@@ -10,50 +10,13 @@ pub(super) fn is_toolset_command(name: &str) -> bool {
 
 impl OpenCADStudio {
     /// Carries out a command of the MEP, Mechanical or Plant tab.
-    // TEMPORARY: no command writes its objects yet; each arm is filled in turn.
-    pub(super) fn toolset_part(&mut self, _i: usize, req: &SurfaceRequest) -> Result<String, String> {
-        let pending = || Err(crate::t!("This command is not available yet.").into_owned());
-        match req.command {
-            // MEP
-            "DUCTADD" => pending(),
-            "DUCTROUNDADD" => pending(),
-            "DUCTFLEXADD" => pending(),
-            "PIPEADD" => pending(),
-            "PIPEFLEXADD" => pending(),
-            "PLUMBINGLINEADD" => pending(),
-            "CABLETRAYADD" => pending(),
-            "CONDUITADD" => pending(),
-            "WIREADD" => pending(),
-            "DEVICEADD" => pending(),
-            "PANELADD" => pending(),
-            "MVPARTADD" => pending(),
-            "LABELCURVEADD" => pending(),
-            // Mechanical
-            "AMPARTREF" => pending(),
-            "AMBALLOON" => pending(),
-            "AMPARTLIST" => pending(),
-            "AMDATUMID" => pending(),
-            "AMNOTE" => pending(),
-            "AMFCFRAME" => pending(),
-            "AMWELDSYMBOL" => pending(),
-            "AMSECTIONLINE" => pending(),
-            "AMDETAIL" => pending(),
-            "AMHOLECHART" => pending(),
-            // Plant
-            "PLANTPIPEADD" => pending(),
-            "PLANTSUPPORTADD" => pending(),
-            "PLANTPARTADD" => pending(),
-            "PLANTEQUIPMENTADD" => pending(),
-            "PIDLINEADD" => pending(),
-            "PIDASSETADD" => pending(),
-            "PIDOFFPAGEADD" => pending(),
-            "PLANTSTRUCTUREMEMBER" => pending(),
-            "PLANTSTRUCTUREPLATE" => pending(),
-            "PLANTSTRUCTUREGRATING" => pending(),
-            "PLANTSTRUCTURERAILING" => pending(),
-            "PLANTSTRUCTURELADDER" => pending(),
-            "PLANTSTRUCTUREFOOTING" => pending(),
-            _ => Err(crate::t!("Unknown surface command.").into_owned()),
+    pub(super) fn toolset_part(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
+        if mep::COMMANDS.contains(&req.command) {
+            self.mep_part(i, req)
+        } else if mechanical::COMMANDS.contains(&req.command) {
+            self.mechanical_part(i, req)
+        } else {
+            self.plant_part(i, req)
         }
     }
 }

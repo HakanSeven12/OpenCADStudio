@@ -13603,7 +13603,6 @@ toolset-cmd =
     .h-section = H-profil
     .round-bar = Köracél
     .flat-bar = Laposacél
-    .this-command-is-not-available-yet = Ez a parancs még nem érhető el.
 
 building-cmd =
     .section-elevation = Metszet és homlokzat

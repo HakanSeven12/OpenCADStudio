@@ -13631,7 +13631,6 @@ toolset-cmd =
     .h-section = Двутавр H
     .round-bar = Круглый пруток
     .flat-bar = Полоса
-    .this-command-is-not-available-yet = Эта команда пока недоступна.
 
 building-cmd =
     .section-elevation = Разрез и фасад

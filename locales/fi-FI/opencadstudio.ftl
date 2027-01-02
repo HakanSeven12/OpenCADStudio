@@ -13622,7 +13622,6 @@ toolset-cmd =
     .h-section = H-profiili
     .round-bar = Pyörötanko
     .flat-bar = Lattatanko
-    .this-command-is-not-available-yet = Tämä komento ei ole vielä käytettävissä.
 
 building-cmd =
     .section-elevation = Leikkaus ja julkisivu

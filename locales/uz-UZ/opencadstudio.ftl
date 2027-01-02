@@ -13624,7 +13624,6 @@ toolset-cmd =
     .h-section = H-profil
     .round-bar = Dumaloq prutok
     .flat-bar = Yassi polosa
-    .this-command-is-not-available-yet = Bu buyruq hali mavjud emas.
 
 building-cmd =
     .section-elevation = Kesim va fasad

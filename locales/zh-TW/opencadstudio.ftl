@@ -13669,7 +13669,6 @@ toolset-cmd =
     .h-section = H 型鋼
     .round-bar = 圓鋼
     .flat-bar = 扁鋼
-    .this-command-is-not-available-yet = 此指令尚不可用。
 
 building-cmd =
     .section-elevation = 剖面與立面

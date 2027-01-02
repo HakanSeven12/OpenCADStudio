@@ -13609,7 +13609,6 @@ toolset-cmd =
     .h-section = H सेक्शन
     .round-bar = गोल छड़
     .flat-bar = चपटी पट्टी
-    .this-command-is-not-available-yet = यह कमांड अभी उपलब्ध नहीं है।
 
 building-cmd =
     .section-elevation = सेक्शन और एलिवेशन

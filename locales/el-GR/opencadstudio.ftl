@@ -13625,7 +13625,6 @@ toolset-cmd =
     .h-section = Διατομή H
     .round-bar = Στρογγυλή ράβδος
     .flat-bar = Λάμα
-    .this-command-is-not-available-yet = Αυτή η εντολή δεν είναι ακόμη διαθέσιμη.
 
 building-cmd =
     .section-elevation = Τομή και όψη

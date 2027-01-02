@@ -13624,7 +13624,6 @@ toolset-cmd =
     .h-section = H section
     .round-bar = Round bar
     .flat-bar = Flat bar
-    .this-command-is-not-available-yet = This command is not available yet.
 
 building-cmd =
     .section-elevation = Section & Elevation

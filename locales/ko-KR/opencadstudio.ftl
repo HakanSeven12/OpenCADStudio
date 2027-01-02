@@ -13614,7 +13614,6 @@ toolset-cmd =
     .h-section = H형강
     .round-bar = 환봉
     .flat-bar = 평강
-    .this-command-is-not-available-yet = 이 명령은 아직 사용할 수 없습니다.
 
 building-cmd =
     .section-elevation = 단면 및 입면

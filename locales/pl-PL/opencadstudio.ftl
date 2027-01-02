@@ -13627,7 +13627,6 @@ toolset-cmd =
     .h-section = Dwuteownik H
     .round-bar = Pręt okrągły
     .flat-bar = Płaskownik
-    .this-command-is-not-available-yet = To polecenie nie jest jeszcze dostępne.
 
 building-cmd =
     .section-elevation = Przekrój i elewacja

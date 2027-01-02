@@ -13625,7 +13625,6 @@ toolset-cmd =
     .h-section = H-профил
     .round-bar = Кръгъл прът
     .flat-bar = Плосък прът
-    .this-command-is-not-available-yet = Тази команда още не е налична.
 
 building-cmd =
     .section-elevation = Разрез и фасада

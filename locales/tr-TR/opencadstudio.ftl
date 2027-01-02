@@ -13537,7 +13537,6 @@ toolset-cmd =
     .h-section = H profil
     .round-bar = Yuvarlak çubuk
     .flat-bar = Lama
-    .this-command-is-not-available-yet = Bu komut henüz kullanılamıyor.
 
 building-cmd =
     .section-elevation = Kesit ve Görünüş

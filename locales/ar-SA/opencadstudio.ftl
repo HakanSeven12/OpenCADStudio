@@ -13632,7 +13632,6 @@ toolset-cmd =
     .h-section = مقطع H
     .round-bar = قضيب مستدير
     .flat-bar = قضيب مسطح
-    .this-command-is-not-available-yet = هذا الأمر غير متاح بعد.
 
 building-cmd =
     .section-elevation = المقطع والواجهة

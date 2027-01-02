@@ -13623,7 +13623,6 @@ toolset-cmd =
     .h-section = H-profiel
     .round-bar = Rondstaf
     .flat-bar = Platstaf
-    .this-command-is-not-available-yet = Deze opdracht is nog niet beschikbaar.
 
 building-cmd =
     .section-elevation = Doorsnede en aanzicht

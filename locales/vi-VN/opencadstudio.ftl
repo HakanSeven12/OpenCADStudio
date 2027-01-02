@@ -13623,7 +13623,6 @@ toolset-cmd =
     .h-section = Tiết diện H
     .round-bar = Thép tròn
     .flat-bar = Thép dẹt
-    .this-command-is-not-available-yet = Lệnh này chưa khả dụng.
 
 building-cmd =
     .section-elevation = Mặt cắt và mặt đứng

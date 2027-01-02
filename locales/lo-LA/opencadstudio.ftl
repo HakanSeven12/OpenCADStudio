@@ -13616,7 +13616,6 @@ toolset-cmd =
     .h-section = ໜ້າຕັດ H
     .round-bar = ເຫຼັກເສັ້ນກົມ
     .flat-bar = ເຫຼັກແບນ
-    .this-command-is-not-available-yet = ຄຳສັ່ງນີ້ຍັງບໍ່ພ້ອມໃຊ້ງານ.
 
 building-cmd =
     .section-elevation = ພາບຕັດ ແລະ ຮູບດ້ານ

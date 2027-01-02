@@ -199,7 +199,6 @@ catalog! {
         "H section" => Some(("toolset-cmd", "h-section")),
         "Round bar" => Some(("toolset-cmd", "round-bar")),
         "Flat bar" => Some(("toolset-cmd", "flat-bar")),
-        "This command is not available yet." => Some(("toolset-cmd", "this-command-is-not-available-yet")),
         "Select shape" => Some(("building-cmd", "select-shape")),
         "Section & Elevation" => Some(("building-cmd", "section-elevation")),
         "Section Line" => Some(("building-cmd", "section-line")),

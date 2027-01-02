@@ -13623,7 +13623,6 @@ toolset-cmd =
     .h-section = H-Profil
     .round-bar = Rundstab
     .flat-bar = Flachstab
-    .this-command-is-not-available-yet = Dieser Befehl ist noch nicht verfügbar.
 
 building-cmd =
     .section-elevation = Schnitt und Ansicht

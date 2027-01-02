@@ -208,7 +208,7 @@ pub fn drawing_scale(document: &document::Document) -> f64 {
 
 /// Label text without its MTEXT formatting: braces and `\X...;` codes
 /// go, `\{`, `\}` and `\\` stay as the character.
-fn unformatted(text: &str) -> String {
+pub(in crate::entities) fn unformatted(text: &str) -> String {
     let mut out = String::new();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

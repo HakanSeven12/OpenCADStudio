@@ -13632,7 +13632,6 @@ toolset-cmd =
     .h-section = Profil H
     .round-bar = Kruhová tyč
     .flat-bar = Plochá tyč
-    .this-command-is-not-available-yet = Tento příkaz zatím není k dispozici.
 
 building-cmd =
     .section-elevation = Řez a pohled

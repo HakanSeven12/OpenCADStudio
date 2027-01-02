@@ -13600,7 +13600,6 @@ toolset-cmd =
     .h-section = H形鋼
     .round-bar = 丸棒
     .flat-bar = 平鋼
-    .this-command-is-not-available-yet = このコマンドはまだ使用できません。
 
 building-cmd =
     .section-elevation = 断面と立面

@@ -623,7 +623,8 @@ fn rewrite_xdict_object(
         }
         // A property set: its values stay, `property_sets::adopt_copies`
         // gives it its object once the copy lists it.
-        document::objects::ObjectType::Aec(record) | document::objects::ObjectType::Arch(record) => {
+        object if object.toolset_record().is_some() => {
+            let Some((_, record)) = object.toolset_record_mut() else { return };
             record.handle = new_h;
             record.owner = rewrite(record.owner);
             record.xdictionary_handle = record.xdictionary_handle.map(rewrite);

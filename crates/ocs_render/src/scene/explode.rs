@@ -264,14 +264,16 @@ fn explode_entity_in_context(
             explode_mesh(entity)
         }
         EntityType::Unknown(_) | EntityType::Extended(_) => {
-            match crate::entities::arch::plan_block(entity, document) {
-                Some(insert) => explode_entity_in_context(
-                    &EntityType::Insert(Box::new(insert)),
-                    document,
-                    annotation_scale_handle,
-                ),
-                None => explode_proxy(entity, document),
+            let blocks = crate::entities::arch::shown_blocks(entity, document);
+            if blocks.is_empty() {
+                return explode_proxy(entity, document);
             }
+            blocks
+                .into_iter()
+                .flat_map(|insert| {
+                    explode_entity_in_context(&EntityType::Insert(Box::new(insert)), document, annotation_scale_handle)
+                })
+                .collect()
         }
         _ => vec![],
     }

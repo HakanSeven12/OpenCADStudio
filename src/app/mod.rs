@@ -175,7 +175,10 @@ mod measurement_labels;
 mod model_ops;
 mod building;
 mod building_sections;
+mod toolset_mechanical;
+mod toolset_mep;
 mod toolset_parts;
+mod toolset_plant;
 mod civil;
 #[cfg(test)]
 mod civil_tests;

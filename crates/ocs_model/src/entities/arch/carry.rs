@@ -220,7 +220,7 @@ pub fn settle_copies(
         let reactors = carried.objects.iter().find(|(handle, _)| *handle == source).and_then(|(_, object)| {
             Some(object.toolset_record()?.1.reactors.iter().filter_map(|h| made.get(h).copied()).collect::<Vec<_>>())
         });
-        if let (Some(reactors), Some(ObjectType::Arch(object) | ObjectType::Aec(object))) = (reactors, document.objects.get_mut(&new)) {
+        if let (Some(reactors), Some((_, object))) = (reactors, document.objects.get_mut(&new).and_then(ObjectType::toolset_record_mut)) {
             object.reactors = reactors.into_iter().filter(|h| !h.is_null()).collect();
         }
     }

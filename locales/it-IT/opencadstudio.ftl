@@ -13624,7 +13624,6 @@ toolset-cmd =
     .h-section = Profilo a H
     .round-bar = Barra tonda
     .flat-bar = Barra piatta
-    .this-command-is-not-available-yet = Questo comando non è ancora disponibile.
 
 building-cmd =
     .section-elevation = Sezione e prospetto

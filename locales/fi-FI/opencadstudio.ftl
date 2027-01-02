@@ -7392,6 +7392,11 @@ plot =
     .publish-done = Julkaistu: __ocs_fmt_0__  sivuja: __ocs_fmt_1__, tavuja: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Julkaistu: PDF-tiedostoja: __ocs_fmt_0__ kansioon __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: julkaisematta jäi arkkeja: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: pysäytetty, kun __ocs_fmt_0__/__ocs_fmt_1__ arkkia oli valmiina. Tiedostoa __ocs_fmt_2__ ei kirjoitettu.
+    .publish-stopped-files = PUBLISH: pysäytetty, kun __ocs_fmt_0__/__ocs_fmt_1__ arkkia oli valmiina. Niiden PDF-tiedostot ovat kansiossa __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ arkkia julkaistiin niin, että viittauksia puuttui tai ne olivat vanhentuneita, katso yllä.
+    .plot-references-missing = Tulosteesta puuttuvat viittaukset, joiden tiedostoja ei löytynyt tai voitu lukea: __ocs_fmt_0__
+    .plot-references-outdated = Viittaukset tulostetaan sellaisina kuin ne viimeksi ladattiin, ei tiedostojen nykyisessä muodossa: __ocs_fmt_0__. Lataa ne uudelleen ja tulosta uudestaan.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

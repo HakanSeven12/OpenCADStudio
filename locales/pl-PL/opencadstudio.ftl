@@ -7392,6 +7392,11 @@ plot =
     .publish-done = Opublikowano: __ocs_fmt_0__  stron: __ocs_fmt_1__, bajtów: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Opublikowano: plików PDF: __ocs_fmt_0__ w __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: nieopublikowane arkusze: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: zatrzymano po __ocs_fmt_0__ z __ocs_fmt_1__ arkuszy. Plik __ocs_fmt_2__ nie został zapisany.
+    .publish-stopped-files = PUBLISH: zatrzymano po __ocs_fmt_0__ z __ocs_fmt_1__ arkuszy. Ich pliki PDF są w __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: liczba arkuszy opublikowanych z brakującymi lub nieaktualnymi odnośnikami: __ocs_fmt_0__, patrz wyżej.
+    .plot-references-missing = Odnośniki, których brakuje na wydruku, bo ich plików nie znaleziono lub nie można ich odczytać: __ocs_fmt_0__
+    .plot-references-outdated = Odnośniki drukowane tak, jak je ostatnio wczytano, a nie według obecnego stanu plików: __ocs_fmt_0__. Wczytaj je ponownie i wydrukuj jeszcze raz.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

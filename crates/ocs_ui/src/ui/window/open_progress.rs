@@ -96,53 +96,7 @@ impl iced::widget::canvas::Program<Message> for SavedIfcCanvas<'_> {
 pub fn view<'a>(progress: &'a OpenProgress, now: Instant) -> Element<'a, Message> {
     let phase = progress.state.phase.load(Ordering::Acquire);
     let fraction = progress.state.shown(now.saturating_duration_since(progress.started));
-    let fill_width = BAR_TRACK_WIDTH * fraction;
-    let trailing = (BAR_TRACK_WIDTH - fill_width).max(0.0);
-
-    let bar_fill: Element<'_, Message> = container(
-        Space::new()
-            .width(Length::Fixed(fill_width))
-            .height(Length::Fixed(BAR_TRACK_HEIGHT)),
-    )
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().primary.base.color)),
-        border: Border {
-            radius: 3.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    })
-    .into();
-
-    let bar_value: Element<'_, Message> = row![
-        bar_fill,
-        Space::new()
-            .width(Length::Fixed(trailing))
-            .height(Length::Fixed(BAR_TRACK_HEIGHT)),
-    ]
-    .into();
-
-    let bar_track: Element<'_, Message> = container(
-        stack![
-            container(
-                Space::new()
-                    .width(Length::Fixed(BAR_TRACK_WIDTH))
-                    .height(Length::Fixed(BAR_TRACK_HEIGHT))
-            )
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(theme.palette().background.strong.color)),
-                border: Border {
-                    radius: 3.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }),
-            bar_value,
-        ]
-        .width(Length::Fixed(BAR_TRACK_WIDTH))
-        .height(Length::Fixed(BAR_TRACK_HEIGHT)),
-    )
-    .into();
+    let bar_track = bar(fraction);
 
     // ── Card body ────────────────────────────────────────────────────────
     let title = text(t!("Opening file")).size(15);
@@ -188,9 +142,65 @@ pub fn view<'a>(progress: &'a OpenProgress, now: Instant) -> Element<'a, Message
                 .height(Length::Fixed(144.)),
             );
     }
+    card_over_window(content.push(cancel_row))
+}
+
+/// The bar that is filled to `fraction`.
+fn bar<'a>(fraction: f32) -> Element<'a, Message> {
+    let fill_width = BAR_TRACK_WIDTH * fraction;
+    let trailing = (BAR_TRACK_WIDTH - fill_width).max(0.0);
+
+    let bar_fill: Element<'_, Message> = container(
+        Space::new()
+            .width(Length::Fixed(fill_width))
+            .height(Length::Fixed(BAR_TRACK_HEIGHT)),
+    )
+    .style(|theme: &Theme| container::Style {
+        background: Some(Background::Color(theme.palette().primary.base.color)),
+        border: Border {
+            radius: 3.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .into();
+
+    let bar_value: Element<'_, Message> = row![
+        bar_fill,
+        Space::new()
+            .width(Length::Fixed(trailing))
+            .height(Length::Fixed(BAR_TRACK_HEIGHT)),
+    ]
+    .into();
+
+    container(
+        stack![
+            container(
+                Space::new()
+                    .width(Length::Fixed(BAR_TRACK_WIDTH))
+                    .height(Length::Fixed(BAR_TRACK_HEIGHT))
+            )
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(theme.palette().background.strong.color)),
+                border: Border {
+                    radius: 3.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            bar_value,
+        ]
+        .width(Length::Fixed(BAR_TRACK_WIDTH))
+        .height(Length::Fixed(BAR_TRACK_HEIGHT)),
+    )
+    .into()
+}
+
+/// `content` on a card in the middle of the window, which takes no clicks
+/// beside it.
+fn card_over_window(content: iced::widget::Column<'_, Message>) -> Element<'_, Message> {
     let card = container(
         content
-            .push(cancel_row)
             .spacing(10)
             .width(Length::Fixed(CARD_WIDTH)),
     )
@@ -234,6 +244,45 @@ pub fn view<'a>(progress: &'a OpenProgress, now: Instant) -> Element<'a, Message
         .into();
 
     stack![backdrop, centered].width(Fill).height(Fill).into()
+}
+
+/// A sheet list being published, for as long as it takes: the drawings open
+/// and close behind the card.
+pub struct PublishProgress<'a> {
+    /// The sheet it is at.
+    pub sheet: &'a str,
+    /// Sheets done, and all of them.
+    pub done: usize,
+    pub count: usize,
+    /// It was asked to stop.
+    pub stopping: bool,
+}
+
+/// The card of a sheet list being published.
+pub fn publish_view(progress: PublishProgress<'_>) -> Element<'_, Message> {
+    let PublishProgress { sheet, done, count, stopping } = progress;
+    let muted = |theme: &Theme| iced::widget::text::Style {
+        color: Some(crate::ui::style::readable::muted_text(theme)),
+    };
+    let accent = |theme: &Theme| iced::widget::text::Style {
+        color: Some(theme.palette().primary.base.color),
+    };
+    let state = if stopping {
+        crate::tr!("plugin-busy", "cancel-asked")
+    } else {
+        format!("{done} / {count}")
+    };
+    let cancel = button(text(t!("Cancel")).size(12))
+        .on_press_maybe((!stopping).then_some(Message::FileOpen(FileOpenMsg::OpenCancel)))
+        .style(button::danger)
+        .padding([4, 14]);
+    card_over_window(column![
+        text(t!("Publishing…")).size(15),
+        text(crate::ui::text_util::elide(sheet, 48)).size(13).style(muted),
+        bar(done as f32 / count.max(1) as f32),
+        text(state).size(12).style(accent),
+        container(cancel).align_right(Fill),
+    ])
 }
 
 /// A small card in the drawing's corner while a save is writing: the

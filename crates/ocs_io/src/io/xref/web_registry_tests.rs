@@ -153,6 +153,7 @@ fn unresolved_xref_names_lists_not_found_entries_only() {
             source_sha256: None,
             #[cfg(not(target_arch = "wasm32"))]
             ifc_receipt: None,
+            missing_below: Vec::new(),
             other_drawing: false,
         },
         XrefInfo {
@@ -164,6 +165,7 @@ fn unresolved_xref_names_lists_not_found_entries_only() {
             source_sha256: None,
             #[cfg(not(target_arch = "wasm32"))]
             ifc_receipt: None,
+            missing_below: Vec::new(),
             other_drawing: false,
         },
         XrefInfo {
@@ -175,6 +177,7 @@ fn unresolved_xref_names_lists_not_found_entries_only() {
             source_sha256: None,
             #[cfg(not(target_arch = "wasm32"))]
             ifc_receipt: None,
+            missing_below: Vec::new(),
             other_drawing: false,
         },
         XrefInfo {
@@ -186,6 +189,7 @@ fn unresolved_xref_names_lists_not_found_entries_only() {
             source_sha256: None,
             #[cfg(not(target_arch = "wasm32"))]
             ifc_receipt: None,
+            missing_below: Vec::new(),
             other_drawing: false,
         },
     ];

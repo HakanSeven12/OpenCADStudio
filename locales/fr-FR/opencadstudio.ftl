@@ -7394,6 +7394,11 @@ plot =
     .publish-done = Publié : __ocs_fmt_0__  __ocs_fmt_1__ page(s), __ocs_fmt_2__ octets, __ocs_fmt_3__ s
     .publish-done-files = Publié : __ocs_fmt_0__ fichier(s) PDF dans __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH : __ocs_fmt_0__ feuille(s) n’ont pas été publiées.
+    .publish-stopped = PUBLISH : arrêt après __ocs_fmt_0__ feuille(s) sur __ocs_fmt_1__. __ocs_fmt_2__ n'a pas été écrit.
+    .publish-stopped-files = PUBLISH : arrêt après __ocs_fmt_0__ feuille(s) sur __ocs_fmt_1__. Leurs fichiers PDF sont dans __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH : __ocs_fmt_0__ feuille(s) publiée(s) avec des références manquantes ou obsolètes, voir ci-dessus.
+    .plot-references-missing = Références absentes du tracé, leurs fichiers sont introuvables ou illisibles : __ocs_fmt_0__
+    .plot-references-outdated = Références tracées telles qu'elles ont été chargées, et non selon l'état actuel de leurs fichiers : __ocs_fmt_0__. Rechargez-les et relancez le tracé.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

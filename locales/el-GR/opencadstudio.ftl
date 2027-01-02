@@ -7393,6 +7393,11 @@ plot =
     .publish-done = Δημοσιεύτηκε: __ocs_fmt_0__  σελίδες: __ocs_fmt_1__, byte: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Δημοσιεύτηκε: αρχεία PDF: __ocs_fmt_0__ σε __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: φύλλα που δεν δημοσιεύτηκαν: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: διακόπηκε μετά από __ocs_fmt_0__ από __ocs_fmt_1__ φύλλα. Το __ocs_fmt_2__ δεν γράφτηκε.
+    .publish-stopped-files = PUBLISH: διακόπηκε μετά από __ocs_fmt_0__ από __ocs_fmt_1__ φύλλα. Τα αρχεία PDF τους βρίσκονται στο __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ φύλλα δημοσιεύτηκαν με αναφορές που λείπουν ή δεν είναι ενημερωμένες, δείτε παραπάνω.
+    .plot-references-missing = Αναφορές που λείπουν από την εκτύπωση, επειδή τα αρχεία τους δεν βρέθηκαν ή δεν διαβάζονται: __ocs_fmt_0__
+    .plot-references-outdated = Αναφορές που εκτυπώνονται όπως φορτώθηκαν τελευταία, όχι όπως είναι τώρα τα αρχεία τους: __ocs_fmt_0__. Φορτώστε τες ξανά και εκτυπώστε πάλι.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

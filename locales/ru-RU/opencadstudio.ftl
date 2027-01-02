@@ -7400,6 +7400,11 @@ plot =
     .publish-done = Опубликовано: __ocs_fmt_0__  страниц: __ocs_fmt_1__, байт: __ocs_fmt_2__, __ocs_fmt_3__ с
     .publish-done-files = Опубликовано: PDF-файлов: __ocs_fmt_0__ в __ocs_fmt_1__, __ocs_fmt_2__ с
     .publish-failed-count = PUBLISH: не опубликовано листов: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: остановлено после __ocs_fmt_0__ из __ocs_fmt_1__ листов. Файл __ocs_fmt_2__ не записан.
+    .publish-stopped-files = PUBLISH: остановлено после __ocs_fmt_0__ из __ocs_fmt_1__ листов. Их файлы PDF находятся в __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: листов, опубликованных с отсутствующими или устаревшими ссылками: __ocs_fmt_0__, см. выше.
+    .plot-references-missing = Ссылки, которых нет на чертеже при печати: их файлы не найдены или не читаются: __ocs_fmt_0__
+    .plot-references-outdated = Ссылки печатаются такими, какими были загружены в последний раз, а не по нынешнему состоянию файлов: __ocs_fmt_0__. Обновите их и напечатайте снова.
     .name-width-1-height-1-mm = __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ мм
     .name-1-1-mm-style-style = __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ мм стиль=__ocs_fmt_3__
     .count-1-1-mm = [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ мм

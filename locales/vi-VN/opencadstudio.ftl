@@ -7400,6 +7400,11 @@ plot =
     .publish-done = Đã xuất bản: __ocs_fmt_0__  __ocs_fmt_1__ trang, __ocs_fmt_2__ byte, __ocs_fmt_3__ giây
     .publish-done-files = Đã xuất bản: __ocs_fmt_0__ tệp PDF vào __ocs_fmt_1__, __ocs_fmt_2__ giây
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ tờ chưa được xuất bản.
+    .publish-stopped = PUBLISH: đã dừng sau __ocs_fmt_0__ trên __ocs_fmt_1__ tờ. __ocs_fmt_2__ không được ghi.
+    .publish-stopped-files = PUBLISH: đã dừng sau __ocs_fmt_0__ trên __ocs_fmt_1__ tờ. Các tệp PDF của chúng nằm trong __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ tờ được xuất bản khi có tham chiếu bị thiếu hoặc đã cũ, xem ở trên.
+    .plot-references-missing = Các tham chiếu thiếu trong bản in vì không tìm thấy hoặc không đọc được tệp: __ocs_fmt_0__
+    .plot-references-outdated = Các tham chiếu được in như lần tải gần nhất, không phải như tệp hiện tại: __ocs_fmt_0__. Hãy tải lại rồi in lần nữa.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

@@ -55,6 +55,7 @@ The page setup name, paper units, shade plot, paper-space order and save-to-page
 
 ## Notes
 - If the drawing has data extraction tables that are out of date, you are asked about them before the dialog opens.
+- References that are missing in the plot, or that changed since they were loaded, are named on the command line.
 - `PLOT` cannot be used inside the block editor.
 - [`PLOTWINDOW`](PLOTWINDOW-Command) sets the plot window by picking two corners.
 - From model space the plot shows the view on the screen: a plan, an isometric view or a perspective. A saved view plots as it was saved. **Limits** are those of a plan, so any other view plots whole.

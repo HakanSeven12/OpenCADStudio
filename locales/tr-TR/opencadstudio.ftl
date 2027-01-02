@@ -7329,6 +7329,11 @@ plot =
     .publish-done = Yayımlandı: __ocs_fmt_0__  __ocs_fmt_1__ sayfa, __ocs_fmt_2__ bayt, __ocs_fmt_3__ sn
     .publish-done-files = Yayımlandı: __ocs_fmt_0__ PDF dosyası __ocs_fmt_1__ klasörüne, __ocs_fmt_2__ sn
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ pafta yayımlanmadı.
+    .publish-stopped = PUBLISH: __ocs_fmt_1__ paftadan __ocs_fmt_0__ tanesinden sonra durduruldu. __ocs_fmt_2__ yazılmadı.
+    .publish-stopped-files = PUBLISH: __ocs_fmt_1__ paftadan __ocs_fmt_0__ tanesinden sonra durduruldu. PDF dosyaları __ocs_fmt_2__ içinde.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ pafta eksik veya güncel olmayan referanslarla yayımlandı, yukarıya bakın.
+    .plot-references-missing = Çizimde eksik kalan referanslar; dosyaları bulunamadı veya okunamadı: __ocs_fmt_0__
+    .plot-references-outdated = Referanslar dosyalarının şimdiki hâliyle değil, son yüklendikleri gibi çizdiriliyor: __ocs_fmt_0__. Yeniden yükleyip tekrar çizdirin.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

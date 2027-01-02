@@ -7396,6 +7396,11 @@ plot =
     .publish-done = Publikováno: __ocs_fmt_0__  stran: __ocs_fmt_1__, bajtů: __ocs_fmt_2__, __ocs_fmt_3__ s
     .publish-done-files = Publikováno: souborů PDF: __ocs_fmt_0__ do __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: nepublikované listy: __ocs_fmt_0__.
+    .publish-stopped = PUBLISH: zastaveno po __ocs_fmt_0__ z __ocs_fmt_1__ listů. Soubor __ocs_fmt_2__ nebyl zapsán.
+    .publish-stopped-files = PUBLISH: zastaveno po __ocs_fmt_0__ z __ocs_fmt_1__ listů. Jejich soubory PDF jsou v __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: počet listů publikovaných s chybějícími nebo zastaralými referencemi: __ocs_fmt_0__, viz výše.
+    .plot-references-missing = Reference, které ve výkresu k tisku chybí, protože jejich soubory nebyly nalezeny nebo je nelze přečíst: __ocs_fmt_0__
+    .plot-references-outdated = Reference se tisknou tak, jak byly naposledy načteny, ne podle současného stavu souborů: __ocs_fmt_0__. Načtěte je znovu a tisk opakujte.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

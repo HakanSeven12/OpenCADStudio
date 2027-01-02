@@ -720,6 +720,7 @@ pub fn missing_pictures(doc: &Document, base_dir: &Path) -> Vec<XrefInfo> {
             read_stats: None,
             source_sha256: None,
             ifc_receipt: None,
+            missing_below: Vec::new(),
             other_drawing: false,
         })
         .collect()
@@ -977,6 +978,7 @@ fn entries_to_read(
                 source_sha256: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 ifc_receipt: None,
+                missing_below: Vec::new(),
                 other_drawing: false,
             });
             continue;
@@ -1064,6 +1066,7 @@ fn defer_nested_definitions(
                 read_stats: None,
                 source_sha256: None,
                 ifc_receipt: None,
+                missing_below: Vec::new(),
                 other_drawing: false,
             });
         } else {
@@ -1550,6 +1553,7 @@ fn merge_ifc_reload(
         source_sha256: read.source_sha256.clone(),
         #[cfg(not(target_arch = "wasm32"))]
         ifc_receipt,
+        missing_below: Vec::new(),
         other_drawing: false,
     }
 }
@@ -1734,6 +1738,7 @@ fn obsolete_read(block_name: String, raw_path: String) -> XrefInfo {
         source_sha256: None,
         #[cfg(not(target_arch = "wasm32"))]
         ifc_receipt: None,
+        missing_below: Vec::new(),
         other_drawing: false,
     }
 }
@@ -1838,6 +1843,11 @@ fn merge_xref_reads_with_ifc_upgrades(
             Ok::<_, String>((outcome, expected))
         });
         let mut other_drawing = false;
+        let missing_below: Vec<String> = nested_rows
+            .iter()
+            .filter(|row| row.status == "NotFound")
+            .map(|row| row.name.clone())
+            .collect();
         let (status, diagnostics, read_stats) = match xref_outcome {
             Some(Ok((outcome, expected))) => {
                 let (recovered, mut diagnostics) = read_problems(&outcome);
@@ -1901,6 +1911,7 @@ fn merge_xref_reads_with_ifc_upgrades(
             source_sha256,
             #[cfg(not(target_arch = "wasm32"))]
             ifc_receipt: None,
+            missing_below,
             other_drawing,
         });
         report(merge_index);

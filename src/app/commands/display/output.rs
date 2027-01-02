@@ -225,7 +225,7 @@ pub(super) fn start_publish_args(
         .split_once(char::is_whitespace)
         .map(|(_, rest)| rest.trim())
         .unwrap_or("");
-    // PUBLISH <list.style_dialogs.dsd>: the sheets of a sheet list, from every
+    // PUBLISH <list.dsd>: the sheets of a sheet list, from every
     // drawing it names.
     #[cfg(not(target_arch = "wasm32"))]
     if crate::io::dsd::is_sheet_list_path(rest) {

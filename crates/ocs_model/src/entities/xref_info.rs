@@ -15,6 +15,9 @@ pub struct XrefInfo {
     pub diagnostics: Vec<String>,
     pub read_stats: Option<document::ReadStats>,
     pub source_sha256: Option<String>,
+    /// The files below this reference that were not found as it loaded:
+    /// drawings, images and PDFs that it places itself, by name.
+    pub missing_below: Vec<String>,
     /// The reference loaded a drawing whose FingerprintGUID differs from
     /// the one it held before in this session: another drawing took the
     /// file's place, not a revision of it.

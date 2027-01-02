@@ -7393,6 +7393,11 @@ plot =
     .publish-done = Publicado: __ocs_fmt_0__  __ocs_fmt_1__ página(s), __ocs_fmt_2__ bytes, __ocs_fmt_3__ s
     .publish-done-files = Publicado: __ocs_fmt_0__ arquivo(s) PDF em __ocs_fmt_1__, __ocs_fmt_2__ s
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ folha(s) não foram publicadas.
+    .publish-stopped = PUBLISH: interrompido após __ocs_fmt_0__ de __ocs_fmt_1__ folha(s). __ocs_fmt_2__ não foi gravado.
+    .publish-stopped-files = PUBLISH: interrompido após __ocs_fmt_0__ de __ocs_fmt_1__ folha(s). Os arquivos PDF delas estão em __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ folha(s) publicada(s) com referências ausentes ou desatualizadas, veja acima.
+    .plot-references-missing = Referências ausentes na plotagem, seus arquivos não foram encontrados ou não puderam ser lidos: __ocs_fmt_0__
+    .plot-references-outdated = Referências plotadas como foram carregadas pela última vez, não como seus arquivos estão agora: __ocs_fmt_0__. Recarregue-as e plote novamente.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm

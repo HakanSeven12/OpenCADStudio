@@ -263,6 +263,10 @@ impl OpenCADStudio {
         crate::io::cancel_active_parse_workers();
         #[cfg(target_arch = "wasm32")]
         let cancelled_id = self.file_jobs.opening.as_ref().map(|opening| opening.id);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.stop_sheet_publish() {
+            return Task::none();
+        }
         if let Some(p) = self.file_jobs.opening.take() {
             self.command_line
                 .push_info(crate::tf!("Open cancelled: \"{}\"", p.name).as_ref());
@@ -602,8 +606,13 @@ impl OpenCADStudio {
                 // prompt, so it takes the recovery read straight away, as a
                 // headless read does.
                 let controlled = crate::app::control::controlled_open_pending(self);
-                // An unattended script does not repair a drawing by itself.
-                if e.recovery_available && self.lifecycle.headless && !controlled {
+                // An unattended script does not repair a drawing by itself,
+                // nor does a sheet list, which would wait for the answer.
+                #[cfg(not(target_arch = "wasm32"))]
+                let asks = !self.lifecycle.headless && !self.opens_for_publish();
+                #[cfg(target_arch = "wasm32")]
+                let asks = !self.lifecycle.headless;
+                if e.recovery_available && !asks && !controlled {
                     if let Some(opening) = self.file_jobs.opening.as_ref() {
                         let name = opening.name.clone();
                         self.command_line.push_error(
@@ -657,7 +666,7 @@ impl OpenCADStudio {
                     // The report modal holds the open queue; an automation
                     // client already has the error and must be able to open
                     // the next drawing.
-                    if !controlled && !self.lifecycle.headless {
+                    if !controlled && asks {
                         self.active_modal = Some(super::super::ModalKind::Recovery);
                         return Task::none();
                     }

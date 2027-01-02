@@ -1,4 +1,4 @@
-//! PUBLISH from a sheet list (`.style_dialogs.dsd`): the sheets of many drawings, in the
+//! PUBLISH from a sheet list (`.dsd`): the sheets of many drawings, in the
 //! list's order, into one PDF with a bookmark per sheet, or into a PDF per
 //! sheet.
 //!
@@ -39,7 +39,17 @@ pub(in crate::app) struct SheetPublish {
     first_destinations: std::collections::HashMap<PathBuf, String>,
     published: usize,
     failed: usize,
+    /// Sheets published although references of their drawing are missing or
+    /// out of date.
+    incomplete: usize,
+    /// The user asked to stop: the next step ends the job.
+    stopped: bool,
     started: std::time::Instant,
+}
+
+/// The script row that opens `drawing` for the job.
+fn open_row(drawing: &Path) -> String {
+    format!("OPEN \"{}\"", drawing.display())
 }
 
 /// The destination name of the page of sheet `index` (0-based); in order,
@@ -103,7 +113,7 @@ impl SheetPublish {
 }
 
 impl OpenCADStudio {
-    /// `PUBLISH <list.style_dialogs.dsd>`: publish the sheet list at `path`.
+    /// `PUBLISH <list.dsd>`: publish the sheet list at `path`.
     /// Asks first when a drawing of the list is on a server that is not
     /// allowed.
     pub(in crate::app) fn start_sheet_publish(&mut self, path: &Path) -> Task<Message> {
@@ -195,6 +205,8 @@ impl OpenCADStudio {
             first_destinations,
             published: 0,
             failed: 0,
+            incomplete: 0,
+            stopped: false,
             started: std::time::Instant::now(),
         }));
         self.scripts.script_queue.push_front(NEXT_STEP.to_string());
@@ -203,6 +215,58 @@ impl OpenCADStudio {
         } else {
             Task::done(Message::Script(ScriptMsg::Pump))
         }
+    }
+
+    /// Esc, or Cancel on its card: the sheet list being published ends at its
+    /// next step, which closes the drawing opened for it. One that is still
+    /// being read is given up. False when none is being published.
+    pub(in crate::app) fn stop_sheet_publish(&mut self) -> bool {
+        let Some(job) = self.sheet_sets.sheet_publish.as_mut() else {
+            return false;
+        };
+        let asked = std::mem::replace(&mut job.stopped, true);
+        // The job waits for the drawing it opens, so this is that one.
+        self.file_jobs.opening = None;
+        let rows = &mut self.scripts.script_queue;
+        // The drawing that is next in the queue does not open any more.
+        if let Some((drawing, _, _)) = &job.opening {
+            if rows.front() == Some(&open_row(drawing)) {
+                rows.pop_front();
+            }
+        }
+        // Esc drops the rows of a user command, and with them this step.
+        if !rows.iter().any(|row| row == NEXT_STEP) {
+            rows.push_front(NEXT_STEP.to_string());
+        }
+        if !asked {
+            self.command_line.push_info(&crate::i18n::plain(crate::tr!(
+                "plugin-busy",
+                "cancelling",
+                command = "PUBLISH".to_string()
+            )));
+        }
+        true
+    }
+
+    /// What the card of the sheet list being published shows.
+    pub(in crate::app) fn publish_progress(
+        &self,
+    ) -> Option<crate::ui::window::open_progress::PublishProgress<'_>> {
+        let job = self.sheet_sets.sheet_publish.as_ref()?;
+        let (_, start, _) = job.opening.as_ref()?;
+        Some(crate::ui::window::open_progress::PublishProgress {
+            sheet: &job.list.sheets[*start].name,
+            done: *start,
+            count: job.list.sheets.len(),
+            stopping: job.stopped,
+        })
+    }
+
+    /// Whether the drawing being opened is one of a sheet list: when it can't
+    /// be read its sheets fail, and the list goes on without a question.
+    pub(in crate::app) fn opens_for_publish(&self) -> bool {
+        let job = self.sheet_sets.sheet_publish.as_ref();
+        job.is_some_and(|job| job.opening.is_some())
     }
 
     /// Whether `path` is the drawing a sheet list is opening only to plot it.
@@ -233,13 +297,16 @@ impl OpenCADStudio {
             match self.tab_showing(&path) {
                 Some(idx) => {
                     self.active_tab = idx;
-                    self.publish_drawing_sheets(&mut job, start, end);
+                    if !job.stopped {
+                        self.publish_drawing_sheets(&mut job, start, end);
+                    }
                     let id = self.tabs[idx].id;
                     // Plotting stamps the plot date into fields; nothing of
                     // it is saved.
                     self.tabs[idx].dirty = false;
                     tasks.push(self.update(Message::Tab(TabMsg::Close(id))));
                 }
+                None if job.stopped => {}
                 None => self.fail_sheets(
                     &mut job,
                     start..end,
@@ -248,7 +315,7 @@ impl OpenCADStudio {
             }
         }
         let count = job.list.sheets.len();
-        while job.next < count {
+        while job.next < count && !job.stopped {
             let start = job.next;
             let drawing = job.list.sheets[start].drawing.clone();
             let end = (start..count)
@@ -277,13 +344,16 @@ impl OpenCADStudio {
             }
             job.opening = Some((drawing.clone(), start, end));
             self.scripts.script_queue.push_front(NEXT_STEP.to_string());
-            self.scripts.script_queue
-                .push_front(format!("OPEN \"{}\"", drawing.display()));
+            self.scripts.script_queue.push_front(open_row(&drawing));
             self.sheet_sets.sheet_publish = Some(job);
             return Task::batch(tasks);
         }
         let return_tab = job.return_tab;
-        self.finish_sheet_publish(job);
+        if job.stopped {
+            self.end_stopped_publish(*job);
+        } else {
+            self.finish_sheet_publish(job);
+        }
         if let Some(idx) = self.tabs.iter().position(|tab| tab.id == return_tab) {
             if idx != self.active_tab {
                 tasks.push(self.update(Message::Tab(TabMsg::Switch(idx))));
@@ -295,7 +365,7 @@ impl OpenCADStudio {
     /// Plot sheets `start..end` of the job from the active drawing and add
     /// them to the output.
     fn publish_drawing_sheets(&mut self, job: &mut SheetPublish, start: usize, end: usize) {
-        self.before_plot();
+        let complete = self.before_plot();
         // Print All's "same settings for every layout" is not the sheet
         // list's: each sheet plots with its own page setup.
         let settings_override = std::mem::replace(&mut self.print_all.print_all_settings_override, false);
@@ -346,6 +416,9 @@ impl OpenCADStudio {
         self.print_all.print_all_settings_override = settings_override;
         if pages.is_empty() {
             return;
+        }
+        if !complete {
+            job.incomplete += pages.len();
         }
         let style = self.dialog_plot_style(&self.plot_ui.plot_dialog);
         match &job.list.target {
@@ -454,6 +527,25 @@ impl OpenCADStudio {
         }
     }
 
+    /// The user stopped the job: its unfinished PDF goes, and a file of an
+    /// earlier run stays as it is. PDFs written per sheet stay.
+    fn end_stopped_publish(&mut self, job: SheetPublish) {
+        let published = job.published;
+        let text = match &job.list.target {
+            Target::MultiSheetPdf(out) => crate::tf!(
+                "PUBLISH: stopped after {published} of {} sheet(s). {} was not written.",
+                job.list.sheets.len(),
+                out.display()
+            ),
+            Target::SingleSheetPdfs(folder) => crate::tf!(
+                "PUBLISH: stopped after {published} of {} sheet(s). Their PDF files are in {}.",
+                job.list.sheets.len(),
+                folder.display()
+            ),
+        };
+        self.command_line.push_warning(text.as_ref());
+    }
+
     /// Write the end of the PDF and report what was published.
     fn finish_sheet_publish(&mut self, mut job: Box<SheetPublish>) {
         let seconds = job.started.elapsed().as_secs_f64();
@@ -487,6 +579,15 @@ impl OpenCADStudio {
                     .as_ref(),
                 );
             }
+        }
+        let incomplete = job.incomplete;
+        if incomplete > 0 {
+            self.command_line.push_warning(
+                crate::tf!(
+                    "PUBLISH: {incomplete} sheet(s) were published with references missing or out of date, see above."
+                )
+                .as_ref(),
+            );
         }
         if failed > 0 {
             self.command_line
@@ -585,7 +686,7 @@ mod tests {
         drawing(&a);
         drawing(&b);
         let out = dir.join("set.pdf");
-        let list = dir.join("set.style_dialogs.dsd");
+        let list = dir.join("set.dsd");
         std::fs::write(
             &list,
             [
@@ -781,7 +882,7 @@ mod tests {
         let dir = temp_dir("publish-single");
         let a = dir.join("a.dxf");
         drawing(&a);
-        let list = dir.join("single.style_dialogs.dsd");
+        let list = dir.join("single.dsd");
         std::fs::write(
             &list,
             [
@@ -894,7 +995,7 @@ mod tests {
         )
         .unwrap();
         let out = dir.join("set.pdf");
-        let list = dir.join("set.style_dialogs.dsd");
+        let list = dir.join("set.dsd");
         std::fs::write(
             &list,
             [
@@ -948,5 +1049,285 @@ mod tests {
         );
         assert!(annotations(&pdf, pages[1]).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The app with a new drawing: the Start page takes no PUBLISH.
+    fn with_a_drawing() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app
+    }
+
+    /// A sheet list of `drawings`, one Model sheet each, and its text.
+    fn model_list(dir: &Path, drawings: &[&Path], target: &str) -> PathBuf {
+        let sheets: String = drawings
+            .iter()
+            .enumerate()
+            .map(|(k, path)| sheet(&format!("S{}", k + 1), path, "Model"))
+            .collect();
+        let list = dir.join("set.dsd");
+        let text = format!("[DWF6Version]\nVer=1\n{sheets}[Target]\n{target}\n");
+        std::fs::write(&list, text).unwrap();
+        list
+    }
+
+    /// Runs the next row of the script and what it started, no further.
+    fn run_row(app: &mut OpenCADStudio) {
+        let row = app.scripts.script_queue.pop_front().unwrap();
+        app.scripts.script_running = true;
+        let task = app.update(crate::app::Message::Script(crate::ui::messages::ScriptMsg::Line(row)));
+        app.drive_headless_task(task).unwrap();
+    }
+
+    fn said(app: &OpenCADStudio, text: &str) -> usize {
+        app.command_line.history.iter().filter(|entry| entry.text.contains(text)).count()
+    }
+
+    /// Esc ends the list at its next step, wherever it stands: nothing more
+    /// opens, the drawing opened for it is closed, the PDF of an earlier run
+    /// stays, and the rows after PUBLISH still run.
+    #[test]
+    fn esc_stops_a_sheet_list_and_keeps_the_pdf_of_an_earlier_run() {
+        use crate::app::Message;
+        use crate::ui::command_line::CommandLineMsg;
+        use crate::ui::messages::FileOpenMsg;
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let files: Vec<PathBuf> = (1..4).map(|k| dir.join(format!("{k}.dxf"))).collect();
+        files.iter().for_each(|file| drawing(file));
+        let files: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+        let out = dir.join("set.pdf");
+        let list = model_list(dir, &files, &format!("Type=6\nDWF={}", out.display()));
+        // Rows run before Esc: the first step; also OPEN; a whole drawing.
+        for (rows, done) in [(1, 0), (2, 0), (3, 1), (4, 1)] {
+            for dropped in [false, true] {
+                std::fs::write(&out, "earlier").unwrap();
+                let mut app = with_a_drawing();
+                let _ = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+                app.scripts.script_queue.push_back("ORTHO".into());
+                for _ in 0..rows {
+                    run_row(&mut app);
+                }
+                let card = app.publish_progress().expect("the card is up");
+                assert_eq!((card.done, card.count, card.stopping), (done, 3, false));
+                // Esc on a user command drops its rows.
+                if dropped {
+                    app.scripts.script_queue.clear();
+                }
+                let _ = match dropped {
+                    false => app.update(Message::CommandLine(CommandLineMsg::Escape)),
+                    true => app.update(Message::FileOpen(FileOpenMsg::OpenCancel)),
+                };
+                assert!(app.publish_progress().is_some_and(|card| card.stopping));
+                run_row(&mut app);
+                let case = format!("{rows} rows, dropped {dropped}");
+                assert!(app.sheet_sets.sheet_publish.is_none(), "{case}");
+                let closed = app.tabs.iter().all(|tab| tab.current_path.is_none());
+                assert!(closed, "{case}: the drawing is closed");
+                assert_eq!(app.scripts.script_queue.len(), usize::from(!dropped), "{case}");
+                assert_eq!(said(&app, &format!("stopped after {done} of 3 sheet(s)")), 1, "{case}");
+                assert_eq!(said(&app, "could not be opened"), 0, "{case}");
+                assert_eq!(std::fs::read(&out).unwrap(), b"earlier", "{case}");
+                let files = std::fs::read_dir(dir).unwrap().count();
+                assert_eq!(files, 5, "{case}: no unfinished file is left");
+            }
+        }
+    }
+
+    /// Esc while a drawing is still being read: nobody waits for it, and it
+    /// does not open when the read ends.
+    #[test]
+    fn esc_gives_up_the_drawing_being_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.dxf");
+        drawing(&file);
+        let out = folder.path().join("set.pdf");
+        let list = model_list(folder.path(), &[&file], &format!("Type=6\nDWF={}", out.display()));
+        let mut app = with_a_drawing();
+        let _ = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+        run_row(&mut app);
+        // What the OPEN row does, up to the read.
+        app.scripts.script_queue.pop_front().unwrap();
+        let size = std::fs::metadata(&file).unwrap().len();
+        let picked = crate::ui::messages::FileOpenMsg::OpenPathPicked(Some((file, size)));
+        let read = app.update(crate::app::Message::FileOpen(picked));
+        assert!(app.file_jobs.opening.is_some(), "the drawing is being read");
+        assert!(app.stop_sheet_publish());
+        assert!(!app.script_busy(), "the script does not wait for it");
+        run_row(&mut app);
+        assert!(app.sheet_sets.sheet_publish.is_none());
+        app.drive_headless_task(read).unwrap();
+        assert!(app.tabs.iter().all(|tab| tab.current_path.is_none()));
+        assert!(!out.exists());
+    }
+
+    /// A damaged drawing costs its own sheets and no others, and asks nothing.
+    /// The rows after PUBLISH run.
+    #[test]
+    fn a_damaged_drawing_does_not_stop_the_sheet_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let (a, b, c) = (dir.join("a.dwg"), dir.join("b.dwg"), dir.join("c.dwg"));
+        with_reference(dir, "a", None);
+        with_reference(dir, "c", None);
+        std::fs::write(&b, [b"AC1032".as_slice(), &[0; 4000]].concat()).unwrap();
+        let out = dir.join("set.pdf");
+        let list = model_list(dir, &[&a, &b, &c], &format!("Type=6\nDWF={}", out.display()));
+        for window in [false, true] {
+            let _ = std::fs::remove_file(&out);
+            let mut app = with_a_drawing();
+            app.lifecycle.headless = !window;
+            app.scripts.script_queue.push_back(format!("-PUBLISH \"{}\"", list.display()));
+            app.scripts.script_queue.push_back("ORTHO".into());
+            let pump = crate::app::Message::Script(crate::ui::messages::ScriptMsg::Pump);
+            let task = app.update(pump);
+            app.drive_headless_task(task).unwrap();
+            assert_eq!(app.active_modal, None, "window {window}");
+            assert_eq!(said(&app, "S2: the drawing could not be opened"), 1, "window {window}");
+            assert_eq!(said(&app, "1 sheet(s) were not published"), 1, "window {window}");
+            assert_eq!(bookmarks(&out).len(), 2, "window {window}");
+            assert!(app.scripts.script_queue.is_empty() && !app.scripts.script_running);
+            assert_eq!(said(&app, "Script stopped"), 0, "window {window}");
+        }
+    }
+
+    /// A PDF per sheet: those written before Esc stay.
+    #[test]
+    fn esc_keeps_the_pdf_files_written_per_sheet() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let (a, b) = (dir.join("a.dxf"), dir.join("b.dxf"));
+        drawing(&a);
+        drawing(&b);
+        let list = model_list(dir, &[&a, &b], "Type=5\nOUT=.");
+        let mut app = with_a_drawing();
+        let _ = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+        (0..3).for_each(|_| run_row(&mut app));
+        assert!(app.stop_sheet_publish());
+        run_row(&mut app);
+        assert!(dir.join("S1.pdf").is_file() && !dir.join("S2.pdf").exists());
+        assert_eq!(said(&app, "stopped after 1 of 2 sheet(s). Their PDF files are in"), 1);
+        assert!(!app.stop_sheet_publish(), "nothing is being published");
+    }
+
+    /// A drawing `name`.dwg that references `child`.dwg, and places it or not.
+    fn with_reference(dir: &Path, name: &str, child: Option<(&str, bool)>) -> PathBuf {
+        with_reference_as(dir, name, child, |_| {})
+    }
+
+    fn with_reference_as(
+        dir: &Path,
+        name: &str,
+        child: Option<(&str, bool)>,
+        flags: fn(&mut document::tables::BlockRecord),
+    ) -> PathBuf {
+        let mut doc = document::Document::new();
+        let line = document::entities::Line::from_coords(0.0, 0.0, 0.0, 10.0, 5.0, 0.0);
+        doc.add_entity(document::EntityType::Line(line)).unwrap();
+        if let Some((child, placed)) = child {
+            let mut block = document::tables::BlockRecord::new(child);
+            block.flags.is_xref = true;
+            block.xref_path = format!("{child}.dwg");
+            flags(&mut block);
+            block.handle = doc.allocate_handle();
+            doc.block_records.add(block).unwrap();
+            if placed {
+                let insert = document::entities::Insert::new(child, document::types::Vector3::ZERO);
+                doc.add_entity(document::EntityType::Insert(Box::new(insert))).unwrap();
+            }
+        }
+        let path = dir.join(format!("{name}.dwg"));
+        crate::io::save(&doc, &path).unwrap();
+        path
+    }
+
+    /// The command line names the references that are missing in a sheet, also
+    /// one below another reference, and counts those sheets at the end. One
+    /// that is not meant to show is no gap in the plot.
+    #[test]
+    fn missing_references_are_named_for_each_drawing_and_counted() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        with_reference(dir, "THERE", None);
+        with_reference(dir, "MID", Some(("DEEP", true)));
+        let drawings = [
+            with_reference(dir, "ok", Some(("THERE", true))),
+            with_reference(dir, "gap", Some(("GONE", true))),
+            with_reference(dir, "below", Some(("MID", true))),
+        ];
+        let files: Vec<&Path> = drawings.iter().map(PathBuf::as_path).collect();
+        let out = dir.join("set.pdf");
+        let list = model_list(dir, &files, &format!("Type=6\nDWF={}", out.display()));
+        let mut app = with_a_drawing();
+        let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+        app.drive_headless_task(task).unwrap();
+        let named: Vec<&str> = app
+            .command_line
+            .history
+            .iter()
+            .filter_map(|entry| entry.text.split_once("could not be read: ").map(|(_, names)| names))
+            .collect();
+        assert_eq!(named, ["GONE", "DEEP"]);
+        assert_eq!(said(&app, "2 sheet(s) were published with references missing"), 1);
+        assert_eq!(lopdf::Document::load(&out).unwrap().get_pages().len(), 3);
+
+        // Not placed, unloaded, and an overlay or an unloaded one below.
+        with_reference_as(dir, "OVER", Some(("GONE", true)), |block| {
+            (block.flags.is_xref, block.flags.is_xref_overlay) = (false, true);
+        });
+        let unloaded = |block: &mut document::tables::BlockRecord| block.flags.is_xref_unloaded = true;
+        with_reference_as(dir, "OFF", Some(("GONE", true)), unloaded);
+        let drawings = [
+            with_reference(dir, "unplaced", Some(("GONE", false))),
+            with_reference_as(dir, "off", Some(("GONE", true)), unloaded),
+            with_reference(dir, "above-overlay", Some(("OVER", true))),
+            with_reference(dir, "above-off", Some(("OFF", true))),
+        ];
+        let files: Vec<&Path> = drawings.iter().map(PathBuf::as_path).collect();
+        let list = model_list(dir, &files, &format!("Type=6\nDWF={}", out.display()));
+        let mut app = with_a_drawing();
+        let task = app.dispatch_command(&format!("-PUBLISH \"{}\"", list.display()));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(said(&app, "could not be read"), 0, "none is meant to be in the plot");
+        assert_eq!(lopdf::Document::load(&out).unwrap().get_pages().len(), 4);
+    }
+
+    /// A reference whose file changed after the drawing was opened plots as it
+    /// was loaded: every plot says so until it is reloaded, without the
+    /// reference manager having been open.
+    #[test]
+    fn a_reference_changed_since_it_was_loaded_is_named_by_every_plot() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let plan = with_reference(dir, "PLAN", None);
+        let host = with_reference(dir, "host", Some(("PLAN", true)));
+        let out = dir.join("one.pdf");
+        let list = model_list(dir, &[&host], &format!("Type=6\nDWF={}", dir.join("set.pdf").display()));
+        let mut app = OpenCADStudio::new_for_test();
+        let task = app.update(crate::app::Message::FileOpen(
+            crate::ui::messages::FileOpenMsg::OpenRecent(host),
+        ));
+        app.drive_headless_task(task).unwrap();
+        let plots = |app: &mut OpenCADStudio, outdated: bool, when: &str| {
+            for command in [
+                format!("-PUBLISH \"{}\"", list.display()),
+                format!("-PUBLISH \"{}\" Layout1", out.display()),
+            ] {
+                app.command_line.history.clear();
+                let task = app.dispatch_command(&command);
+                app.drive_headless_task(task).unwrap();
+                let text = "not as their files are now: PLAN.";
+                assert_eq!(said(app, text), usize::from(outdated), "{when}: {command}");
+            }
+        };
+        plots(&mut app, false, "opened");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let file = std::fs::File::options().write(true).open(&plan).unwrap();
+        file.set_modified(later).unwrap();
+        app.poll_xref_changes();
+        assert_eq!(said(&app, "'PLAN' changed on disk"), 1, "XREFNOTIFY sees it too");
+        plots(&mut app, true, "changed");
+        let _ = app.run_command_line("-XREF Reload PLAN");
+        plots(&mut app, false, "reloaded");
     }
 }

@@ -7394,6 +7394,11 @@ plot =
     .publish-done = ເຜີຍແຜ່ແລ້ວ: __ocs_fmt_0__  __ocs_fmt_1__ ໜ້າ, __ocs_fmt_2__ ໄບຕ໌, __ocs_fmt_3__ ວິ
     .publish-done-files = ເຜີຍແຜ່ແລ້ວ: __ocs_fmt_0__ ໄຟລ໌ PDF ໄປທີ່ __ocs_fmt_1__, __ocs_fmt_2__ ວິ
     .publish-failed-count = PUBLISH: __ocs_fmt_0__ ແຜ່ນບໍ່ໄດ້ເຜີຍແຜ່.
+    .publish-stopped = PUBLISH: ຢຸດຫຼັງຈາກ __ocs_fmt_0__ ໃນ __ocs_fmt_1__ ແຜ່ນ. __ocs_fmt_2__ ບໍ່ໄດ້ຖືກຂຽນ.
+    .publish-stopped-files = PUBLISH: ຢຸດຫຼັງຈາກ __ocs_fmt_0__ ໃນ __ocs_fmt_1__ ແຜ່ນ. ໄຟລ໌ PDF ຂອງພວກມັນຢູ່ໃນ __ocs_fmt_2__.
+    .publish-incomplete-count = PUBLISH: __ocs_fmt_0__ ແຜ່ນຖືກເຜີຍແຜ່ໂດຍມີການອ້າງອີງທີ່ຂາດ ຫຼື ເກົ່າ, ເບິ່ງຂ້າງເທິງ.
+    .plot-references-missing = ການອ້າງອີງທີ່ຂາດໃນການພິມ, ບໍ່ພົບ ຫຼື ອ່ານໄຟລ໌ບໍ່ໄດ້: __ocs_fmt_0__
+    .plot-references-outdated = ການອ້າງອີງເຫຼົ່ານີ້ຖືກພິມຕາມທີ່ໂຫຼດຄັ້ງຫຼ້າສຸດ, ບໍ່ແມ່ນຕາມໄຟລ໌ໃນປັດຈຸບັນ: __ocs_fmt_0__. ໂຫຼດຄືນໃໝ່ ແລ້ວພິມອີກຄັ້ງ.
     .name-width-1-height-1-mm =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm
     .name-1-1-mm-style-style =   __ocs_fmt_0__: __ocs_fmt_1__×__ocs_fmt_2__ mm  style=__ocs_fmt_3__
     .count-1-1-mm =   [__ocs_fmt_0__/__ocs_fmt_1__] __ocs_fmt_2__: __ocs_fmt_3__×__ocs_fmt_4__ mm
